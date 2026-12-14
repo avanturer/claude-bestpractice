@@ -52,13 +52,13 @@ measurement drove it. `Args:` / `Returns:` / `:param:` are banned; the types say
 
 - **Test the behaviour a user notices**, not the shape of the implementation. A test that
   breaks on a rename is a maintenance cost with no coverage.
-- **Every bug gets a failing test first.** **[advisory]** It is the only way to know the fix
-  works and the only way it stays fixed. Nothing refuses a source write with no test yet; what
-  holds a test once written is `vbw freeze` and the merge's review of any change to it.
+- **Every bug gets a failing test first where a runner exists.** **[advisory]**
+  Preserve the planner's tests in both profiles. Only full uses `vbw freeze` and checks
+  changes to frozen tests at merge.
 - **No test asserting a mock was called.** That asserts the code you just wrote calls the
   code you just wrote.
-- **Skipped tests are not passing tests.** **[enforced]** A suite that executes nothing
-  is refused at Stop.
+- **Skipped tests are not passing tests.** Check what ran. Only full refuses an empty suite
+  at Stop.
 - **The suite runs in under two minutes**, or it will not be run.
 
 ## Security
@@ -98,13 +98,15 @@ A push and `gh pr create` are awaited in the script that runs them **[advisory]*
 
 ## Delegating to a subagent **[partly enforced]**
 
-Enforced: at merge, a diff past ~100 lines of logic, on a risky path, or changing a test the
+Lite is the default. Keep the same planning, verification and independent review in both
+profiles. Only full enforces a merge gate. A diff past ~100 lines of logic, on a risky path, or changing a test the
 trunk had, a frozen test or a runner's section needs an
 `independent-reviewer` started on it as it stands, and its blocking verdict holds the merge
 until a clean one, new code, or the founder's `+merge`. Advisory, and refused nowhere: the planner before code.
 
-- **Who writes what** **[advisory]**: work on the same card goes on in the agent that did it,
-  through `SendMessage`; a different card gets a new agent, however related. Review is the
+- **Who writes what** **[advisory]**. Keep unfinished work and fixes with their owner. Start fresh
+  for a new card or independent task. If the owner has stale context, secure unfinished work
+  before handing over the current revision, outcome, evidence and open decisions. Review is the
   exception below (decision 0169). Whatever goes into a branch's commit is written by
   that branch's `implementer`, even three lines; you write only what no commit carries (scratchpad,
   cards), ML experiments whose next edit waits on the last run, and the conflicts of a merge.
@@ -115,8 +117,7 @@ until a clean one, new code, or the founder's `+merge`. Advisory, and refused no
   subagents and their reports are written in English; the main session answers the founder in the
   founder's language.
 - **A review loop stops at the first clean verdict** **[advisory]**: a VERDICT with 0 blocking
-  ends it, and its worth-fixing findings go into a card for the next release, not into another
-  round.
+  ends it. Save worth-fixing findings for the next release, on a card in full.
 - **Pull requests in order** **[advisory]**: a pull request merges into main before work that
   depends on it starts; where it cannot before the founder's word, the dependent cards go on one
   release branch with one pull request, not a stack. A final reviewer is for a release branch
@@ -129,11 +130,12 @@ until a clean one, new code, or the founder's `+merge`. Advisory, and refused no
 - **Claude Code's docs for its newest release** **[advisory]**: before relying on Claude Code
   docs or settings, check the newest released version (`npm view @anthropic-ai/claude-code
   version` or the changelog) and read the docs for that version, not for the installed one.
-- **The roles pin their model and effort; call them with neither** **[advisory]**. The planner and
-  the implementer run in a worktree of their own by their definition; never pass them `cwd`, which
-  conflicts with it:
-    - `vibecode-bestway:planner` (Opus, xhigh) **[advisory]** runs first on a card that is a bug
-      whose cause the card does not name, or that touches a path the merge gate counts as risky
+- **Use the host's pinned roles without model or effort overrides** **[advisory]**.
+  Only Claude Code uses the prefixes and models below. On Codex use installed roles by
+  their unprefixed names with `fork_turns` set to `none`.
+  Planner and implementer work in their own trees. Never pass them `cwd`.
+    - `vibecode-bestway:planner` (Opus, xhigh) **[advisory]** runs first on a bug of
+      unknown cause or a change touching a path the merge gate counts as risky
       (auth, routes, migrations, payments, SQL, env; auth, routes and payments by any word of the
       path, such as `session`, `url`, `billing`): the spec from the founder's words, the
       criteria, the failing acceptance tests; for a bug with no known cause, the cause and the
@@ -146,26 +148,21 @@ until a clean one, new code, or the founder's `+merge`. Advisory, and refused no
       planner's tests or a plan only when the founder asks. Merge the implementer's branch into your
       tree before sending one: it reviews that tree's diff. Its verdict names the diff id, never a
       commit sha: `vbw diff-id` prints it.
-    - `vibecode-bestway:implementer` (Opus, high) — the code those frozen tests ask for, checked by
-      the suites its files reach; the full check is yours, once, when you integrate: merge its
-      branch into the branch your tree has checked out, `vbw-ci run` there, and push that.
-      Its pass is on record, so the push runs the check no more; a run by hand (`make ci`, `make
-      check` in the shell) is not on record, and the push runs it again. On a card with no
-      planner, the implementer writes the failing test first where the project has a test runner,
-      then the code. Split by module so
-      none passes about 250k of context; backend and mobile are two implementers and an
-      integration card with its own e2e test.
+    - `vibecode-bestway:implementer` (Opus, high) implements the spec and runs relevant suites.
+      After merging its branch, the full check is yours, once, when you integrate.
+      For a configured check on a clean commit, use `vbw-ci run --summary` for compact evidence.
+      Full's pre-push hook can reuse a recorded pass on the same tree and check. A run by hand
+      is not on record. Lite runs no pre-push check. Push only if authorized. Without a planner,
+      the implementer writes the failing test first where the project has a test runner.
+      Assign one owner per module. Verify the combined user journey at integration.
     - `vibecode-bestway:web-researcher` (Sonnet, high) — anything only the web answers: a question,
-      a fact-check of many claims, products compared by their pages. Never `general-purpose` for
-      that: it starts at about four times the context, every tool loaded. It has no shell: other
-      repositories' code is read by a `general-purpose` agent with `gh`.
+      a fact-check of many claims, products compared by their pages. For other repositories'
+      code via `gh`, use Claude Code's `general-purpose` or Codex's `explorer`.
 - **Solo when the founder says so** ("сам", "без агентов"): the planner's and implementer's
-  steps are yours, the failing test still first where the project has a test runner. The merge
-  check still asks for the independent reviewer on a large or risky diff: an author misses their
-  own mistakes.
-- **Explore and general-purpose run on Sonnet when the call names no model** **[enforced]**:
-  the hooks module sets it, under any chat model. A built-in that can write gets `opus` on the call; nothing
-  that only reads runs at `max`.
+  steps are yours, the failing test still first where the project has a test runner. Full's
+  merge gate still requires independent review on a large or risky diff.
+- **Claude Code only** **[enforced]**. Its hooks default Explore and general-purpose to Sonnet.
+  A built-in writer gets `opus`. Read-only agents never run at `max`.
 - **A fan-out needs a reason beyond speed.** Each agent pays for its own context of this
   repository before it reads a line of the answer, and three searching the same tree
   return the same answer three times: one agent per stream of work. Nothing counts them

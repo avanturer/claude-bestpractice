@@ -389,6 +389,149 @@ class TestWhereItLooks(RepoCase):
         self.assertIn("1 conversation(s), a subagent's among them, 1 requests", out.stdout)
 
 
+class TestCodexSpend(RepoCase):
+    def setUp(self):
+        super().setUp()
+        self.sessions = self.repo.parent / "codex" / "sessions"
+        self.sessions.mkdir(parents=True)
+
+    def rollout(self, thread, rows, parent="", cwd=None, kind="user"):
+        meta = {"id": thread, "cwd": str(cwd or self.repo), "thread_source": kind}
+        if parent:
+            meta["parent_thread_id"] = parent
+            meta["source"] = {"subagent": {"thread_spawn": {
+                "parent_thread_id": parent, "agent_role": "implementer"}}}
+        path = self.sessions / (thread + ".jsonl")
+        records = [("session_meta", meta), *rows]
+        path.write_text("".join(json.dumps({"timestamp": "2020-01-02T03:04:05Z",
+                                            "type": k, "payload": p}) + "\n"
+                                for k, p in records), encoding="utf-8")
+
+    def usage(self, thread, response, model="m1"):
+        return "token_usage_record", {
+            "thread_id": thread, "turn_id": response, "response_id": response, "model": model,
+            "usage": {"input_tokens": 10, "cached_input_tokens": 7, "output_tokens": 5,
+                      "reasoning_output_tokens": 3, "total_tokens": 15},
+            "thread_token_usage": {"total_tokens": 900}}
+
+    def report(self, *args, cwd=None):
+        out = subprocess.run([sys.executable, str(BIN / "vbw"), "spend", "--codex", *args],
+                             cwd=cwd or self.repo, capture_output=True, text=True, timeout=120,
+                             env={**os.environ, "CODEX_HOME": str(self.sessions.parent)})
+        self.assertEqual(0, out.returncode, out.stderr)
+        return out.stdout
+
+    def test_a_tree_counts_only_its_own_responses_once_and_splits_the_cache(self):
+        main = self.usage("root", "r")
+        self.rollout("root", [main, main, ("compacted", {"compaction_response_id": "r",
+                                                        "latest_token_usage_record": main[1]}),
+                              ("response_item", {"text": "PRIVATE"})], cwd="C:/other")
+        self.rollout("agent", [main, self.usage("agent", "a", "m2"),
+                               self.usage("agent", "b", "m2")], parent="root")
+        self.rollout("nested", [self.usage("nested", "c")], parent="agent")
+        self.rollout("guardian", [self.usage("guardian", "d")], parent="root", kind="guardian_review")
+        self.rollout("other", [self.usage("other", "o")])
+        report = self.report("--thread", "root", "--days", "0", "--sessions", str(self.sessions),
+                             cwd=self.sessions.parent)
+        self.assertIn("3 threads", report)
+        self.assertIn("60 tokens", report)
+        self.assertIn("1 compaction", report)
+        self.assertIn("1 agent follow-up", report)
+        self.assertIn("2020-01-02", report)
+        self.assertIn("implementer m2 2 6 14 10", " ".join(report.split()))
+        self.assertIn("main m1 1 3 7 5", " ".join(report.split()))
+        self.assertNotIn("PRIVATE", report)
+        self.assertNotIn("incomplete", report.lower())
+
+    def test_scope_and_days_use_the_chat_directory_and_each_response_time(self):
+        self.rollout("mine", [self.usage("mine", "m")], cwd=self.repo / "subdir")
+        self.rollout("agent", [self.usage("agent", "a")], parent="mine", cwd=self.repo.parent)
+        self.rollout("other", [self.usage("other", "o")], cwd=self.repo.parent / "other")
+        self.assertIn("30 tokens", self.report("--days", "0"))
+        self.assertIn("45 tokens", self.report("--days", "0", "--all"))
+        self.assertIn("0 requests", self.report("--days", "1"))
+
+    def test_partial_data_never_silently_looks_like_a_complete_report(self):
+        self.rollout("old", [("event_msg", {"type": "token_count"})])
+        self.rollout("mine", [self.usage("mine", "m"), ("token_usage_record", {"usage": {}})])
+        report = self.report("--days", "0")
+        self.assertIn("15 tokens", report)
+        self.assertIn("incomplete", report.lower())
+        self.assertIn("incomplete", self.report("--thread", "missing").lower())
+
+    def test_windows_drive_and_unc_long_paths_belong_to_their_git_roots(self):
+        import ntpath
+        from pathlib import PureWindowsPath
+
+        from vibecode_bestway import codexinstall, codexspend
+
+        self.rollout("drive", [self.usage("drive", "a")], cwd=r"\\?\C:\Users\Me\Repo\sub")
+        self.rollout("unc", [self.usage("unc", "b")], cwd=r"\\?\UNC\server\share\repo")
+        self.rollout("other", [self.usage("other", "c")], cwd=r"\\?\UNC\server\share\repo2")
+        roots = [PureWindowsPath(r"C:\Users\me\repo"), PureWindowsPath(r"\\server\share\repo")]
+        # Keep the temporary files native while comparing the recorded locations as Windows does.
+        with mock.patch.object(codexspend, "Path", PureWindowsPath), \
+                mock.patch.object(codexinstall, "os", path=ntpath):
+            report = codexspend.report(self.sessions, roots, None, 0, None)
+        self.assertIn("30 tokens", report)
+
+    def test_only_absolute_working_directories_can_select_a_project(self):
+        self.rollout("relative", [self.usage("relative", "a")], cwd="subdir")
+        self.rollout("missing", [self.usage("missing", "b")])
+        path = self.sessions / "missing.jsonl"
+        lines = path.read_text(encoding="utf-8").splitlines()
+        header = json.loads(lines[0])
+        del header["payload"]["cwd"]
+        path.write_text(json.dumps(header) + "\n" + lines[1], encoding="utf-8")
+        self.assertIn("0 requests", self.report("--days", "0"))
+
+    def test_a_partial_last_record_warns_but_a_missing_final_newline_is_fine(self):
+        self.rollout("mine", [self.usage("mine", "m")])
+        path = self.sessions / "mine.jsonl"
+        path.write_bytes(path.read_bytes().rstrip())
+        self.assertNotIn("incomplete", self.report("--days", "0").lower())
+        with path.open("ab") as stream:
+            stream.write(b'\n{"note":"PRIVATE","type":"token_usag')
+        report = self.report("--days", "0")
+        self.assertIn("15 tokens", report)
+        self.assertIn("incomplete", report.lower())
+        self.assertNotIn("PRIVATE", report)
+
+    def test_excessively_nested_rollout_rows_are_skipped_and_reported(self):
+        self.rollout("mine", [self.usage("mine", "m")])
+        path = self.sessions / "mine.jsonl"
+        with path.open("a", encoding="utf-8") as stream:
+            row = {"timestamp": "2020-01-02T03:04:05Z", "type": "token_usage_record",
+                   "payload": self.usage("mine", "deep")[1]}
+            # The C JSON decoder can read 3,000 levels on Python 3.13, past Python's frame limit.
+            depth = 100_000
+            stream.write(json.dumps(row)[:-1] + ', "extra": ' + "[" * depth + "]" * depth + "}\n")
+        report = self.report("--days", "0")
+        self.assertIn("15 tokens", report)
+        self.assertIn("incomplete", report.lower())
+
+    def test_explicit_interval_is_utc_and_excludes_the_upper_bound(self):
+        self.rollout("mine", [self.usage("mine", "m")])
+        report = self.report("--between", "2020-01-02T03:04:05", "2020-01-02T03:05:00Z")
+        self.assertIn("15 tokens", report)
+        before = self.report("--between", "2020-01-02T00:00:00Z", "2020-01-02T06:04:05+03:00")
+        self.assertIn("0 requests", before)
+
+    def test_bad_rows_do_not_erase_readable_requests_or_manufacture_compactions(self):
+        broken = self.usage("mine", "bad")
+        broken[1]["usage"]["cached_input_tokens"] = 11
+        self.rollout("mine", [broken, self.usage("mine", "good"), ("compacted", {"message": "PRIVATE"})])
+        path = self.sessions / "mine.jsonl"
+        with path.open("a", encoding="utf-8") as stream:
+            stream.write(json.dumps({"timestamp": "9999-12-31T23:59:59-05:00",
+                                     "type": "token_usage_record", "payload": self.usage("mine", "badtime")[1]}))
+        report = self.report("--days", "0")
+        self.assertIn("15 tokens", report)
+        self.assertIn("0 compactions", report)
+        self.assertIn("incomplete", report.lower())
+        self.assertNotIn("PRIVATE", report)
+
+
 class TestOldCheckpointsGo(RepoCase):
     def checkpoint(self, name: str, age_days: float = 0) -> Path:
         path = store.checkpoint_dir(self.ctx()) / name

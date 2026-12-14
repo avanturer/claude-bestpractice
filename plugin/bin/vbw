@@ -539,9 +539,9 @@ def cmd_settings(action: str) -> int:
 
 
 def cmd_codex(action: str, origin: str) -> int:
-    """The plugin in Codex: `install` adds and trusts it, its agent roles and its held
-    settings, `remove` undoes all of it, `status` says what is there. Run from anywhere: run
-    inside a repository, that repository is trusted as a Codex project too."""
+    """Install or remove the plugin, its hooks and agent roles, or show their status.
+    Installing inside a repository also trusts it as a Codex project. Choose access
+    and approvals in Codex."""
     from vibecode_bestway import codexinstall, worktree
 
     if action == "status":
@@ -1118,6 +1118,35 @@ def _on_this_machine(args) -> int | None:
     return None
 
 
+def _spend_parser(sub) -> None:
+    spent = sub.add_parser(
+        "spend", help="where this repository's sessions spent their tokens, from their transcripts")
+    spent.add_argument("--codex", action="store_true", help="read Codex rollouts instead of Claude transcripts")
+    spent.add_argument("--sessions", type=Path, help="Codex sessions directory (default: CODEX_HOME/sessions)")
+    period = spent.add_mutually_exclusive_group()
+    period.add_argument("--days", type=float, default=14,
+                        help="last N days of transcripts (Codex: requests, default 14, 0 for all)")
+    period.add_argument("--between", nargs=2, metavar=("START", "END"),
+                        help="Codex requests from START up to but excluding END (ISO 8601, default UTC)")
+    scope = spent.add_mutually_exclusive_group()
+    scope.add_argument("--thread", help="one Codex thread ID and its agents, across projects")
+    scope.add_argument("--all", dest="everywhere", action="store_true",
+                       help="every project's sessions on this machine, not only this repository's")
+
+
+def _codex_spend(args, parser) -> int:
+    from vibecode_bestway import codexspend, gitctx
+
+    if args.thread == "":
+        parser.error("--thread requires a thread ID")
+    try:
+        roots = None if args.thread or args.everywhere else gitctx.worktree_paths(resolve_for_cli())
+        print(codexspend.report(args.sessions, roots, args.thread, args.days, args.between))
+    except (ValueError, GitError) as error:
+        parser.error(str(error))
+    return 0
+
+
 def main() -> int:
     parser = argparse.ArgumentParser(prog="vbw", description="vibecode-bestway control plane")
     # The version the founder is actually running, from the one place that holds it.
@@ -1176,17 +1205,12 @@ def main() -> int:
     scoping.add_argument("--probe", action="store_true",
                          help="ask headless sessions whether each scoped rule really loads")
     scoping.add_argument("--rule", default="", help="probe only the rules whose path has this")
-    spent = sub.add_parser(
-        "spend", help="where this repository's sessions spent their tokens, from their transcripts")
-    spent.add_argument("--days", type=float, default=14,
-                       help="transcripts written to in the last N days (default 14; 0 for all)")
-    spent.add_argument("--all", dest="everywhere", action="store_true",
-                       help="every project's sessions on this machine, not only this repository's")
+    _spend_parser(sub)
     held = sub.add_parser(
         "settings", help="the global defaults the plugin holds in ~/.claude/settings.json")
     held.add_argument("action", nargs="?", default="show", choices=("show", "apply", "rollback"))
     codex = sub.add_parser(
-        "codex", help="the plugin in Codex: install (with its agents, trust and settings), remove, status")
+        "codex", help="install, remove or inspect the Codex plugin, hooks and agent roles")
     codex.add_argument("action", nargs="?", default="status", choices=("status", "install", "remove"))
     codex.add_argument("--source", default="", help="the marketplace source to add (default: where "
                                                     "this copy came from)")
@@ -1233,6 +1257,11 @@ def main() -> int:
     elif extra:
         parser.error("unrecognized arguments: " + " ".join(extra))
 
+    if args.command == "spend":
+        if args.codex:
+            return _codex_spend(args, parser)
+        if args.sessions or args.thread is not None or args.between:
+            parser.error("--sessions, --thread and --between require --codex")
     on_this_machine = _on_this_machine(args)
     return on_this_machine if on_this_machine is not None else _in_the_repository(args, resolve_for_cli())
 

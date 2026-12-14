@@ -554,9 +554,8 @@ def one_at_a_time(command: list[str]) -> int:
     """Run `command` once no other heavy run holds the machine, and return its exit status.
 
     Waits rather than fails, saying on stderr for whom and, once it runs, how long it waited.
-    `fcntl.flock`, so a holder that dies frees it at once and no stale lock outlives a crash;
-    where there is no `fcntl` (Windows) it runs at once, as before this existed. The holder is
-    described beside the lock, for the next run to name.
+    The OS releases the lock when its holder exits, even after a crash. The holder is
+    described beside the lock for the next run to name.
     """
     import json
     import sys
@@ -565,21 +564,17 @@ def one_at_a_time(command: list[str]) -> int:
     command = command[1:] if command[:1] == ["--"] else command
     if not command:
         return 0
-    try:
-        import fcntl
-    except ImportError:
-        return subprocess.call(command)
     lock = heavy_lock()
     lock.parent.mkdir(parents=True, exist_ok=True)
     holder = lock.with_suffix(".json")
-    with open(lock, "a+b") as handle:
+    with contextlib.ExitStack() as stack:
         began = time.monotonic()
         try:
-            fcntl.flock(handle.fileno(), fcntl.LOCK_EX | fcntl.LOCK_NB)
+            options = stack.enter_context(hostos.command_lock(lock, wait=False))
         except BlockingIOError:
             print(f"vibecode-bestway: waiting for the machine's heavy run: {_holder(holder)}",
                   file=sys.stderr, flush=True)
-            fcntl.flock(handle.fileno(), fcntl.LOCK_EX)
+            options = stack.enter_context(hostos.command_lock(lock, wait=True))
             print(f"vibecode-bestway: waited {time.monotonic() - began:.0f}s for it; running "
                   "now", file=sys.stderr, flush=True)
         spelled = " ".join(command)
@@ -587,7 +582,7 @@ def one_at_a_time(command: list[str]) -> int:
                                       "command": spelled, "since": time.time()}),
                           encoding="utf-8")
         started = time.monotonic()
-        code = subprocess.call(command)
+        code = subprocess.call(command, **options)
         _timed(lock, spelled, time.monotonic() - started)
     return code if code >= 0 else 128 - code
 
@@ -671,7 +666,7 @@ def push_check(ctx: GitContext) -> list[str]:
     return list(config.load(ctx).test_command or [])
 
 
-def run(ctx: GitContext, push: bool = False) -> int:
+def run(ctx: GitContext, push: bool = False, summary: bool = False) -> int:
     """`vbw-ci run`: the push's check, run now as the hook runs it and recorded as the hook
     records it, so the push of this commit skips its run (card 0156).
 
@@ -705,20 +700,130 @@ def run(ctx: GitContext, push: bool = False) -> int:
     refused = _not_run(command, ctx.worktree_root, push)
     if refused is not None:
         return refused
-    spelled = " ".join(command)
-    print(f"vibecode-bestway: running `{spelled}`, the check `git push` runs here", flush=True)
-    code = _in_its_own_group([*_one_at_a_time_argv(), *command], ctx.worktree_root)
+    code = _run_check(ctx, command, summary, ran_on)
     if code != 0:
-        if _landed(push, lambda: evidence.record_run(ctx, command, passed=False)):
+        recorded = _landed(push, lambda: evidence.record_run(ctx, command, passed=False))
+        if summary:
+            return code
+        spelled = " ".join(command)
+        if recorded:
             print(f"recorded a FAILED run: {spelled} on {ctx.branch}")
             print(f"  {evidence._run_path(ctx)}")
         print(f"vibecode-bestway: `{spelled}` FAILED (exit {code}), and the push runs it again",
               file=sys.stderr)
         return code
+    _record_check_pass(ctx, command, ran_on, push, summary)
+    return 0
+
+
+def _record_check_pass(ctx: GitContext, command: list[str], ran_on: str,
+                       push: bool, summary: bool) -> None:
+    """Record the same evidence in both modes and surface any outstanding failure."""
+    from . import evidence
+
     cleared: list[bool] = []
     if _landed(push, lambda: cleared.append(evidence.record_green(ctx, command, ran_on=ran_on))):
-        _say_green(ctx, command, cleared[0], ran_on)
-    return 0
+        if not summary:
+            _say_green(ctx, command, cleared[0], ran_on)
+        elif evidence.red(ctx):
+            print("A different recorded failure remains. Run its own command to clear it.")
+
+
+def _check_log():
+    """Keep the five most recent logs and anything still open in another runner."""
+    import tempfile
+
+    directory = heavy_lock().parent / "checks"
+    directory.mkdir(mode=0o700, parents=True, exist_ok=True)
+    with contextlib.suppress(OSError):
+        logs = sorted(directory.glob("run-*-*.log"), key=lambda p: p.stat().st_mtime_ns)
+        for path in logs[:-4]:
+            pid = path.name.split("-")[1]
+            if re.fullmatch(r"[0-9]{1,9}", pid) and not hostos.pid_alive(int(pid)):
+                hostos.unlink(path)
+    return tempfile.NamedTemporaryFile(dir=directory, prefix=f"run-{os.getpid()}-",
+                                       suffix=".log", delete=False)
+
+
+def _check_excerpt(path: Path, code: int) -> tuple[str, list[str]]:
+    """Quote what the tool reported. Only its exit status decides the run."""
+    from collections import deque
+
+    counts: deque[str] = deque(maxlen=3)
+    tail: deque[str] = deque(maxlen=4)
+    reasons: dict[str, None] = {}
+    note = "Test counts unknown"
+    with path.open(encoding="utf-8", errors="replace") as log:
+        while chunk := log.readline(4096):
+            line = re.sub(r"\x1b\[[0-9;?]*[A-Za-z]|[\x00-\x1f\x7f]", "", chunk).strip()
+            if not line:
+                continue
+            if len(line) > 240:
+                line = line[:150] + " ... " + line[-80:]
+            tail.append(line)
+            if re.search(r"\b(?:\d+ (?:passed|failed|errors?|tests?|skipped)|tests?(?: run)?:|"
+                         r"test result:)", line, re.I):
+                counts.append(line)
+                note = "Reported counts only"
+            # A green shard's "0 failed" must never crowd out the reason another failed.
+            diagnostic = re.sub(r"\b(?:0 (?:failed|errors?|failures?)|(?:errors|failures)[:=] *0)\b",
+                                "", line, flags=re.I)
+            if len(reasons) < 5 and re.search(
+                r"\b(?:errors?|fail(?:ed|ures?)?|panic|fatal|no tests? ran|"
+                r"0 (?:tests?|items|passing|passed))\b|Error:", diagnostic, re.I
+            ):
+                reasons[line] = None
+    if reasons:
+        note = "Possible failure or empty run in output. Review the log"
+    lines = dict.fromkeys([*reasons, *counts, *(tail if code else list(tail)[-1:])])
+    return note, list(lines)
+
+
+def _run_check(ctx: GitContext, command: list[str], summary: bool, ran_on: str) -> int:
+    """Run the same check in both modes. Only a summary sends the two streams to a private file."""
+    import sys
+    import time
+
+    argv = [*_one_at_a_time_argv(), *command]
+    spelled = " ".join(command)
+    if not summary:
+        print(f"vibecode-bestway: running `{spelled}`, the check `git push` runs here", flush=True)
+        return _in_its_own_group(argv, ctx.worktree_root)
+    try:
+        log = _check_log()
+    except OSError as exc:
+        print(f"Cannot save the check log ({exc}). Showing live output.", file=sys.stderr)
+        log = None
+    started = time.monotonic()
+    with log or contextlib.nullcontext():
+        code = _in_its_own_group(argv, ctx.worktree_root, log)
+    _check_result(ctx, spelled, ran_on, code, time.monotonic() - started, log)
+    return code
+
+
+def _check_result(ctx: GitContext, spelled: str, ran_on: str, code: int, elapsed: float, log) -> None:
+    """Distinguish a command's exit status from the output it reported."""
+    import sys
+
+    from . import evidence
+
+    tree = f"tree {ran_on[:12]}" if ran_on else "dirty or unreadable tree"
+    if evidence.tree_hash(ctx) != ran_on:
+        tree += " (tree changed or dirty, no push covered)"
+    status = "FAILED" if code else "completed"
+    stream = sys.stderr if code else sys.stdout
+    if len(spelled) > 320:
+        spelled = spelled[:315] + " ..."
+    print(f"`{spelled}` {status}, exit {code} in {elapsed:.1f}s, {tree}", file=stream)
+    if log is not None:
+        print(f"Log: {log.name}", file=stream)
+        try:
+            note, lines = _check_excerpt(Path(log.name), code)
+            print(note, file=stream)
+            for line in lines:
+                print(f"  | {line}", file=stream)
+        except OSError as exc:
+            print(f"Cannot read the check log ({exc}).", file=stream)
 
 
 def _landed(push: bool, record: Callable[[], object]) -> bool:
@@ -812,7 +917,7 @@ def _missing_runner(command: list[str], root: Path) -> str:
     return ""
 
 
-def _in_its_own_group(argv: list[str], cwd: Path) -> int:
+def _in_its_own_group(argv: list[str], cwd: Path, log=None) -> int:
     """Run `argv` in its own process group, as the hook's `_cbp_run` does, and return its exit
     status. Stopped by SIGTERM, SIGINT or SIGHUP, it stops the whole group and exits as the hook's
     trap does: killing the child alone leaves the suite running, reparented to init (#198)."""
@@ -836,7 +941,8 @@ def _in_its_own_group(argv: list[str], cwd: Path) -> int:
     before = {signum: signal.signal(signum, stop) for signum in caught}
     try:
         try:
-            child = subprocess.Popen(argv, cwd=str(cwd), env=env, start_new_session=True)
+            child = subprocess.Popen(argv, cwd=str(cwd), env=env, start_new_session=True,
+                                     stdout=log, stderr=subprocess.STDOUT if log else None)
         finally:
             if held:
                 _end_check(child, held[0])

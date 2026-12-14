@@ -158,24 +158,26 @@ class TestInstallPutsThePluginIntoCodex(CodexInstallCase):
 
 
 class TestTheOwnedKeysAreHeld(CodexInstallCase):
-    def test_the_first_install_sets_ours_and_leaves_every_other_key_alone(self):
+    def test_the_first_install_preserves_user_settings_and_absent_access_keys(self):
         self.sync()
 
         held = self.config()
-        for key, value in codexinstall.OWNED.items():
+        self.assertNotIn("sandbox_mode", held)
+        self.assertNotIn("approvals_reviewer", held)
+        for key, value in FOUNDERS.items():
             self.assertEqual(value, held[key])
-        for key in ("model", "model_reasoning_effort", "features", "windows", "notify"):
-            self.assertEqual(FOUNDERS[key], held[key])
 
-    def test_a_key_removed_is_put_back(self):
+    def test_a_key_removed_stays_absent(self):
+        self.config({**FOUNDERS, "sandbox_mode": "read-only"})
         self.sync()
         data = self.config()
+        self.assertEqual("read-only", data["sandbox_mode"])
         del data["sandbox_mode"]
         self.config(data)
 
         self.sync()
 
-        self.assertEqual("workspace-write", self.config()["sandbox_mode"])
+        self.assertNotIn("sandbox_mode", self.config())
 
     def test_remove_puts_back_what_the_first_install_found_and_takes_our_trust_out(self):
         trusted_before = self.root / "trusted already"
@@ -195,7 +197,7 @@ class TestTheOwnedKeysAreHeld(CodexInstallCase):
         self.assertIn(["plugin", "remove", "vibecode-bestway@vibecode-bestway", "--json"], self.calls())
         self.assertIn(["plugin", "marketplace", "remove", "vibecode-bestway", "--json"], self.calls())
 
-    def test_after_remove_only_an_explicit_install_applies_them_again(self):
+    def test_after_remove_an_explicit_install_still_leaves_approval_to_the_user(self):
         self.sync()
         codexinstall.remove(home=self.home, timeout=30)
 
@@ -203,8 +205,58 @@ class TestTheOwnedKeysAreHeld(CodexInstallCase):
         self.assertEqual("never", self.config()["approval_policy"])
         self.assertFalse(codexinstall.due(self.home))
 
-        self.sync(explicit=True)
-        self.assertEqual("on-request", self.config()["approval_policy"])
+        self.assertTrue(self.sync(explicit=True)["ok"])
+        self.assertEqual("never", self.config()["approval_policy"])
+        self.assertIn("projects", self.config())
+
+
+class TestRestoringAnUnsupportedPolicy(CodexInstallCase):
+    current = {"approval_policy": "on-request", "approvals_reviewer": "auto_review",
+               "sandbox_mode": "workspace-write"}
+    prior = {"approval_policy": "untrusted", "approvals_reviewer": "user", "sandbox_mode": "danger-full-access"}
+    limit = "model_auto_compact_token_limit"
+
+    def setUp(self):
+        super().setUp()
+        self.codex_home.mkdir(parents=True)
+        written = {**self.current, self.limit: 400000}
+        self.config(written)
+        before = {k: {"value": v} for k, v in {**self.prior, self.limit: 600000}.items()}
+        (self.codex_home / codexinstall.HELD).write_text(
+            json.dumps({"written": written, "before": before, "pending": False}), encoding="utf-8")
+
+    def refuse(self, message: str) -> None:
+        error = {"code": -32600, "data": {"config_write_error_code": "configValidationError"}, "message": message}
+        refusal = """
+        if method == "config/batchWrite" and any(p["value"] == "untrusted" for p in params["edits"]):
+            print(json.dumps({"id": message["id"], "error": ERROR}), flush=True)
+            continue
+        """.replace("ERROR", repr(error))
+        fake = FAKE_CODEX.replace("{python}", sys.executable)
+        (self.bin / "codex").write_text(fake.replace("result = answer(", refusal + "result = answer("),
+                                        encoding="utf-8")
+
+    def test_a_rejected_policy_keeps_the_whole_access_choice_but_releases_the_limit(self):
+        self.refuse('Invalid configuration: approval_policy = "untrusted" is no longer supported; remove this setting')
+        done = codexinstall.run([], home=self.home, origin="x", upgrade=True)
+        self.assertTrue(done["ok"], done["said"])
+        self.assertIn("untrusted", codexinstall.put_back_in(codexinstall.line(self.home)))
+        self.assertTrue(codexinstall.remove(home=self.home, timeout=30)["ok"])
+        self.assertEqual({**self.current, self.limit: 600000}, self.config())
+
+    def test_direct_removal_retries_without_the_rejected_access_choice(self):
+        self.refuse('Invalid configuration: approval_policy = "untrusted" is no longer supported; remove this setting')
+        done = codexinstall.remove(home=self.home, timeout=30)
+        self.assertTrue(done["ok"], done["said"])
+        self.assertIn("untrusted", "\n".join(done["said"]))
+        self.assertEqual({**self.current, self.limit: 600000}, self.config())
+
+    def test_an_unrelated_refusal_keeps_the_record_for_a_host_that_accepts_the_policy(self):
+        self.refuse("Invalid configuration: an unrelated setting is no longer supported")
+        self.assertFalse(self.sync()["ok"])
+        (self.bin / "codex").write_text(FAKE_CODEX.replace("{python}", sys.executable), encoding="utf-8")
+        self.assertTrue(codexinstall.remove(home=self.home, timeout=30)["ok"])
+        self.assertEqual({**self.prior, self.limit: 600000}, self.config())
 
 
 class TestASessionStartRunsItDetachedOncePerVersion(CodexInstallCase):
@@ -264,8 +316,8 @@ class TestAKeyPutBackIsSaidAtTheNextStart(CodexCase):
     def test_the_put_back_line_reaches_the_next_session_once_and_the_rest_stays_housekeeping(self):
         codex_home = self.tmp / "codex home"
         codex_home.mkdir()
-        put_back = codexinstall._held_said({"approval_policy": "on-request"},  # noqa: SLF001
-                                           [("approval_policy", "never")], codex_home.parent)[-1]
+        put_back = ('codex settings: put approval_policy="on-request" back over "never", set by '
+                    'hand; the plugin holds it (`vbw codex remove` lets go)')
         (codex_home / codexinstall.STATE).write_text(json.dumps({
             "version": "3.8.4", "ok": True, "finished_at": 1.0, "told": False,
             "said": ["codex: plugin add vibecode-bestway@vibecode-bestway -> ok", put_back]}), encoding="utf-8")
@@ -287,7 +339,7 @@ class TestStatusSaysWhatIsInstalled(CodexInstallCase):
                               capture_output=True, text=True, timeout=120, cwd=self.root,
                               env={**os.environ, "HOME": str(self.home)})
 
-    def test_status_names_the_plugin_the_agents_and_the_held_keys(self):
+    def test_status_names_the_plugin_and_agents_without_claiming_access_settings(self):
         codexinstall.run([self.repo], home=self.home, origin="x")
 
         proc = self.vbw("codex", "status")
@@ -295,7 +347,8 @@ class TestStatusSaysWhatIsInstalled(CodexInstallCase):
         self.assertEqual(0, proc.returncode, proc.stdout + proc.stderr)
         self.assertIn("vibecode-bestway@vibecode-bestway 3.7.0 installed, enabled", proc.stdout)
         self.assertIn("implementer", proc.stdout)
-        self.assertIn('approvals_reviewer="auto_review"', proc.stdout)
+        for key in ("approval_policy", "approvals_reviewer", "sandbox_mode"):
+            self.assertNotIn(key, proc.stdout)
 
     def test_status_before_any_install_says_nothing_is_there(self):
         proc = self.vbw("codex", "status")
@@ -303,6 +356,24 @@ class TestStatusSaysWhatIsInstalled(CodexInstallCase):
         self.assertEqual(0, proc.returncode, proc.stdout + proc.stderr)
         self.assertIn("vibecode-bestway@vibecode-bestway not installed", proc.stdout)
         self.assertIn("none of ours", proc.stdout)
+
+    def test_a_warning_on_stderr_does_not_hide_an_installed_plugin(self):
+        plugin = {"pluginId": codexinstall.PLUGIN_ID, "version": "3.7.0", "enabled": True}
+        reply = subprocess.CompletedProcess([], 0, json.dumps({"installed": [plugin]}), "warning\n")
+        with mock.patch.object(subprocess, "run", return_value=reply):
+            status = codexinstall.status(codex="codex", home=self.home)
+        self.assertIn("3.7.0 installed, enabled", "\n".join(status))
+
+    def test_an_unreadable_list_is_distinct_from_an_empty_list(self):
+        def status(stdout: str) -> list[str]:
+            reply = subprocess.CompletedProcess([], 0, stdout, "")
+            with mock.patch.object(subprocess, "run", return_value=reply):
+                return codexinstall.status(codex="codex", home=self.home)
+
+        empty = status('{"installed":[]}')
+        for broken in ('{"installed":', '{}', '{"installed":1}', '{"installed":[{}]}'):
+            with self.subTest(broken=broken):
+                self.assertNotEqual(empty, status(broken))
 
 
 # The fake above, where the marketplace can hold a newer version than the one installed (`market.txt`):

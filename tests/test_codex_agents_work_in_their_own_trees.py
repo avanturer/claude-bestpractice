@@ -254,6 +254,25 @@ class TestACodexAgentIsBriefedInCodexTerms(AgentCase):
         for words in ("one plain command", "`;`", "`&&`", "pipe", "$(", "loop", "spawn_agent", "fork_turns"):
             self.assertIn(words, lead)
 
+    def test_a_worker_gets_the_cell_and_process_wait_apis_before_the_repository_data(self):
+        lead = self.started("implementer").split(hookio.PROVENANCE, 1)[0]
+        for name in ("wait", "cell_id", "write_stdin", "session_id", "yield_time_ms", "Promise.all"):
+            self.assertIn(name, lead)
+
+    def test_only_the_codex_implementer_gets_the_conditional_edit_and_check_instruction(self):
+        instruction = ("When an edit has a clear success signal and its local checks are known, use one "
+                       "`exec`: await the edit, run checks only on success, and return both results. "
+                       "Stop for uncertainty or separate approval.")
+        lead = self.started("implementer").split(hookio.PROVENANCE, 1)[0]
+        self.assertIn(instruction, lead.splitlines())
+        self.assertLess(lead.index("vbw-plan"), lead.index(instruction))
+        for i, role in enumerate(("planner", "independent-reviewer", "web-researcher", "explorer")):
+            with self.subTest(role):
+                self.assertNotIn(instruction, self.started(role, agent=f"{AGENT[:-1]}{i}"))
+        proc = self.run_hook("subagent-brief", {"session_id": "s1", "hook_event_name": "SubagentStart",
+                                                "agent_id": "a1", "agent_type": "implementer"})
+        self.assertNotIn(instruction, json.loads(proc.stdout)["hookSpecificOutput"]["additionalContext"])
+
 
 class TestClaudeCodeIsUnchanged(AgentCase):
     def test_claude_codes_agent_brief_opens_as_it_did(self):

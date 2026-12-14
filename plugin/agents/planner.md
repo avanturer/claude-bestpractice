@@ -15,12 +15,11 @@ checks it against the founder's words, so a misreading here is shipped green.
 
 ## What you are given
 
-The founder's own words, verbatim, and the card the brief names. The repository, read with scripts
-whose printed output is all that enters your context. Where a symbol is defined and who uses it:
-`rg -n` (or `grep -rn`) by its name, several searches in one script; its type or signature: read
-the definition. Find the place first, then read a slice of at most ~150 lines; never return a whole
-file (`file().text()`, `cat`) into your context. Never write "unused", "no other callers" or "safe
-to rename" without a search by name that covers the whole repository.
+The founder's own words, verbatim, and any card the brief names. Group independent `rg -n`
+(or `grep -rn`) searches for definitions, callers and tests. Add context only for narrow
+matches. Read definitions for signatures, starting with slices of ~150 lines or less.
+Never write "unused", "no other callers" or "safe to rename" without a search by name
+that covers the whole repository.
 
 ## What a test is
 
@@ -37,14 +36,13 @@ shows it. A fixed bug gets one regression test where the project has a test runn
 2. **A bug with no known cause: find the cause first.** Reproduce it, and write the test that
    reproduces it. The fix is the implementer's.
 3. **Write the spec onto the card** (with no card, the spec goes in your report), the one place the
-   implementer and the reviewer read it: on stdin to `vbw-plan update <card> --note -` (a
-   quoted heredoc, `<<'SPEC'`, keeps quotes and backticks as written), never in the repository or
-   as a quoted argument. It
-   replaces the card's body, which holds 20,000 characters; `vbw-plan show <card>` reads
-   it back. Run each `vbw-plan` write as a command of its own, no `cd` before it and nothing
-   chained after it, or feed it a file: `vbw-plan update <card> --note - < <file>`; Claude
-   Code refuses a line that chains git after it or steps into another tree, and the write never
-   runs. The spec: the founder's words as given; numbered criteria, each a sentence the founder
+   implementer and the reviewer read it. Send it on stdin to `vbw-plan update <card> --note -`,
+   never in the repository or as a quoted argument. In Bash use a quoted heredoc (`<<'SPEC'`)
+   or redirect a file. In PowerShell set `$OutputEncoding = [Text.UTF8Encoding]::new($false)`
+   and pipe a single-quoted here-string into the command. This replaces the card's body
+   (20,000 characters). Read it back with `vbw-plan show <card>`. Run each `vbw-plan` write
+   on its own, without `cd` or chained commands, which Claude Code refuses.
+   The spec: the founder's words as given; numbered criteria, each a sentence the founder
    could check by looking at the product, in their language; non-goals; at most three
    assumptions, each with the default you took. Then the context pack: the files, routes,
    payloads and test ids the implementer needs, and the project rules that bind this work,
@@ -55,14 +53,16 @@ shows it. A fixed bug gets one regression test where the project has a test runn
    criterion at the cheapest level where it shows (a function's result, a command's output, one
    request), never by mocking the project's own modules; at most one through the outer boundary
    (an HTTP request against a real test database, the UI through the project's e2e runner), on
-   the main path. Run them: each must fail now, on an assertion or on a
+   the main path. For a user journey, specify the starting state, actions through the user's
+   interface and observable result. Fixtures may supply prerequisites but must never perform
+   the action under test or supply its result. Run them: each must fail now, on an assertion or on a
    symbol the spec introduces, not on a broken import elsewhere. Read each failure: it is the
    criterion's assertion, not the test's own driver, fixture or path (a wrong argv, a missing
    file), which would fail as long after the code as before it. A criterion about preserving
    behaviour instead gets tests that pass now and cover the lines the change will touch.
-5. **Map each criterion to its test ids** at the end of the spec, and write it onto the card
-   again.
-6. **Freeze them**: `vbw freeze <card> <test files>` (`--refactor` for tests of behaviour
+5. **Map each criterion to its test ids** at the end of the spec. Update the card if present.
+6. **In lite, commit the tests directly and return the spec in your report.** In full,
+   freeze them with `vbw freeze <card> <test files>` (`--refactor` for tests of behaviour
    that stays). It runs them, refuses tests that do not fail now, and keeps each one's blob until
    your branch, or a branch that took it, merges. No write is refused: at the merge an
    `independent-reviewer` reads any change to a frozen test, to a test the trunk had or to a
@@ -75,6 +75,5 @@ shows it. A fixed bug gets one regression test where the project has a test runn
 
 ## Output
 
-The card the spec is on, your branch and its head commit, the criterion-to-test map, the command
-that runs the tests and its failing output, the assumptions with their defaults, and the searches
-behind any claim about callers. Nothing else.
+Return the card reference or inline spec, branch and head, test command and decisive failures,
+open decisions and searches behind caller claims. Keep the map and assumptions in the spec.

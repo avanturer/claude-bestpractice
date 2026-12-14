@@ -10,8 +10,7 @@ line of a subagent's rollout, whose one user message the parent model wrote
 (`session_meta.source` names it a subagent's). `prompt-capture` stays the record of a word; this
 is the read-back `founder` does under Codex where it reads Claude Code's transcript.
 
-The rate limits are those of the last `token_count` event, as the status line bridge hands
-Claude Code's to `limits.record`.
+The rate limits carry the time of the latest `token_count` sample, even in a resumed thread.
 
 Every failure reads as nothing said: an unknown shape is no word and no limit.
 """
@@ -19,6 +18,7 @@ Every failure reads as nothing said: an unknown shape is no word and no limit.
 from __future__ import annotations
 
 import json
+import time
 from dataclasses import dataclass
 from typing import Any, Iterator
 
@@ -98,28 +98,45 @@ def a_subagents(rollout_path: str) -> bool:
     return False
 
 
-def rate_limits(lines: Iterator[bytes]) -> dict[str, Any]:
-    """The last `token_count`'s rate limits in the shape Claude Code hands the status line,
-    `{"rate_limits": {"five_hour": ..., "seven_day": ...}}`; {} where none is written."""
-    last: dict[str, Any] = {}
+def rate_limits(lines: Iterator[bytes]) -> dict[str, object]:
+    """Keep the event time with its windows. A later token count can carry no sample at all."""
+    from .founder import moment
+
+    last: dict[str, object] = {}
+    latest, now = 0.0, time.time()
     for raw in lines:
-        if _TOKEN_COUNT in raw:
-            last = _rate_limits_of(_event(_entry(raw), "token_count")) or last
-    windows: dict[str, Any] = {}
+        if _TOKEN_COUNT not in raw:
+            continue
+        entry = _entry(raw)
+        sample = _event(entry, "token_count").get("rate_limits")
+        if not isinstance(sample, dict):
+            continue
+        at = moment(entry.get("timestamp"))
+        if at and latest <= at <= now:
+            windows = _windows(sample, at)
+            if windows:
+                latest, last = at, {"sampled_at": at, **windows}
+    return last
+
+
+def active_window(used: object, resets: object, at: float) -> bool:
+    return (isinstance(used, (int, float)) and not isinstance(used, bool) and 0 <= used <= 100
+            and isinstance(resets, (int, float)) and at < resets <= at + 7 * 86_400)
+
+
+def _windows(sample: dict[str, object], at: float) -> dict[str, object]:
+    windows: dict[str, object] = {}
     for name in ("primary", "secondary"):
-        body = last.get(name)
+        body = sample.get(name)
         if not isinstance(body, dict):
             continue
         minutes = body.get("window_minutes")
-        # Codex names its windows by length: five hours, and the week Claude Code calls seven days.
-        key = "five_hour" if isinstance(minutes, (int, float)) and minutes < 24 * 60 else "seven_day"
-        windows[key] = {"used_percentage": body.get("used_percent"), "resets_at": body.get("resets_at")}
-    return {"rate_limits": windows} if windows else {}
-
-
-def _rate_limits_of(payload: dict[str, Any]) -> dict[str, Any]:
-    found = payload.get("rate_limits")
-    return found if isinstance(found, dict) else {}
+        used, resets = body.get("used_percent"), body.get("resets_at")
+        if minutes not in (300, 10080) or not active_window(used, resets, at):
+            continue
+        key = "five_hour" if minutes == 300 else "seven_day"
+        windows[key] = {"used_percentage": used, "resets_at": resets}
+    return windows
 
 
 def _event(entry: dict[str, Any], kind: str) -> dict[str, Any]:
@@ -155,7 +172,7 @@ def _text_of(content: Any) -> str:
 def _entry(raw: bytes) -> dict[str, Any]:
     try:
         entry = json.loads(raw)
-    except ValueError:
+    except (ValueError, RecursionError):
         return {}
     return entry if isinstance(entry, dict) else {}
 

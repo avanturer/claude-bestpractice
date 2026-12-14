@@ -1,5 +1,16 @@
 # Changelog
 
+## v4.1.0
+
+- `vbw spend --codex` breaks down requests, cached and uncached input tokens and output tokens by role and model. It counts compactions and agent follow-up turns across the whole report. Select a project, a thread with its agents or all projects, and narrow the time range with `--between`.
+- Claude Code and Codex keep fixes and local checks with one owner per module. Codex uses `followup_task` to wake an idle owner. The lead runs the integrated check once and verifies the user journey on the merged revision. A fresh reviewer checks behaviour changes.
+- Codex chooses when to compact context unless you set a limit. On upgrade the plugin releases its old override, restores any previous limit and respects later edits. Claude Code's compaction settings, models and effort levels stay unchanged.
+- Fresh installs leave Codex access settings and defaults alone. If all three access settings still match the old plugin's overrides, sync or removal restores your prior choices once, including Full Access if you chose it, and removes overrides for originally unset keys. All three settings stay as they are if you edited or deleted one or if Codex explicitly rejects the retired `untrusted` policy.
+- `vbw-ci run --summary` gives a short report with the same checks and exit codes. Full logs rotate under `vibecode-bestway/checks` in the machine's cache. Other tools' output stays unchanged.
+- On Windows, `vbw-ci` runs heavy checks one at a time across all working directories that share the machine's lock.
+- In the full profile, merging by number after a background `gh pr create` now verifies the PR before applying merge checks. A late PR number could let a destructive migration through without `+migration`.
+- `vbw codex status` reads the plugin list even when the Codex CLI writes warnings to stderr. Codex usage limits retain the sample time so reading an old rollout again cannot make stale usage look current.
+
 ## v4.0.0
 
 - **The plugin, its marketplace and its repository are `vibecode-bestway`** (card 0319, decision 0209, on the founder's word): id `vibecode-bestway@vibecode-bestway` from `avanturer/vibecode-bestway`; `landing-not-slop@vibecode-bestway`; package `plugin/lib/vibecode_bestway`; hooks module `plugin/hooks/vibecode-bestway.ts`; agents and commands `vibecode-bestway:*`; commands `vbw` and `vbw-<x>` (with `.cmd` twins); environment `VIBECODE_BESTWAY_<X>` and `VBW_<X>`; the voice "vibecode-bestway: " and the inbox marker `[vbw]`. The marketplace's `renames` maps `claude-bestpractice` and `bestpractice` to `vibecode-bestway`. Plugin MCP tools are `mcp__plugin_vibecode-bestway_<server>__<tool>`: Claude Code keeps a plugin name's hyphen in a tool name (its own `mcp__plugin_claude-science_*` rules, 2.1.346).

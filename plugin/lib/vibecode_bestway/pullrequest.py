@@ -276,8 +276,8 @@ def opened(ctx: GitContext, branch: str, base: str, session_id: str,
     The number is this call's or none: a settled record's number belongs to the merged or
     closed pull request, and carrying it over judged a merge of #42 against #41.
     `draft` keeps paused work out of every demand until `redraft`. `base` is what a merge is
-    judged against; `into` the base the call named, used only where GitHub closes a stack's
-    pull request (`_carried`). `branch` is the head GitHub opens it on, `local` this clone's
+    judged against; `into` the target branch that identifies the pull request on GitHub.
+    `branch` is the head GitHub opens it on, `local` this clone's
     branch it was opened from where that differs.
     """
     existing = _records(ctx).get(branch, {})
@@ -424,7 +424,7 @@ def learn_number(ctx: GitContext, branch: str, number: int) -> bool:
 NUMBER_ASKED_FOR_SECONDS = 30 * 60
 
 
-def learn_missing_number(ctx: GitContext, branch: str) -> int:
+def learn_missing_number(ctx: GitContext, branch: str, *, for_merge: bool = False) -> int:
     """The number of this branch's open pull request when no hook here heard it, asked of
     GitHub. The number learned, or 0.
 
@@ -432,17 +432,17 @@ def learn_missing_number(ctx: GitContext, branch: str) -> int:
     waits, the call goes to the background, and the result the hook reads carries no URL:
     twelve of twenty-two of one clone's pull requests without a number were opened that way.
     Without it the founder's word cannot name the pull request and the trunk's history cannot
-    settle it. Asked from the Stop gate, after the turn, only for the branch it stands on.
+    settle it. A numbered merge is reason to ask again even after Stop gave up.
     """
     record = _record_of(ctx, branch) or {}
-    if not _number_unheard(record):
+    if not _number_unheard(record, for_merge=for_merge):
         return 0
     # Asked by the head GitHub has it under, which is what the record is filed under (#325).
     head = str(record["branch"])
-    listed = on_github(ctx, head)
+    listed = on_github(ctx, head, for_merge=for_merge)
     if listed is None:
         return 0
-    number = _number_against(listed, str(record.get("base") or ""))
+    number = _number_against(listed, str(record.get("into") or record.get("base") or ""))
     if number and learn_number(ctx, head, number):
         return number
     if time.time() - float(record.get("opened_at") or 0) > NUMBER_ASKED_FOR_SECONDS:
@@ -469,10 +469,10 @@ def _number_against(listed: list[dict[str, Any]], base: str) -> int:
                  if not base or row.get("baseRefName") == base), 0)
 
 
-def _number_unheard(record: dict[str, Any]) -> bool:
-    """An open record whose number nothing here learned, and that GitHub was not given up on."""
+def _number_unheard(record: dict[str, Any], *, for_merge: bool) -> bool:
+    """An open record still worth asking about. Only Stop gives up on polling it."""
     return (record.get("state") == OPEN and not _as_number(record.get("number"))
-            and not record.get("number_asked_at"))
+            and (for_merge or not record.get("number_asked_at")))
 
 
 def settle(ctx: GitContext, branch: str, state: str, by: str = "", head: str = "") -> None:
@@ -787,7 +787,8 @@ def _merged_heads_on_github(ctx: GitContext) -> dict[int, str] | None:
     return {number: head for number, head in heads.items() if number and _SHA.fullmatch(head)}
 
 
-def _gh_json(ctx: GitContext, args: list[str], empty: str = "null") -> tuple[Any, bool]:
+def _gh_json(ctx: GitContext, args: list[str], empty: str = "null", *,
+             timeout: float | None = None) -> tuple[Any, bool]:
     """What `gh <args>` printed, read as JSON (`empty` where it printed nothing), and whether it
     ran out of time: (None, False) where there is no `gh`, it failed or printed no JSON. With a
     deadline: a `gh` that hung once held `vbw status` for a minute."""
@@ -800,7 +801,7 @@ def _gh_json(ctx: GitContext, args: list[str], empty: str = "null") -> tuple[Any
     try:
         proc = subprocess.run([gh, *args], cwd=str(ctx.worktree_root), stdin=subprocess.DEVNULL,
                               capture_output=True, encoding="utf-8", errors="surrogateescape",
-                              timeout=_GH_LOOK_SECONDS, check=False)
+                              timeout=timeout or _GH_LOOK_SECONDS, check=False)
         return (json.loads(proc.stdout or empty) if proc.returncode == 0 else None), False
     except subprocess.TimeoutExpired:
         return None, True
@@ -808,9 +809,10 @@ def _gh_json(ctx: GitContext, args: list[str], empty: str = "null") -> tuple[Any
         return None, False
 
 
-def _gh_rows(ctx: GitContext, args: list[str]) -> list[dict[str, Any]] | None:
+def _gh_rows(ctx: GitContext, args: list[str], *,
+             timeout: float | None = None) -> list[dict[str, Any]] | None:
     """The rows a `gh … --json` list printed; None when it could not be asked."""
-    listed, _ = _gh_json(ctx, args, empty="[]")
+    listed, _ = _gh_json(ctx, args, empty="[]", timeout=timeout)
     if not isinstance(listed, list):
         return None
     return [row for row in listed if isinstance(row, dict)]
@@ -1965,6 +1967,8 @@ def close_answered(ctx: GitContext, branch: str = "") -> int:
 
 # How long the Stop gate waits for GitHub to say whether a branch already has a pull request.
 _GH_LOOK_SECONDS = 10
+# PreToolUse also needs time for the founder's word and the final check within 15 seconds.
+_MERGE_LOOK_SECONDS = 3
 
 
 def missing(ctx: GitContext, session_id: str = "") -> tuple[str, bool] | None:
@@ -2065,7 +2069,7 @@ def _github_time(raw: Any) -> float:
         return 0.0
 
 
-def on_github(ctx: GitContext, branch: str) -> list[dict[str, Any]] | None:
+def on_github(ctx: GitContext, branch: str, *, for_merge: bool = False) -> list[dict[str, Any]] | None:
     """The open pull requests GitHub has from `branch`. None when it could not be asked.
 
     Through `gh`, where the founder's own credentials already are, with a deadline: a `gh`
@@ -2073,7 +2077,8 @@ def on_github(ctx: GitContext, branch: str) -> list[dict[str, Any]] | None:
     caller says so rather than guessing either way.
     """
     return _gh_rows(ctx, ["pr", "list", "--head", branch, "--state", "open",
-                          "--json", "number,url,isDraft,baseRefName,createdAt"])
+                          "--json", "number,url,isDraft,baseRefName,createdAt"],
+                    timeout=_MERGE_LOOK_SECONDS if for_merge else _GH_LOOK_SECONDS)
 
 
 def decline(ctx: GitContext, chat: str) -> None:
@@ -2636,7 +2641,7 @@ def _edit_words(argv: list[str]) -> tuple[int, str, str]:
     base, selector = "", ""
     words = iter(argv)
     for word in words:
-        given = _base_given(word, words)
+        given = _option_given(word, words, "--base", "-B")
         if given is not None:
             base = given
         elif word in _EDIT_VALUE_FLAGS:
@@ -2647,14 +2652,13 @@ def _edit_words(argv: list[str]) -> tuple[int, str, str]:
     return number, base, "" if number or not selector else selector
 
 
-def _base_given(word: str, words) -> str | None:
-    """The base a `gh pr edit` word gives, taking its value from `words` where it is the next
-    one; None for a word that gives none."""
-    if word in ("--base", "-B"):
+def _option_given(word: str, words, long: str, short: str) -> str | None:
+    """The value of a gh option, attached or in the next word. None for other options."""
+    if word in (long, short):
         return next(words, "") or ""
-    if word.startswith("--base="):
+    if word.startswith(f"{long}="):
         return word.split("=", 1)[1]
-    return word[2:] if word.startswith("-B") and len(word) > 2 else None
+    return word[len(short):].removeprefix("=") if word.startswith(short) else None
 
 
 def retarget(ctx: GitContext, number: int, base: str, branch: str = "") -> bool:
@@ -2801,11 +2805,11 @@ def _create_option(command: str, long: str, short: str) -> str:
     from . import shellcmd
 
     for argv in shellcmd.runs(command, "gh", "pr", "create", any_shape=True):
-        for index, token in enumerate(argv):
-            if token in (long, short) and index + 1 < len(argv):
-                return argv[index + 1]
-            if token.startswith(f"{long}="):
-                return token.split("=", 1)[1]
+        words = iter(argv[3:])
+        for word in words:
+            given = _option_given(word, words, long, short)
+            if given is not None:
+                return given
     return ""
 
 
@@ -3725,6 +3729,24 @@ def named_by(ctx: GitContext, number: int, current: bool = False) -> dict[str, A
     record = _record_of(ctx, ctx.branch) if current or not number \
         else _records(ctx).get(_numbered(ctx, number))
     return record if record and record.get("state") == OPEN else None
+
+
+def resolve_merge(ctx: GitContext, number: int, current: bool) -> tuple[dict[str, Any] | None, str]:
+    """Which local pull request the merge names, and a retry if it might be this branch's.
+
+    An unknown number alone cannot exempt this branch from its checks or prove it is the
+    target. Ask GitHub about the recorded head and base before matching the word.
+    """
+    named = named_by(ctx, number, current)
+    if named or number <= 0 or not _number_unheard(_record_of(ctx, ctx.branch) or {}, for_merge=True):
+        return named, ""
+    if learn_missing_number(ctx, ctx.branch, for_merge=True):
+        return named_by(ctx, number, current), ""
+    return None, (
+        f"vibecode-bestway: could not confirm whether #{number} is the open pull request "
+        f"on {ctx.branch}. Run `gh pr merge --merge` without the number from the intended "
+        "branch's checkout. Your `+merge` remains on record."
+    )
 
 
 def unplaced(ctx: GitContext, number: int, session_id: str) -> str:

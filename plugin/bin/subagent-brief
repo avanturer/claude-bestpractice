@@ -53,17 +53,25 @@ GIT_PLAIN = ("Run git as one plain command alone on its line, `git …` in your 
              "refuses an isolated agent.")
 
 # The plugin's own words every agent starts with, before the fence.
-LEAD = f"{DELEGATION}\n{GIT_PLAIN}"
+LEAD = (f"{DELEGATION}\n{GIT_PLAIN}\n"
+        "Group independent reads. Reuse CLAUDE.md only with matching full text, path, revision and "
+        "nested scope. If unsure, read it. Prefer notifications or long waits until the next "
+        "required check. Resume the same job on timeout. Honor cancellation immediately.")
 
-# The same two lines in Codex's terms: its roles by their own names, its spawn without the
-# chat's history (`pre-tool` refuses one with it), and a compound shell line goes to Codex's approvals
-# reviewer, not to a refusal.
+# Codex agents need their own wait guidance because only the main session sees the style.
+# `pre-tool` refuses a spawn carrying the chat's history. Compound shell lines may need approval.
 CODEX_LEAD = ("Delegate only a question you cannot answer by reading: one agent per stream of work, "
               "never several reading the same files; code is written by an `implementer`, a search is an "
               "`explorer`'s, each a `spawn_agent` with fork_turns `none`.\n"
               "Run git as one plain command alone on its line, `git …` in your tree: never joined to "
-              "another by `;`, `&&` or a pipe, inside `$(…)` or a loop, which Codex sends to its "
-              "approvals reviewer.")
+              "another by `;`, `&&` or a pipe, inside `$(…)` or a loop. Compound commands may "
+              "need separate approval.\n"
+              "Batch independent reads in one `exec` with Promise.all. Keep separate calls and statuses. "
+              "Reuse AGENTS.md only if the full text, path, revision and nested scope are confirmed. "
+              "Otherwise read it.\n"
+              "Use long yield_time_ms up to the next input, status or resource check. On timeout "
+              "continue the same cell (`wait`, cell_id) or process (`write_stdin`, session_id). "
+              "Honor cancellation immediately.")
 
 # The cards of the spawning session an agent is told of, and how much of each.
 CARDS_TOLD = 2
@@ -72,6 +80,33 @@ CARD_CHARS = 400
 # What of the founder's own words an agent is told, at most (decision 0119): half again of the
 # brief, so that a chat of long messages still starts its agents small.
 WORDS_CHARS = 3_000
+
+
+def _lead(event: hookio.HookEvent) -> str:
+    """The host's batch tools and launchers. Only the implementer pairs edits with checks."""
+    if not hookio.codex():
+        if event.agent_type == "implementer":
+            return (LEAD + "\nWhere Code Mode supports both calls, await the edit in one script and "
+                    "run known local checks only on confirmed success. Return both results. "
+                    "Keep separate approvals separate. Stop if uncertain.")
+        return LEAD
+    from vibecode_bestway import pwsh
+
+    lead = CODEX_LEAD
+    windows = pwsh.speaks(event.cwd, event.transcript_path)
+    if windows:
+        lead += "\nPowerShell: list paths explicitly. Avoid Bash brace globs and input redirection."
+    if event.agent_type in ("planner", "implementer", "independent-reviewer"):
+        if windows:
+            lead += "\nUse these launchers for role commands: `vbw`, `vbw-plan`."
+        else:
+            lead += f"\nIf absent from PATH, run `vbw` and `vbw-plan` from `{Path(__file__).resolve().parent}`."
+    if event.agent_type == "implementer":
+        lead += ("\nWhen an edit has a clear success signal and its local checks are known, use one "
+                 "`exec`: await the edit, run checks only on success, and return both results. "
+                 "Stop for uncertainty or separate approval.")
+    return lead
+
 
 def hears_the_founder(ctx, kind: str) -> bool:
     """Is an agent of `kind` one that makes or judges the work, and so told what was asked?
@@ -218,7 +253,7 @@ def main() -> None:
     hookio.emit_context("SubagentStart", brief,
                         limit=min(BRIEF_CHAR_BUDGET + WORDS_CHARS + 2_000 + len(scope),
                                   hookio.MAX_ADDITIONAL_CONTEXT_CHARS),
-                        lead=CODEX_LEAD if hookio.codex() else LEAD)
+                        lead=_lead(event))
 
 
 if __name__ == "__main__":

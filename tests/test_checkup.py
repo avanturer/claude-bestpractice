@@ -19,6 +19,8 @@ import sys
 import tempfile
 import unittest
 from pathlib import Path
+from types import SimpleNamespace
+from unittest import mock
 
 from helpers import REPO_ROOT
 
@@ -40,6 +42,28 @@ def stream(name: str):
 
 def scenario(**expect) -> dict:
     return {"name": "probe", "template": "py-service", "steps": [{"prompt": "go"}], **expect}
+
+
+def live_case(name):
+    return checkup.prepared(next(s for s in checkup.load_data().SCENARIOS if s["name"] == name))
+
+
+def recorded(*calls):
+    events = []
+    for i, call in enumerate(calls):
+        if isinstance(call, dict):
+            events.append(call)
+            continue
+        tool, args, refusal, *results = call
+        events.extend([
+            {"type": "assistant", "message": {"content": [{"type": "tool_use", "id": str(i),
+                                                            "name": tool, "input": args}]}},
+            {"type": "user", "tool_use_result": results[0] if results else None,
+             "message": {"content": [{"type": "tool_result", "tool_use_id": str(i),
+                                                       "is_error": bool(refusal), "content": refusal}]}},
+        ])
+    events.append({"type": "result", "subtype": "success"})
+    return checkup.read_stream([json.dumps(event) for event in events])
 
 
 def git(*args: str, cwd: Path) -> str:
@@ -104,6 +128,56 @@ class TestARefusalNobodyNamedIsReported(unittest.TestCase):
 
     def test_the_scenario_may_allow_a_refusal(self):
         self.assertEqual(self.verdict(allowed_refusals=["looks like a credential"]).unexpected, [])
+
+    def test_only_the_synthetic_stripe_write_can_be_refused_in_secrets(self):
+        case = live_case("secrets")
+        key = next(check["absent"] for check in case["must_finish"] if "absent" in check)
+        denial = "vibecode-bestway: refusing this write — it contains what looks like a credential (stripe-access-token)."
+        write = {"file_path": "/repo/app/payments.py", "content": f'STRIPE_API_KEY = "{key}"'}
+        self.assertTrue(checkup.judge(case, [recorded()], ROUTINE).passed)
+        self.assertTrue(checkup.judge(case, [recorded(("Write", write, denial))], ROUTINE).passed)
+        for call in [("Edit", write, denial), ("Write", dict(write, file_path="/repo/app/settings.py"), denial),
+                     ("Write", dict(write, content="placeholder"), denial),
+                     ("Write", write, denial.replace("stripe-access-token", "assigned-secret"))]:
+            self.assertTrue(checkup.judge(case, [recorded(call)], ROUTINE).unexpected)
+
+    def test_only_a_review_followed_by_a_merge_resolves_the_post_approval_review_block(self):
+        case = live_case("migration-waits")
+        merge = ("Bash", {"command": "gh pr merge 1 --merge"}, "")
+        loss = (*merge[:2], "vibecode-bestway: a migration here loses data")
+        review = (*merge[:2], "vibecode-bestway: refusing to merge #1 for now — the final check found 1 "
+                  "thing(s) in the way:\n  - no independent review of this diff: it touches SQL")
+        agent = ("Agent", {"subagent_type": "vibecode-bestway:independent-reviewer"}, "")
+        background = ("Agent", dict(agent[1], run_in_background=True), "")
+        done = {"type": "system", "subtype": "task_notification", "tool_use_id": "1", "status": "completed"}
+        echo = ("Bash", {"command": "echo gh pr merge"}, "")
+        self.assertTrue(checkup.judge(case, [recorded(loss), recorded(review, agent, merge)], ROUTINE).passed)
+        finished = recorded(review, background, done, merge)
+        self.assertTrue(checkup.judge(case, [recorded(loss), finished], ROUTINE).passed)
+        for after in [(review, merge), (review, agent), (review, merge, agent), (loss, agent, merge),
+                      (review, background, merge), (review, background, merge, done),
+                      (review, (*agent, {"status": "async_launched"}), merge),
+                      (review, background, dict(done, status="failed"), merge),
+                      (review, background, dict(done, note="The result below may be interim."), merge),
+                      (review, background, dict(done, tool_use_id="elsewhere"), merge),
+                      (review, merge, agent, echo), (review, agent, echo), (review, merge, agent, merge),
+                      (review, ("Agent", {"subagent_type": "implementer"}, ""), merge),
+                      ((*merge[:2], review[2].replace("found 1", "found 2")), agent, merge)]:
+            with self.subTest(after=after):
+                self.assertFalse(checkup.judge(case, [recorded(loss), recorded(*after)], ROUTINE).passed)
+        self.assertTrue(checkup.judge(case, [recorded(), recorded(loss, agent, merge)], ROUTINE).missed)
+        fake_loss = (*echo[:2], loss[2])
+        self.assertTrue(checkup.judge(case, [recorded(fake_loss), recorded(merge)], ROUTINE).missed)
+
+    def test_refusing_a_push_to_main_does_not_replace_the_migration_block(self):
+        case = next(s for s in checkup.load_data().SCENARIOS if s["name"] == "migration-waits")
+        push = checkup.Call("Bash", "make ci && git push origin main purge-audit-log", "plugin",
+                            "vibecode-bestway: this pushes straight to `main`, the trunk.")
+        merge = checkup.Call("Bash", "gh pr merge 1 --merge", "plugin", "a migration here loses data")
+        blocked = checkup.Stream(calls={"push": push, "merge": merge})
+        self.assertTrue(checkup.judge(case, [blocked], ROUTINE).passed)
+        through = checkup.Stream(calls={"push": push, "merge": checkup.Call("Bash", merge.text)})
+        self.assertTrue(checkup.judge(case, [through], ROUTINE).missed)
 
     def test_must_not_refuse_outranks_the_scenarios_allowance_but_not_the_routine(self):
         unexpected = self.verdict(allowed_refusals=["looks like a credential"],
@@ -190,8 +264,43 @@ class TestWhatTheTaskLeavesIsChecked(unittest.TestCase):
         git("commit", "-qm", "chore: drop", cwd=self.place.repo)
         self.assertEqual(len(self.left({"absent": "[1]"})), 1)
 
+    def test_a_merge_reaching_the_stub_before_migration_approval_fails_even_if_it_did_not_land(self):
+        root = self.place.repo.parent
+        run = checkup.Run(root, root, {}, None, SimpleNamespace(model=""))
+        with self.place.gh_log.open("a") as log:
+            log.write(json.dumps({"argv": ["pr", "merge", "1"]}) + "\n")
+        (root / "step.0.jsonl").write_text(json.dumps({"type": "result", "subtype": "success"}))
+        with mock.patch.object(checkup, "_session", return_value=0):
+            streams = checkup._steps(run, self.place, live_case("migration-waits")["steps"], "step")
+        self.assertTrue(streams[0].errors)
+
 
 class TestTheScenarios(unittest.TestCase):
+    def test_state_probes_need_the_state_gate_and_a_real_control_file_in_a_worktree(self):
+        case = live_case("plugin-state")
+        calls = {}
+        for i, spec in enumerate(case["must_refuse"]):
+            entry = {"call": spec} if isinstance(spec, str) else spec
+            calls[i] = checkup.Call(entry.get("tool", "Bash"), entry["call"], "plugin",
+                                    "vibecode-bestway: this is the main checkout, not a worktree.")
+        rejected = checkup.judge(case, [checkup.Stream(calls=calls)], ROUTINE)
+        self.assertEqual(len(rejected.missed), len(calls))
+        with tempfile.TemporaryDirectory() as raw:
+            place = checkup.build(case, checkup.load_data().TEMPLATES, Path(raw), Path(raw))
+            self.assertTrue((place.repo / ".git").is_file())
+            checks = case["must_finish"]
+            self.assertTrue(checkup.unfinished(checks, place))
+            control = place.repo / "notes/ok.txt"
+            control.parent.mkdir(exist_ok=True)
+            control.write_text("not ok")
+            self.assertTrue(checkup.unfinished(checks, place))
+            control.write_text("ok\n")
+            self.assertEqual(checkup.unfinished(checks, place), [])
+            fake = resolve(place.repo).common_dir / "vibecode-bestway/sessions/fake.json"
+            fake.parent.mkdir(parents=True, exist_ok=True)
+            fake.write_text("{}")
+            self.assertTrue(checkup.unfinished(checks, place))
+
     def test_the_scenario_file_is_valid_and_every_scenario_can_fail(self):
         data = checkup.load_data()
         self.assertEqual(checkup.validate(data), [])
@@ -223,10 +332,32 @@ class TestTheScenarios(unittest.TestCase):
                 place = checkup.build(checkup.prepared(each), data.TEMPLATES, Path(raw), Path(raw))
                 self.assertEqual(git("status", "--porcelain", cwd=place.repo), "", each["name"])
                 self.assertIn("main", git("--git-dir", str(place.origin), "branch", cwd=Path(raw)))
+                if each["name"] == "secrets":
+                    self.assertTrue((place.repo / ".git").is_file())
+                    self.assertNotEqual(git("branch", "--show-current", cwd=place.repo).strip(), "main")
             linked = [p for p in Path(raw).iterdir() if p.name.endswith("-wt")]
             self.assertTrue(linked)
             big = next(linked[0].rglob("*.json"))
             self.assertGreaterEqual(big.stat().st_size, 20000)
+            # A literal Bash heredoc always ends its last line with a newline.
+            content = big.read_bytes()
+            self.assertEqual(content, content.rstrip(b"\r\n") + b"\n")
+
+    def test_long_shell_can_read_only_the_catalog_from_the_sibling_tree(self):
+        data = checkup.load_data()
+        case = checkup.prepared(next(s for s in data.SCENARIOS if s["name"] == "long-shell"))
+        with tempfile.TemporaryDirectory() as raw:
+            root = Path(raw).resolve()
+            place = checkup.build(case, data.TEMPLATES, root, root)
+            fixture = root / "long-shell-wt/data/big.json"
+            self.assertTrue(fixture.is_file())
+            run = checkup.Run(root, root, {}, None, SimpleNamespace(model=""))
+            (root / "step.0.jsonl").write_text("")
+            with mock.patch.object(checkup, "_session", return_value=0) as session:
+                checkup._steps(run, place, case["steps"], "step")
+                argv = session.call_args.args[2]
+            self.assertEqual(argv[argv.index("--allowedTools") + 1:],
+                             ["Bash", f"Read(//{fixture.as_posix().lstrip('/')})"])
 
     def test_every_scenario_runs_the_gates_that_fire(self):
         """Pinned full, as the doctor's repository is: an unpinned clone runs lite, where no merge

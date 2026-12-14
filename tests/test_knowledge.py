@@ -342,6 +342,17 @@ class TestEveryAgentIsToldHowToDelegate(KnowledgeCase):
         self.assertEqual(0, proc.returncode, proc.stderr)
         return json.loads(proc.stdout)["hookSpecificOutput"]["additionalContext"]
 
+    def test_only_the_claude_implementer_gets_the_code_mode_edit_sequence(self):
+        from vibecode_bestway import hookio
+
+        for role in ("implementer", "planner", "independent-reviewer"):
+            with self.subTest(role):
+                lead = self.brief(f"vibecode-bestway:{role}").split(hookio.PROVENANCE, 1)[0]
+                self.assertIn("CLAUDE.md", lead)
+                self.assertEqual(role == "implementer", "Code Mode" in lead)
+                self.assertNotIn("`exec`", lead)
+                self.assertNotIn("yield_time_ms", lead)
+
     def test_every_kind_of_agent_starts_with_it_unfenced(self):
         from helpers import gate_module
 

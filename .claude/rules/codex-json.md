@@ -7,7 +7,7 @@ paths: plugin/hooks/codex.json
 The template of the gates Codex runs (decision 0208). The plugin's Codex manifest registers no hook
 (`"hooks": {}`); every sync writes each handler here into `<CODEX_HOME>/hooks.json` as a user hook,
 its commands rewritten to `"<launcher>" <gate> --host=codex` and `& "<launcher>.cmd" <gate> --host=codex`,
-every other key as written here. Claude Code never reads this file: it reads `hooks/hooks.json`,
+every other key as written here. Claude Code never reads this file: it reads `plugin/hooks/hooks.json`,
 whose notes are `hooks-json.md`. Change one host's file and the other host is unchanged.
 
 ## The whole file
@@ -111,11 +111,11 @@ answer after the turn.
 
 ## PermissionRequest: pre-tool, 15 s, matcher `^Bash$`, no onFailure
 
-Codex asks it when the sandbox holds a shell call back (a write to `.git`, the network, the home
-directory), before its `auto_review` reviewer, and an allow there approves the call outright. The
-call has been through PreToolUse already. pre-tool answers `{"decision": {"behavior": "allow"}}`
+When Codex requests approval for a shell call, the call has been through PreToolUse already.
+pre-tool answers `{"decision": {"behavior": "allow"}}`
 for what `vouch.for_bash` vouches for on Claude Code, and a push of a non-trunk branch, once every
-refusal rule lets it through; `behavior: deny` with a refusal rule's reason; nothing otherwise, and
-the reviewer decides, never the founder. Codex refuses `updatedInput`, `updatedPermissions` and
-`interrupt` here (`hookio.answer_the_permission_request`). No `onFailure`: a hook that fails
-leaves the call to the reviewer, which is where it would go anyway.
+refusal rule lets it through. A refusal sends `behavior: deny` with the rule's reason.
+Otherwise the hook leaves the decision to Codex under the user's approval settings.
+Codex refuses `updatedInput`, `updatedPermissions` and `interrupt` here
+(`hookio.answer_the_permission_request`). With no `onFailure`, hook failures also leave
+the decision to Codex.

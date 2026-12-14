@@ -1,4 +1,4 @@
-# vibecode-bestway installer for native Windows. One command, no configuration, no click:
+# vibecode-bestway installer for native Windows.
 #
 #   irm https://raw.githubusercontent.com/avanturer/vibecode-bestway/HEAD/install.ps1 | iex
 #
@@ -6,8 +6,8 @@
 #
 # It fetches or fast-forwards the clone, registers the plugin with Claude Code where `claude` is
 # found, and puts it into Codex where codex is found (on PATH, or the desktop app's CODEX_CLI_PATH):
-# added from this clone, its hooks and the current repository trusted, its agent roles and
-# approval settings in place (card 0285). Idempotent: a second run changes nothing.
+# added from this clone, its hooks and the current repository trusted, its agent roles installed.
+# Choose access and approvals in Codex.
 
 $ErrorActionPreference = 'Continue'
 $RepoUrl = if ($env:VIBECODE_BESTWAY_REPO) { $env:VIBECODE_BESTWAY_REPO } else { 'https://github.com/avanturer/vibecode-bestway.git' }

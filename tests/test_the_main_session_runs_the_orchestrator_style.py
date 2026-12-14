@@ -85,6 +85,12 @@ class TestACodexMainSessionStartsAsTheOrchestrator(CodexCase):
                 self.assertIn("OTHER LIVE SESSIONS", said[fenced:])
                 self.assertNotIn("force-for-plugin", said)
 
+    def test_the_orchestrator_gets_the_api_to_resume_an_idle_owner_after_compaction(self):
+        said = self.context(self.codex("session-start", "SessionStart.json", source="compact"))
+        lead = said.split(hookio.PROVENANCE, 1)[0]
+        for name in ("send_message", "followup_task", "wait_agent"):
+            self.assertIn(name, lead)
+
     def test_a_subagents_start_carries_no_style(self):
         proc = self.codex("session-start", "SessionStart.json",
                           agent_id="019b0000-0000-7000-8000-000000000001", agent_type="implementer")

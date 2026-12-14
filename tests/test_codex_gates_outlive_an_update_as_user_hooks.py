@@ -32,13 +32,12 @@ from unittest import mock
 
 from helpers import BIN, FAKE_CODEX_CONFIG, REPO_ROOT
 
-from vibecode_bestway import codexinstall, globalsettings, hostos, manifests
+from vibecode_bestway import codexinstall, hostos, manifests
 
 PLUGIN = REPO_ROOT / "plugin"
 TEMPLATE = PLUGIN / "hooks" / "codex.json"
 CODEX_MANIFEST = PLUGIN / ".codex-plugin" / "plugin.json"
 ROLES = PLUGIN / "codex" / "agents"
-DEFINITIONS = PLUGIN / "agents"
 DATA = Path("plugins") / "data" / "vibecode-bestway-vibecode-bestway"
 CACHE = Path("plugins") / "cache" / "vibecode-bestway" / "vibecode-bestway"
 TEMPLATE_GATE = re.compile(r'^"\$\{CLAUDE_PLUGIN_ROOT\}/bin/(?P<gate>[a-z][a-z-]*)" --host=codex$')
@@ -586,79 +585,159 @@ class TestTheDoctorProvesTheUserHooks(CodexHomeCase):
         self.assertRegex(self.doctor(), failed, "synced and trusted, but no version of the plugin is in Codex")
 
 
-class TestTheCompactionLimitIsHeldAtClaudes(CodexHomeCase):
-    def test_it_is_written_back_at_every_sync_and_put_back_by_remove(self):
-        want = globalsettings.OWNED["autoCompactWindow"]
-        self.config({**FOUNDERS_CONFIG, "model_auto_compact_token_limit": 600000})
+class TestCodexChoosesItsCompactionLimit(CodexHomeCase):
+    key = "model_auto_compact_token_limit"
 
-        self.sync()
-        first = self.config().get("model_auto_compact_token_limit")
-        self.config({**self.config(), "model_auto_compact_token_limit": 600000})
-        self.sync()
-        held = self.config()
-        codexinstall.remove(home=self.home, timeout=30)
+    def installed_with_limit(self) -> None:
+        original = self.config()
+        before = {self.key: {"value": original[self.key]} if self.key in original else {}}
+        record = {"pending": False, "written": {self.key: 400000},
+                  "before": {} if original.get(self.key) == 400000 else before}
+        (self.codex_home / codexinstall.HELD).write_text(json.dumps(record), encoding="utf-8")
+        self.config({**original, self.key: 400000})
 
-        self.assertEqual((want, want), (first, held.get("model_auto_compact_token_limit")))
-        for key in ("model", "model_reasoning_effort", "features", "notify"):
-            self.assertEqual(FOUNDERS_CONFIG[key], held[key])
-        self.assertEqual(600000, self.config().get("model_auto_compact_token_limit"))
+    def test_fresh_install_leaves_defaults_and_hand_edits_alone(self):
+        self.assertTrue(self.sync()["ok"])
+        self.assertNotIn(self.key, self.config())
+        self.config({**self.config(), self.key: 600000})
+        self.assertTrue(self.sync()["ok"])
+        self.assertEqual(600000, self.config()[self.key])
+        self.assertTrue(codexinstall.remove(home=self.home, timeout=30)["ok"])
+        self.assertEqual({**FOUNDERS_CONFIG, self.key: 600000}, self.config())
+
+    def test_upgrade_releases_only_the_old_override_and_forgets_it(self):
+        self.installed_with_limit()
+        self.assertNotIn(self.key, "\n".join(codexinstall.status(home=self.home)))
+        self.assertTrue(self.sync()["ok"])
+        self.assertNotIn(self.key, self.config())
+        self.assertNotIn(self.key, "\n".join(codexinstall.status(home=self.home)))
+        self.config({**self.config(), self.key: 400000})
+        self.assertTrue(self.sync()["ok"])
+        self.assertTrue(codexinstall.remove(home=self.home, timeout=30)["ok"])
+        self.assertEqual({**FOUNDERS_CONFIG, self.key: 400000}, self.config())
+
+    def test_upgrade_restores_the_original_user_limit_once(self):
+        self.config({**FOUNDERS_CONFIG, self.key: 600000})
+        self.installed_with_limit()
+        self.assertTrue(self.sync()["ok"])
+        self.assertEqual(600000, self.config()[self.key])
+        self.config({**self.config(), self.key: 700000})
+        self.assertTrue(codexinstall.remove(home=self.home, timeout=30)["ok"])
+        self.assertEqual({**FOUNDERS_CONFIG, self.key: 700000}, self.config())
+
+    def test_a_preexisting_limit_equal_to_the_plugins_was_never_ours(self):
+        self.config({**FOUNDERS_CONFIG, self.key: 400000})
+        self.installed_with_limit()
+        self.assertTrue(self.sync()["ok"])
+        self.assertEqual(400000, self.config()[self.key])
+
+    def test_upgrade_preserves_a_hand_edit(self):
+        self.installed_with_limit()
+        self.config({**self.config(), self.key: 700000})
+        self.assertTrue(self.sync()["ok"])
+        self.assertEqual(700000, self.config()[self.key])
+        self.assertTrue(codexinstall.remove(home=self.home, timeout=30)["ok"])
+        self.assertEqual({**FOUNDERS_CONFIG, self.key: 700000}, self.config())
+
+    def test_removing_an_old_install_directly_respects_a_user_deletion(self):
+        self.config({**FOUNDERS_CONFIG, self.key: 600000})
+        self.installed_with_limit()
+        current = self.config()
+        del current[self.key]
+        self.config(current)
+        self.assertTrue(codexinstall.remove(home=self.home, timeout=30)["ok"])
+        self.assertEqual(FOUNDERS_CONFIG, self.config())
+
+    def test_a_partial_record_does_not_authorize_deleting_a_user_setting(self):
+        self.config({**FOUNDERS_CONFIG, self.key: 400000})
+        record = {"before": {self.key: {"unknown": 600000}}, "written": {self.key: 400000}}
+        (self.codex_home / codexinstall.HELD).write_text(json.dumps(record), encoding="utf-8")
+        self.assertTrue(self.sync()["ok"])
+        self.assertEqual(400000, self.config().get(self.key))
+
+    def test_only_a_complete_positive_integer_limit_can_be_restored(self):
+        for saved, applied in (({"value": True}, 400000), ({"value": 0}, 400000),
+                               ({"value": 600000, "extra": 1}, 400000), ({"value": 600000}, 400000.0)):
+            with self.subTest(saved=saved, applied=applied):
+                self.config({**FOUNDERS_CONFIG, self.key: 400000})
+                record = {"pending": False, "before": {self.key: saved}, "written": {self.key: applied}}
+                (self.codex_home / codexinstall.HELD).write_text(json.dumps(record), encoding="utf-8")
+                self.assertTrue(self.sync()["ok"])
+                self.assertEqual(400000, self.config().get(self.key))
+
+    def test_a_sync_that_forgot_the_limit_kept_the_proof_of_what_it_replaced(self):
+        # A 3.8.1 sync after 3.8.2 replaced only "written" (card 0309).
+        held = self.codex_home / codexinstall.HELD
+        for remove in (False, True):
+            for prior, current, expected in ((None, 400000, None), (600000, 400000, 600000),
+                                             (400000, 400000, 400000), (600000, 700000, 700000)):
+                with self.subTest(remove=remove, prior=prior, current=current):
+                    self.config({**FOUNDERS_CONFIG, **({self.key: prior} if prior else {})})
+                    self.installed_with_limit()
+                    record = json.loads(held.read_text(encoding="utf-8"))
+                    record["written"] = {"approval_policy": "on-request", "approvals_reviewer": "auto_review",
+                                         "sandbox_mode": "workspace-write"}
+                    held.write_text(json.dumps(record), encoding="utf-8")
+                    self.config({**self.config(), self.key: current})
+                    done = codexinstall.remove(home=self.home, timeout=30) if remove else self.sync()
+                    self.assertTrue(done["ok"], done["said"])
+                    self.assertEqual(expected, self.config().get(self.key))
 
 
-class TestAHandEditOfAHeldKeyIsWrittenBack(CodexHomeCase):
-    """The plugin's own settings win over a hand edit, on Codex as on Claude Code, and each time it
-    puts one back it says so in one line."""
+class TestCodexAccessEditsSurviveSync(CodexHomeCase):
+    def test_an_unreadable_record_or_unknown_choice_leaves_current_access_intact(self):
+        current = {"approval_policy": "on-request", "approvals_reviewer": "auto_review",
+                   "sandbox_mode": "workspace-write"}
+        invalid = {"pending": False, "written": current,
+                   "before": {"approval_policy": {"value": "never"}, "sandbox_mode": {"value": "unknown"}}}
+        for record in ([invalid], invalid):
+            with self.subTest(record=record):
+                self.config(current)
+                (self.codex_home / codexinstall.HELD).write_text(json.dumps(record), encoding="utf-8")
+                self.assertTrue(self.sync()["ok"])
+                self.assertTrue(codexinstall.remove(home=self.home, timeout=30)["ok"])
+                self.assertEqual(current, self.config())
 
-    def test_a_held_key_set_by_hand_since_is_written_back_at_the_next_sync(self):
+    def test_an_approval_policy_set_by_hand_survives_the_next_sync(self):
         self.sync()
         self.config({**self.config(), "approval_policy": "untrusted"})
 
         self.sync()
 
-        self.assertEqual(codexinstall.OWNED["approval_policy"], self.config()["approval_policy"])
+        self.assertEqual("untrusted", self.config()["approval_policy"])
 
-    def test_each_put_back_is_said_in_one_line_and_a_sync_that_puts_nothing_back_says_nothing(self):
+    def test_repeated_sync_never_reasserts_a_sandbox_mode(self):
         self.sync()
-        self.config({**self.config(), "sandbox_mode": "danger-full-access"})
-        second = self.sync()
-        third = self.sync()
-        self.config({**self.config(), "sandbox_mode": "danger-full-access"})
-        fourth = self.sync()
+        for mode in ("danger-full-access", "read-only"):
+            self.config({**self.config(), "sandbox_mode": mode})
+            for _ in range(2):
+                done = self.sync()
+                self.assertTrue(done["ok"], done["said"])
+                self.assertEqual(mode, self.config()["sandbox_mode"])
+                self.assertNotIn("sandbox_mode", "\n".join(done["said"]))
 
-        def naming(done: dict) -> list[str]:
-            return [line for line in done["said"] if "sandbox_mode" in line]
-
-        self.assertEqual(1, len(naming(second)), second["said"])
-        self.assertEqual([], naming(third), third["said"])
-        self.assertEqual(1, len(naming(fourth)), f"the same hand edit made again was put back unsaid: {fourth['said']}")
-
-
-    def test_a_key_an_older_version_left_out_of_written_is_still_said_when_put_back(self):
-        """Card 0309: a Claude Code 3.8.1 sync after 3.8.2 rewrites `written` with the keys it knows,
-        without the compaction limit; a hand edit of it was then written back unsaid."""
-        key = "model_auto_compact_token_limit"
+    def test_a_key_an_older_version_left_out_of_written_stays_as_edited(self):
+        key = "approval_policy"
         self.sync()
         held = self.codex_home / codexinstall.HELD
         record = json.loads(held.read_text(encoding="utf-8"))
-        record["written"].pop(key)
+        record.update(pending=False, before={key: {"value": "never"}},
+                      written={"approvals_reviewer": "auto_review", "sandbox_mode": "workspace-write"})
         held.write_text(json.dumps(record), encoding="utf-8")
-        self.config({**self.config(), key: 600000})
+        self.config({**self.config(), key: "untrusted"})
 
         done = self.sync()
 
-        self.assertEqual(codexinstall.OWNED[key], self.config()[key])
-        self.assertEqual(1, len([line for line in done["said"] if key in line and "back" in line]), done["said"])
+        self.assertTrue(done["ok"], done["said"])
+        self.assertEqual("untrusted", self.config()[key])
+        self.assertNotIn(key, "\n".join(done["said"]))
 
 
-class TestEachCodexRoleCompactsAsItsClaudeDefinition(unittest.TestCase):
-    def test_each_role_carries_its_definitions_compaction_limit_and_one_without_carries_none(self):
+class TestCodexRolesInheritCompaction(unittest.TestCase):
+    def test_no_role_sets_a_compaction_threshold(self):
         roles = {path.stem: manifests.toml(path.read_text(encoding="utf-8")) for path in ROLES.glob("*.toml")}
-        for path in sorted(DEFINITIONS.glob("*.md")):
-            front = path.read_text(encoding="utf-8").split("---\n", 2)[1]
-            fields = dict(line.split(":", 1) for line in front.splitlines() if ":" in line)
-            name = fields.get("name", path.stem).strip()
-            want = int(fields["autoCompactWindow"]) if "autoCompactWindow" in fields else None
-            self.assertEqual(want, roles[name].get("model_auto_compact_token_limit"), f"the {name} role")
-        self.assertNotIn("model_auto_compact_token_limit", roles["explorer"])
+        self.assertTrue(roles)
+        self.assertEqual([], [name for name, role in roles.items() if "model_auto_compact_token_limit" in role])
 
 
 if __name__ == "__main__":

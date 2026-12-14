@@ -21,6 +21,7 @@ import signal
 import stat
 import sys
 import time
+from collections.abc import Iterator
 from pathlib import Path
 from typing import Any, Callable
 
@@ -116,6 +117,43 @@ def exists_error(exc: OSError) -> bool:
     EACCES too: a file being deleted keeps its name until its last handle closes, and creating it
     then is refused as access denied. A lock file is exactly such a file between two holders."""
     return exc.errno == errno.EEXIST or (windows() and exc.errno == errno.EACCES)
+
+
+@contextlib.contextmanager
+def command_lock(path: Path, *, wait: bool) -> Iterator[dict]:
+    """Hold a command's lock and yield the arguments its subprocess needs to share it.
+
+    Windows can kill just the wrapper. An exclusive open survives in the check through
+    its inherited handle, whereas a byte-range lock dies with the process that took it.
+    """
+    if not windows():
+        import fcntl
+
+        with open(path, "a+b") as handle:
+            fcntl.flock(handle, fcntl.LOCK_EX if wait else fcntl.LOCK_EX | fcntl.LOCK_NB)
+            yield {}
+        return
+
+    import subprocess
+    import _winapi
+
+    # OPEN_ALWAYS, with no sharing. Only ERROR_SHARING_VIOLATION means another holder.
+    open_always = 4
+    while True:
+        try:
+            lock = _winapi.CreateFile(str(path), _winapi.GENERIC_WRITE, 0, 0, open_always, 0, 0)
+            break
+        except OSError as exc:
+            if exc.winerror != 32:
+                raise
+            if not wait:
+                raise BlockingIOError(errno.EAGAIN, exc.strerror) from exc
+            time.sleep(0.1)
+    try:
+        os.set_handle_inheritable(lock, True)
+        yield {"startupinfo": subprocess.STARTUPINFO(lpAttributeList={"handle_list": [lock]})}
+    finally:
+        _winapi.CloseHandle(lock)
 
 
 # --------------------------------------------------------------------------- paths

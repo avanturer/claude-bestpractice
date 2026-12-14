@@ -38,7 +38,8 @@ from unittest import mock
 
 from vibecode_bestway import migrate, pullrequest
 from vibecode_bestway.gitctx import resolve
-from helpers import add_origin, another_clone, git, sid, stub_program
+from helpers import add_origin, another_clone, git, real_acceptance_grace, sid, stub_program
+from test_a_merge_is_judged_by_its_diff import DiffCase
 from test_two_pull_requests_on_one_word import LINK, TwoPullRequestsCase, github_time
 
 SESSION = "feat/x"
@@ -260,9 +261,62 @@ class RecordsCase(TwoPullRequestsCase):
                      if row.get("number") == number), "no record")
 
 
+class TestAnOpeningWithoutItsNumber(RecordsCase, DiffCase):
+    def test_only_the_requested_base_matches_even_when_the_head_also_targets_trunk(self):
+        self.accept()
+        self.write("migrations/purge.sql", "DELETE FROM audit_log;\n")
+        self.commit("purge the audit log")
+        self.green()
+        git(["push", "-q", "-u", "origin", "feat/x"], self.repo)
+        self.ran("Bash", {"command": "gh pr create --fill -Brelease"})
+        self.reviewed()
+        merge = {"command": "gh pr merge 1 --merge"}
+        self.github("fail")
+        retry = self.tool("Bash", merge)
+        self.assertEqual("deny", self.decision(retry))
+        self.assertIn("gh pr merge --merge", self.reason(retry))
+
+        self.github([pull_request(2, "feat/x"), pull_request(1, "feat/x", base="release")])
+        blocked = self.tool("Bash", merge)
+        self.assertEqual("deny", self.decision(blocked))
+        self.assertIn("+migration", self.reason(blocked))
+        self.assertEqual(1, pullrequest.outstanding(self.ctx())[0]["number"])
+        self.gate("prompt-capture", {"session_id": "s1", "hook_event_name": "UserPromptSubmit",
+                                     "prompt": "+migration"})
+        merged = self.ran("Bash", merge)
+        self.assertNotEqual("deny", self.decision(merged), self.reason(merged))
+        self.assertEqual([], pullrequest.outstanding(self.ctx()))
+
+    def test_stop_learns_the_number_of_the_pr_opened_into_release(self):
+        self.ran("Bash", {"command": "gh pr create --fill --base release"})
+        self.github([pull_request(1, "feat/x", base="release")])
+        self.assertEqual(1, pullrequest.learn_missing_number(self.ctx(), "feat/x"))
+
+    def test_a_hung_lookup_leaves_time_to_offer_the_branch_retry_before_the_hook_deadline(self):
+        self.ran("Bash", {"command": "gh pr create --fill"})
+        self.accept()
+        real_acceptance_grace(self)
+        stub_program(self.tmp / "github", "gh", "#!/bin/sh\nexec sleep 12 >/dev/null 2>&1\n")
+        started = time.monotonic()
+        retry = self.tool("Bash", {"command": "gh pr merge 1 --merge"})
+        self.assertLess(time.monotonic() - started, 15)
+        self.assertEqual("deny", self.decision(retry))
+        self.assertIn("gh pr merge --merge", self.reason(retry))
+
+
 class TestALineThatOpensOneElsewhereIsReadWhole(RecordsCase):
     """Criteria 1 and 2: where a line opens a pull request is read from the line, whatever shell
     shape holds it, and never guessed as the branch the session stands on."""
+
+    def test_attached_head_and_base_reach_both_halves_of_the_opening(self):
+        cases = [("fix/a", "-Hfix/a -Brelease"), ("fix/b", "-H=fix/b -B=release"),
+                 ("fix/c", "--head=fix/c --base=release")]
+        for number, (head, flags) in enumerate(cases, start=1):
+            with self.subTest(flags=flags):
+                self.opened_in_a_shell(f"gh pr create --fill {flags}", number)
+                record = pullrequest.named_by(self.ctx(), number)
+                self.assertIsNotNone(record)
+                self.assertEqual((head, "release"), (record["branch"], record["into"]))
 
     def test_a_head_named_inside_a_subshell_is_the_head(self):
         tree = self.a_tree_pushed("founder-defaults", DEFAULTS)
