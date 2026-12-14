@@ -1,7 +1,7 @@
 ---
 title: estimate the window's fill from the transcript file size
 outcome: failed
-paths: plugin/bin/evidence-gate, plugin/lib/claude_bestpractice/config.py
+paths: plugin/bin/evidence-gate, plugin/lib/vibecode_bestway/config.py
 branch: claude/charming-curie-otqrvy
 session: 
 recorded_at: 1790029661

@@ -1,7 +1,7 @@
 ---
 title: Resolve a freeze's run-time-built paths by holding the test's whole directory tree
 outcome: failed
-paths: plugin/lib/claude_bestpractice/freeze.py
+paths: plugin/lib/vibecode_bestway/freeze.py
 branch: fix/v2.27.2
 session: 
 recorded_at: 1796098660

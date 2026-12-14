@@ -1,7 +1,7 @@
 ---
 title: Narrow the lite agent snapshot so a folder counts as secret only by form (dot-folder, .ssh/.aws/.gnupg, exact names)
 outcome: failed
-paths: plugin/lib/claude_bestpractice/worktree.py
+paths: plugin/lib/vibecode_bestway/worktree.py
 branch: lite-ror2
 session: 
 recorded_at: 1796748813

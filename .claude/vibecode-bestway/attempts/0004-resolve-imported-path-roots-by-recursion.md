@@ -1,7 +1,7 @@
 ---
 title: Resolve imported path roots by recursion with a depth limit and a per-file cache
 outcome: failed
-paths: plugin/lib/claude_bestpractice/freeze.py
+paths: plugin/lib/vibecode_bestway/freeze.py
 branch: fix/v2.27.2
 session: 
 recorded_at: 1796098661
