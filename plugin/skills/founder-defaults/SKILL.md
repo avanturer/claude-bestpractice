@@ -103,8 +103,9 @@ trunk had, a frozen test or a runner's section needs an
 `independent-reviewer` started on it as it stands, and its blocking verdict holds the merge
 until a clean one, new code, or the founder's `+merge`. Advisory, and refused nowhere: the planner before code.
 
-- **Who writes what** **[advisory]**: work on the same card goes on in the agent that did it,
-  through `SendMessage`; a different card gets a new agent, however related. Review is the
+- **Who writes what** **[advisory]**. Keep unfinished work and fixes with their owner. Start fresh
+  for a new card or independent task. If the owner has stale context, secure unfinished work
+  before handing over the current revision, outcome, evidence and open decisions. Review is the
   exception below (decision 0169). Whatever goes into a branch's commit is written by
   that branch's `implementer`, even three lines; you write only what no commit carries (scratchpad,
   cards), ML experiments whose next edit waits on the last run, and the conflicts of a merge.
@@ -129,11 +130,11 @@ until a clean one, new code, or the founder's `+merge`. Advisory, and refused no
 - **Claude Code's docs for its newest release** **[advisory]**: before relying on Claude Code
   docs or settings, check the newest released version (`npm view @anthropic-ai/claude-code
   version` or the changelog) and read the docs for that version, not for the installed one.
-- **The roles pin their model and effort; call them with neither** **[advisory]**. The planner and
-  the implementer run in a worktree of their own by their definition; never pass them `cwd`, which
-  conflicts with it:
-    - `vibecode-bestway:planner` (Opus, xhigh) **[advisory]** runs first on a card that is a bug
-      whose cause the card does not name, or that touches a path the merge gate counts as risky
+- **Use the host's pinned roles without model or effort overrides** **[advisory]**.
+  The names and models below describe Claude Code. Codex uses its installed roles.
+  Planner and implementer work in their own trees. Never pass them `cwd`.
+    - `vibecode-bestway:planner` (Opus, xhigh) **[advisory]** runs first on a bug of
+      unknown cause or a change touching a path the merge gate counts as risky
       (auth, routes, migrations, payments, SQL, env; auth, routes and payments by any word of the
       path, such as `session`, `url`, `billing`): the spec from the founder's words, the
       criteria, the failing acceptance tests; for a bug with no known cause, the cause and the
@@ -148,13 +149,11 @@ until a clean one, new code, or the founder's `+merge`. Advisory, and refused no
       commit sha: `vbw diff-id` prints it.
     - `vibecode-bestway:implementer` (Opus, high) — the code those frozen tests ask for, checked by
       the suites its files reach; the full check is yours, once, when you integrate: merge its
-      branch into the branch your tree has checked out, `vbw-ci run` there, and push that.
+      branch into the branch your tree has checked out, `vbw-ci run` there, and push if authorized.
       Its pass is on record, so the push runs the check no more; a run by hand (`make ci`, `make
-      check` in the shell) is not on record, and the push runs it again. On a card with no
-      planner, the implementer writes the failing test first where the project has a test runner,
-      then the code. Split by module so
-      none passes about 250k of context; backend and mobile are two implementers and an
-      integration card with its own e2e test.
+      check` in the shell) is not on record, and the push runs it again. Without a planner,
+      the implementer writes the failing test first where the project has a test runner.
+      Assign one owner per module. Verify the combined user journey at integration.
     - `vibecode-bestway:web-researcher` (Sonnet, high) — anything only the web answers: a question,
       a fact-check of many claims, products compared by their pages. Never `general-purpose` for
       that: it starts at about four times the context, every tool loaded. It has no shell: other

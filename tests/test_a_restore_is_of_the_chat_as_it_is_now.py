@@ -16,7 +16,7 @@ import json
 from helpers import a_transcript, sid
 from test_gates import GateCase
 
-from vibecode_bestway import config, evidence, suites, verbatim
+from vibecode_bestway import config, evidence, hookio, suites, verbatim
 
 FIRST = "смотри, нам глобально нужно понять, что мы в итоге хотим показывать"
 ASIDE = "elegram в РФ без VPN почти недоступен. НАМ ЭТО НЕ ВАЖНО"
@@ -128,6 +128,21 @@ class TestTheOpeningRequestIsTheChatsFirst(RestoreCase):
 
 
 class TestTheRestoreIsWrittenWhenTheWindowRestarts(RestoreCase):
+    def test_only_a_real_restore_prompts_a_revision_check_outside_the_checkpoint(self):
+        self.start()
+        self.tell(FIRST, "2026-12-04T15:40:00.000Z")
+        self.precompact()
+        for source in ("startup", "compact"):
+            with self.subTest(source=source):
+                proc = self.gate("session-start", {"session_id": "s1", "hook_event_name": "SessionStart",
+                                                   "source": source, "transcript_path": str(self.transcript)})
+                said = json.loads(proc.stdout)["hookSpecificOutput"]["additionalContext"]
+                guidance, _, data = said.partition(hookio.PROVENANCE)
+                self.assertEqual(source == "compact", "HEAD" in guidance)
+                self.assertNotIn(FIRST, guidance)
+                if source == "compact":
+                    self.assertIn(FIRST, data)
+
     def test_what_came_after_the_precompact_is_restored(self):
         """A precomputed compaction: PreCompact fires when the summary begins and the window
         restarts minutes later, with the founder's message and a change in between."""
