@@ -55,7 +55,7 @@ GIT_PLAIN = ("Run git as one plain command alone on its line, `git …` in your 
 # The plugin's own words every agent starts with, before the fence.
 LEAD = f"{DELEGATION}\n{GIT_PLAIN}"
 
-# The same two lines in Codex's terms (card 0320): its roles by their own names, its spawn without the
+# The same two lines in Codex's terms: its roles by their own names, its spawn without the
 # chat's history (`pre-tool` refuses one with it), and a compound shell line goes to Codex's approvals
 # reviewer, not to a refusal.
 CODEX_LEAD = ("Delegate only a question you cannot answer by reading: one agent per stream of work, "

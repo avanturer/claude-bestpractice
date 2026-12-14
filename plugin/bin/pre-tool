@@ -2326,7 +2326,7 @@ def searches(call: Call) -> None:
 def a_role_spawned_with_the_chats_history(call: Call) -> None:
     event = call.event
     # Codex's `spawn_agent` copies the chat's whole history into the agent unless `fork_turns` is
-    # "none" (card 0320): 9 spawns of 9 in one chat left it out, two independent reviewers started at
+    # "none": 9 spawns of 9 in one chat left it out, two independent reviewers started at
     # 101k and 178k tokens, and agents worked on the chat's tree paths. A role of the plugin's is
     # briefed by `subagent-brief`. Refused, not rewritten: no real Codex has been seen to apply
     # `updatedInput` to a spawn, whose message it sends encrypted.
