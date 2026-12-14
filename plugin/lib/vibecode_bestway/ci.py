@@ -554,9 +554,8 @@ def one_at_a_time(command: list[str]) -> int:
     """Run `command` once no other heavy run holds the machine, and return its exit status.
 
     Waits rather than fails, saying on stderr for whom and, once it runs, how long it waited.
-    `fcntl.flock`, so a holder that dies frees it at once and no stale lock outlives a crash;
-    where there is no `fcntl` (Windows) it runs at once, as before this existed. The holder is
-    described beside the lock, for the next run to name.
+    The OS releases the lock when its holder exits, even after a crash. The holder is
+    described beside the lock for the next run to name.
     """
     import json
     import sys
@@ -565,21 +564,17 @@ def one_at_a_time(command: list[str]) -> int:
     command = command[1:] if command[:1] == ["--"] else command
     if not command:
         return 0
-    try:
-        import fcntl
-    except ImportError:
-        return subprocess.call(command)
     lock = heavy_lock()
     lock.parent.mkdir(parents=True, exist_ok=True)
     holder = lock.with_suffix(".json")
     with open(lock, "a+b") as handle:
         began = time.monotonic()
         try:
-            fcntl.flock(handle.fileno(), fcntl.LOCK_EX | fcntl.LOCK_NB)
+            hostos.lock_exclusive(handle.fileno(), wait=False)
         except BlockingIOError:
             print(f"vibecode-bestway: waiting for the machine's heavy run: {_holder(holder)}",
                   file=sys.stderr, flush=True)
-            fcntl.flock(handle.fileno(), fcntl.LOCK_EX)
+            hostos.lock_exclusive(handle.fileno(), wait=True)
             print(f"vibecode-bestway: waited {time.monotonic() - began:.0f}s for it; running "
                   "now", file=sys.stderr, flush=True)
         spelled = " ".join(command)
