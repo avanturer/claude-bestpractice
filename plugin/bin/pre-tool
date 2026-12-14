@@ -2323,6 +2323,22 @@ def searches(call: Call) -> None:
         hookio.emit_silent()
 
 
+def a_role_spawned_with_the_chats_history(call: Call) -> None:
+    event = call.event
+    # Codex's `spawn_agent` copies the chat's whole history into the agent unless `fork_turns` is
+    # "none": 9 spawns of 9 in one chat left it out, two independent reviewers started at
+    # 101k and 178k tokens, and agents worked on the chat's tree paths. A role of the plugin's is
+    # briefed by `subagent-brief`. Refused, not rewritten: no real Codex has been seen to apply
+    # `updatedInput` to a spawn, whose message it sends encrypted.
+    if not (hookio.codex() and event.tool_name == "Agent"):
+        return
+    role = str(event.tool_input.get("subagent_type") or "")
+    if subagents.a_plugin_role(role) and str(event.tool_input.get("fork_turns") or "").strip() != "none":
+        hookio.deny_tool(f"vibecode-bestway: a `{role}` agent starts without this chat's history: "
+                         f"call `spawn_agent` again with fork_turns: \"none\" and the whole task in "
+                         f"its message." + REFUSAL_IS_YOURS)
+
+
 def text_for_a_turn(call: Call) -> None:
     event = call.event
     # A prompt this session schedules, or a message it sends another session, comes back as a
@@ -3592,6 +3608,7 @@ RULES = (
     switched_off,
     one_pull_request_read,
     searches,
+    a_role_spawned_with_the_chats_history,
     text_for_a_turn,
     questions_put_to_the_founder,
     claude_on_a_shell_line,
@@ -3643,9 +3660,10 @@ PERMISSION_REQUEST = "PermissionRequest"
 
 def answer_the_request(call: Call) -> None:
     ctx, event, cfg = call.ctx, call.event, call.cfg
-    # The vouch `vouch_and_say` carries, and a push of a branch besides, which the sandbox holds
-    # back and Claude Code never asks about. Under lite as well: here the vouch spends no time on
-    # every call, it saves a reviewer's on an escalation. Never in a server's place.
+    # The vouch `vouch_and_say` carries, and a push of a branch, a fetch and a new branch besides
+    # (`vouch.for_bash`'s escalation), which the sandbox holds back and Claude Code never asks
+    # about. Under lite as well: here the vouch spends no time on every call, it saves a reviewer's
+    # on an escalation. Never in a server's place.
     if event.tool_name != "Bash" or event.raw.get(servers.SERVED_BY):
         return
     # Codex on Windows runs the PowerShell line it asks about: the vouch reads it word for word as
@@ -3654,7 +3672,7 @@ def answer_the_request(call: Call) -> None:
     line = read(_without_its_session(call, str(call.ti.get("command", "")), read))
     call.escalation = vouch.for_bash(
         ctx, line, cfg.test_command, call.session_cwd,
-        require_worktree=cfg.require_worktree, protect_trunk=cfg.protect_trunk, pushes=True,
+        require_worktree=cfg.require_worktree, protect_trunk=cfg.protect_trunk, escalation=True,
     ) or call.pr_vouch
 
 

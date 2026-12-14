@@ -35,6 +35,7 @@ import functools
 import glob
 import re
 from pathlib import Path
+from typing import NamedTuple
 
 from . import ci, formerly, hostos, shellcmd
 from .gitctx import GitContext, _run, trunk
@@ -73,6 +74,14 @@ PULL_REQUEST = (
     "pull request, so opening one is its own instruction being followed. Asking the founder "
     "whether to open it is the formality the obligation exists to remove."
 )
+FETCH = (
+    "vibecode-bestway: this fetches from a remote this clone names, with no refspec and no flag: "
+    "it updates the remote's branches as this clone tracks them and touches no branch or file here."
+)
+BRANCH = (
+    "vibecode-bestway: this starts a new branch in the linked worktree this session stands in, "
+    "with nothing forced or discarded: the tree is the session's own, and so is the branch."
+)
 PUSH = (
     "vibecode-bestway: this pushes a branch of this clone, never the trunk, to a remote it "
     "names. Work reaches the trunk through a pull request, and a pull request needs its branch "
@@ -87,6 +96,8 @@ MERGE = (
 # Moving around is not doing anything, and the founder's real commands are compound:
 # `cd <tree> && ruff check` is the shape the measurements are full of.
 _NAVIGATION = {"cd", "pwd", "pushd", "popd", "true", ":"}
+# The navigation that changes the directory; PowerShell's Set-Location and Push-Location read as cd.
+_MOVES = {"cd", "pushd", "popd"}
 
 _WORKTREE_VERBS = {"add", "remove", "list"}
 
@@ -451,11 +462,15 @@ def _walk(here: Path, root: Path, argv: list[str], clone: Path | None = None) ->
     unable to be told, without a prompt, how to step back. Reads and writes are still
     judged against the session's OWN root, so a `cd` elsewhere buys nothing beyond the
     move itself.
+
+    `pushd DIR` moves as `cd DIR` does. `popd`, and a `pushd` that rotates the stack or takes
+    a flag, land where a stack this line does not show says: nowhere this can name.
     """
-    if _program(argv) != "cd":
+    program = _program(argv)
+    if program not in ("cd", "pushd", "popd"):
         return here
     targets = _arguments(argv)
-    if not targets:
+    if not targets or _lands_on_the_stack(argv):
         return None
     moved = _resolve(here, targets[0])
     if moved is None:
@@ -463,17 +478,26 @@ def _walk(here: Path, root: Path, argv: list[str], clone: Path | None = None) ->
     return moved if _inside(root, moved) or (clone and _inside(clone, moved)) else None
 
 
+def _lands_on_the_stack(argv: list[str]) -> bool:
+    """`popd`, or a `pushd` with a flag, more than one word, or a `+N` rotation."""
+    if _program(argv) == "popd":
+        return True
+    words = argv[1:]
+    return _program(argv) == "pushd" and (len(words) != 1 or words[0].startswith(("+", "-")))
+
+
 def for_bash(ctx: GitContext, line: str, test_command: list[str], cwd: Path | None = None, *,
-             require_worktree: bool, protect_trunk: bool, pushes: bool = False) -> str:
+             require_worktree: bool, protect_trunk: bool, escalation: bool = False) -> str:
     """Why this shell line needs no prompt, or "" to leave the decision where it was.
 
     `require_worktree` and `protect_trunk` are the founder's switches as the caller holds
     them: the rules that refuse a file written in the main checkout and on the trunk, which
     a commit is by another spelling.
 
-    `pushes` vouches a push of a branch other than the trunk as well (`_pushes_a_branch`), for
-    Codex's escalation, which its sandbox asks of every push. Claude Code's prompt
-    leaves a push to the founder's own permission rules, as it always has.
+    `escalation` is Codex's escalation asking (`answer_the_request`), which its sandbox raises for
+    every push, fetch and new branch: it vouches as well a push of a branch other than the trunk
+    (`_pushes_a_branch`) and the plain git `_escalated` names. Claude Code's prompt leaves
+    them to the founder's own permission rules, as it always has.
     """
     parsed = shellcmd.segments(line)
     if not parsed:
@@ -486,11 +510,11 @@ def for_bash(ctx: GitContext, line: str, test_command: list[str], cwd: Path | No
     clone = hostos.resolve(ctx.common_dir.parent)
     may_commit = _may_commit(ctx, parsed, require_worktree, protect_trunk)
     # No trunk git can name, no push vouched: which one is the trunk is the whole question.
-    trunk_name = trunk(ctx).name if pushes else ""
+    asked = _Escalation(trunk(ctx).name, ctx.is_worktree) if escalation else None
 
     reasons: list[str] = []
-    for argv in parsed:
-        here, reason = _judge(root, here, clone, argv, test_command, may_commit, trunk_name)
+    for argv, asked_here in zip(parsed, _unmoved(parsed, asked)):
+        here, reason = _judge(root, here, clone, argv, test_command, may_commit, asked_here)
         if here is None:
             return ""
         if reason and reason not in reasons:
@@ -500,6 +524,20 @@ def for_bash(ctx: GitContext, line: str, test_command: list[str], cwd: Path | No
     # the founder was asked to authorise a session walking back into the tree this gate had
     # ordered it into (#123).
     return "\n".join(reasons) if reasons else MOVE
+
+
+def _unmoved(parsed: list[list[str]], asked: _Escalation | None) -> list[_Escalation | None]:
+    """`asked` for each segment until one changes directory, None from there on.
+
+    Escalated git runs only in the request's own directory: once a line has moved, a failed `cd`,
+    a symlink's `..` or a stack only the shell holds says where it runs, not this walk.
+    """
+    each: list[_Escalation | None] = []
+    for argv in parsed:
+        each.append(asked)
+        if _program(_without_duplications(argv)) in _MOVES:
+            asked = None
+    return each
 
 
 def _may_commit(ctx: GitContext, parsed: list[list[str]], require_worktree: bool,
@@ -526,7 +564,7 @@ def _may_commit(ctx: GitContext, parsed: list[list[str]], require_worktree: bool
 
 
 def _judge(root: Path, here: Path, clone: Path | None, argv: list[str],
-           test_command: list[str], may_commit: bool, trunk_name: str = "") -> tuple:
+           test_command: list[str], may_commit: bool, asked: _Escalation | None = None) -> tuple:
     """One segment: where the next one runs, and why this one needs no permission.
 
     `(None, "")` ends the vouch for the whole line — one unqualified segment takes the
@@ -538,12 +576,12 @@ def _judge(root: Path, here: Path, clone: Path | None, argv: list[str],
         return None, ""
     if _program(argv) in _NAVIGATION:
         return _walk(here, root, argv, clone), ""
-    reason = _classify(root, here, argv, test_command, may_commit, trunk_name)
+    reason = _classify(root, here, argv, test_command, may_commit, asked)
     return (here, reason) if reason else (None, "")
 
 
 def _classify(root: Path, here: Path, argv: list[str], test_command: list[str],
-              may_commit: bool, trunk_name: str = "") -> str:
+              may_commit: bool, asked: _Escalation | None = None) -> str:
     if _own_command(argv):
         return OWN
     if _orders_a_worktree(argv):
@@ -554,9 +592,60 @@ def _classify(root: Path, here: Path, argv: list[str], test_command: list[str],
         return SUITE
     if may_commit and _commits_here(root, here, argv):
         return WRITE
-    if trunk_name and _inside(root, here) and _pushes_a_branch(here, argv, trunk_name):
+    return _escalated(root, here, argv, asked) if asked else ""
+
+
+class _Escalation(NamedTuple):
+    """What Codex's escalation asks beside the rest: the trunk a push must not reach ("" when git
+    names none), and whether this session stands in a linked worktree, where a new branch is its own."""
+
+    trunk: str
+    linked: bool
+
+
+def _escalated(root: Path, here: Path, argv: list[str], asked: _Escalation) -> str:
+    """The plain git an agent types that Codex's sandbox escalates: a push of a branch but the
+    trunk, saying which branch it is on, a new branch in the linked worktree the session stands
+    in, and a fetch of a remote this clone names.
+
+    Only these spellings, not `shellcmd.GIT_READS`: `git branch` as a whole subcommand writes, and
+    the state gate, poll pacing and the merge gate read that set as it is.
+    """
+    arguments = _git_arguments(argv)
+    if not arguments or not _inside(root, here):
+        return ""
+    if asked.trunk and _pushes_a_branch(here, argv, asked.trunk):
         return PUSH
-    return ""
+    if arguments == ["branch", "--show-current"]:
+        return READ
+    if _fetches_a_remote(root, here, arguments):
+        return FETCH
+    return BRANCH if asked.linked and _creates_a_branch(root, here, arguments) else ""
+
+
+def _fetches_a_remote(root: Path, here: Path, arguments: list[str]) -> bool:
+    """`git fetch` or `git fetch <remote>` of a remote this clone names: no flag, no refspec, no
+    address, run in the tree `root` itself, where a repository nested in it names its own remotes."""
+    if arguments[:1] != ["fetch"] or len(arguments) > 2 or _top_of(here) != root:
+        return False
+    return len(arguments) == 1 or arguments[1] in _run(["remote"], here, check=False).split()
+
+
+def _creates_a_branch(root: Path, here: Path, arguments: list[str]) -> bool:
+    """`git switch -c|--create NEW [START]`, with no other flag (nothing forced, merged or
+    discarded), run in the tree `root` itself and not one nested in it."""
+    if arguments[:2] not in (["switch", "-c"], ["switch", "--create"]):
+        return False
+    words = arguments[2:]
+    if not 1 <= len(words) <= 2 or any(word.startswith("-") for word in words):
+        return False
+    return _top_of(here) == root
+
+
+def _top_of(here: Path) -> Path | None:
+    """The working tree `here` lies in, as git names it: a tree nested in the session's is not its own."""
+    top = _run(["rev-parse", "--show-toplevel"], here, check=False).strip()
+    return hostos.resolve(Path(top)) if top else None
 
 
 # The flags a vouched push may carry: none that forces, deletes, sends tags or every branch, or
