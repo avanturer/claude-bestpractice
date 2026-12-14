@@ -3731,7 +3731,7 @@ def resolve_merge(ctx: GitContext, number: int, current: bool) -> tuple[dict[str
     """Which local pull request the merge names, and a retry if it might be this branch's.
 
     An unknown number alone cannot exempt this branch from its checks or prove it is the
-    target (#135). Ask GitHub about the recorded head and base before matching the word.
+    target. Ask GitHub about the recorded head and base before matching the word.
     """
     named = named_by(ctx, number, current)
     if named or number <= 0 or not _number_unheard(_record_of(ctx, ctx.branch) or {}, for_merge=True):
