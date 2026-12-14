@@ -173,12 +173,13 @@ class TestTheChatsOpeningFromARollout(RepoCase):
 
 
 class TestTheLimitsOfACodexRollout(RepoCase):
-    def rollout(self, *percents: tuple[float, float]) -> str:
+    def rollout(self, *percents: tuple[float, float], at: float | None = None) -> str:
         """The fixture with its token counts saying `percents` (five hours, week) in order."""
         rows, counts = entries(), iter(percents)
-        now = int(time.time())
+        now = int(time.time()) if at is None else at
         for row in rows:
             if row["type"] == "event_msg" and row["payload"].get("type") == "token_count":
+                row["timestamp"] = datetime.fromtimestamp(now, timezone.utc).isoformat()
                 five, week = next(counts, (1.0, 1.0))
                 row["payload"]["rate_limits"].update(
                     primary={"used_percent": five, "window_minutes": 300, "resets_at": now + 7860},
@@ -200,9 +201,67 @@ class TestTheLimitsOfACodexRollout(RepoCase):
         self.assertIn("resets in 2h1", said)
 
     def test_the_real_rollout_reaches_the_board(self):
-        with under_codex():
+        sample = next(row for row in reversed(entries()) if row["payload"].get("type") == "token_count")
+        at = founder.moment(sample["timestamp"])
+        with under_codex(), mock.patch.object(time, "time", return_value=at + 3600):
             limits.record_rollout(self.ctx(), str(ROLLOUT))
-            self.assertIn("week 0%", limits.line(self.ctx()))
+            said = limits.line(self.ctx(), now=at + 3600)
+            self.assertIn("week 0%", said)
+            self.assertIn(time.strftime("%Y-%m-%d %H:%M UTC", time.gmtime(at)), said)
+            self.assertEqual("", limits.line(self.ctx(), now=at + limits.MAX_AGE_SECONDS + 1))
+
+    def test_an_older_chat_cannot_replace_the_latest_sample(self):
+        now = int(time.time())
+        with under_codex():
+            limits.record_rollout(self.ctx(), self.rollout(*[(37, 64)] * 4, at=now - 0.1))
+            limits.record_rollout(self.ctx(), self.rollout(*[(12, 41)] * 4, at=now - 0.9))
+            self.assertIn("week 64%", limits.line(self.ctx()))
+
+    def test_a_reset_retires_only_that_window(self):
+        now = int(time.time())
+        with under_codex():
+            limits.record_rollout(self.ctx(), self.rollout(*[(37, 64)] * 4, at=now))
+            said = limits.line(self.ctx(), now=now + 7860)
+            self.assertNotIn("5h", said)
+            self.assertIn("week 64%", said)
+
+    def test_a_bad_timestamp_cannot_give_a_sample_a_fresh_lifetime(self):
+        path = Path(self.rollout(*[(37, 64)] * 4))
+        rows = [json.loads(row) for row in path.read_text(encoding="utf-8").splitlines()]
+        with under_codex():
+            for stamp in (None, "invalid", "2099-01-01T00:00:00Z"):
+                with self.subTest(stamp=stamp):
+                    path.write_text("".join(json.dumps(dict(row, timestamp=stamp)) + "\n" for row in rows),
+                                    encoding="utf-8")
+                    limits.record_rollout(self.ctx(), str(path))
+                    self.assertEqual("", limits.line(self.ctx()))
+
+    def test_bad_windows_cannot_report_usage(self):
+        path = Path(self.rollout(*[(37, 64)] * 4))
+        rows = [json.loads(row) for row in path.read_text(encoding="utf-8").splitlines()]
+        for row in rows:
+            if row["payload"].get("type") == "token_count":
+                sample = row["payload"]["rate_limits"]
+                sample["primary"]["used_percent"] = 101
+                sample["secondary"]["resets_at"] = None
+        path.write_text("".join(json.dumps(row) + "\n" for row in rows), encoding="utf-8")
+        with under_codex():
+            limits.record_rollout(self.ctx(), str(path))
+            self.assertEqual("", limits.line(self.ctx()))
+
+    def test_an_unreadable_cached_window_does_not_hide_the_other(self):
+        now = int(time.time())
+        with under_codex():
+            path = store.tier_b(self.ctx(), limits.CODEX_FILE)
+            for bad in (["bad"], {"used_percentage": "none", "resets_at": now + 60},
+                        {"used_percentage": 95, "resets_at": 10**400},
+                        {"used_percentage": 95, "resets_at": "yesterday"}):
+                with self.subTest(bad=bad):
+                    store.write_json(path, {"at": now, "five_hour": bad,
+                                            "seven_day": {"used_percentage": 64, "resets_at": now + 60}})
+                    said = limits.line(self.ctx(), now=now)
+                    self.assertIn("week 64%", said)
+                    self.assertNotIn("5h", said)
 
     def test_a_codex_chats_start_and_message_keep_its_limits(self):
         for gate, fixture in (("session-start", "SessionStart.json"),
