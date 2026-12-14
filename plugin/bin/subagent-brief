@@ -94,6 +94,10 @@ def _lead(event: hookio.HookEvent) -> str:
             lead += "\nUse these launchers for role commands: `vbw`, `vbw-plan`."
         else:
             lead += f"\nIf absent from PATH, run `vbw` and `vbw-plan` from `{Path(__file__).resolve().parent}`."
+    if event.agent_type == "implementer":
+        lead += ("\nWhen an edit has a clear success signal and its local checks are known, use one "
+                 "`exec`: await the edit, run checks only on success, and return both results. "
+                 "Stop for uncertainty or separate approval.")
     return lead
 
 
