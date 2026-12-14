@@ -217,6 +217,16 @@ class TestTheLimitsOfACodexRollout(RepoCase):
             limits.record_rollout(self.ctx(), self.rollout(*[(12, 41)] * 4, at=now - 0.9))
             self.assertIn("week 64%", limits.line(self.ctx()))
 
+    def test_a_legacy_read_time_neither_dates_nor_blocks_a_sample(self):
+        now = int(time.time())
+        with under_codex():
+            path = store.tier_b(self.ctx(), limits.CODEX_FILE)
+            store.write_json(path, {"at": now, "seven_day": {"used_percentage": 94, "resets_at": now + 3600}})
+            with self.subTest("before the first verified event"):
+                self.assertEqual("", limits.line(self.ctx()))
+            limits.record_rollout(self.ctx(), self.rollout(*[(37, 64)] * 4, at=now - 60))
+            self.assertIn("week 64%", limits.line(self.ctx()))
+
     def test_a_reset_retires_only_that_window(self):
         now = int(time.time())
         with under_codex():
@@ -257,7 +267,7 @@ class TestTheLimitsOfACodexRollout(RepoCase):
                         {"used_percentage": 95, "resets_at": 10**400},
                         {"used_percentage": 95, "resets_at": "yesterday"}):
                 with self.subTest(bad=bad):
-                    store.write_json(path, {"at": now, "five_hour": bad,
+                    store.write_json(path, {"sampled_at": now, "five_hour": bad,
                                             "seven_day": {"used_percentage": 64, "resets_at": now + 60}})
                     said = limits.line(self.ctx(), now=now)
                     self.assertIn("week 64%", said)

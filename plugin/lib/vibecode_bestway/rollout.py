@@ -115,7 +115,7 @@ def rate_limits(lines: Iterator[bytes]) -> dict[str, object]:
         if at and latest <= at <= now:
             windows = _windows(sample, at)
             if windows:
-                latest, last = at, {"at": at, **windows}
+                latest, last = at, {"sampled_at": at, **windows}
     return last
 
 
