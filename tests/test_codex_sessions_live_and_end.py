@@ -164,10 +164,15 @@ class TestTheCodexAboveAHook(unittest.TestCase):
         self.assertEqual((parent, parent_started), (owner, started))
 
     def test_a_process_with_no_codex_above_has_no_owner(self):
-        # Codex itself may have launched the suite.
-        chain = [(os.getppid(), "codex-helper")]
-        with mock.patch.object(codex_process, "_posix_chain", return_value=chain):
-            self.assertEqual((0, ""), codex_process.owner())
+        # Codex may have launched the suite. Supply only the parent links and let
+        # the walk read the helper's real name and start time from /proc.
+        helper = self.scratch() / "codex-helper"
+        os.symlink(sys.executable, helper)
+        with subprocess.Popen([str(helper), "-c", "import sys; sys.stdin.read()"],
+                              stdin=subprocess.PIPE) as parent:
+            parents = {os.getpid(): parent.pid, parent.pid: 1}
+            with mock.patch.object(codex_process, "parent_of", side_effect=parents.__getitem__):
+                self.assertEqual((0, ""), codex_process.owner())
 
     def scratch(self):
         import tempfile
