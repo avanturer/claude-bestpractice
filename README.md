@@ -947,9 +947,15 @@ Sync registers and trusts the gates in `~/.codex/hooks.json` and copies the five
 `~/.codex/agents`. The gates share a launcher that runs the version Codex loads.
 `vbw codex remove` removes the plugin, its hooks and its managed roles.
 
-**Access and approvals.** Choose your access level in Codex. Installation, sync and removal leave
-your `sandbox_mode`, `approval_policy` and `approvals_reviewer` choices to Codex. The plugin never
-enables Full Access for you. Codex may still ask for approval.
+**Access and approvals.** Choose your access level in Codex. A fresh install leaves your settings
+and Codex defaults alone. Codex may still ask for approval.
+
+On the first sync or removal after an upgrade, the plugin checks `sandbox_mode`,
+`approval_policy` and `approvals_reviewer` together. If all three still match the old plugin's
+overrides, it restores your recorded choices once, including Full Access if you previously
+selected it. It removes overrides for settings that were originally absent. If you edited or
+deleted any of the three, it leaves the whole group alone. If Codex explicitly rejects the
+retired `untrusted` approval policy, your current access settings stay in place.
 
 **Context compaction.** Codex uses its own defaults unless you set a limit. The plugin sets
 no `model_auto_compact_token_limit` in the main configuration or in its Codex roles. On upgrade,
