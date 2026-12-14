@@ -3,7 +3,6 @@ name = "independent-reviewer"
 description = "Fresh-context review of a change against its spec. Read-only."
 model = "gpt-6.3-astra"
 model_reasoning_effort = "high"
-model_auto_compact_token_limit = 300000
 # A read-only role. Codex does not hold a subagent to sandbox_mode; the plugin's pre-tool does.
 sandbox_mode = "read-only"
 developer_instructions = '''

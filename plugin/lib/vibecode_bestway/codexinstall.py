@@ -19,7 +19,8 @@ gate of whichever version Codex loads.
 
 The owned keys are the plugin's: the first apply keeps what was there for `remove`; a value set by
 hand since is written back at every sync, each put-back said in one line. After `remove` nothing is
-applied until an explicit `install`. Every other key of `config.toml` is never written.
+applied until an explicit `install`. A compaction limit set by an earlier release is restored
+once if it is still the plugin's.
 
 Triggers: `install.sh` / `install.ps1` run `vbw codex install`; a session start of either
 host calls `start`, which runs `sync` in a process nobody waits on, at most once per plugin version
@@ -39,20 +40,19 @@ import sys
 import time
 from pathlib import Path
 
-from . import MARKETPLACE, PLUGIN, __version__, codextrust, formerly, globalsettings, hostos, manifests, store, upgrade
+from . import MARKETPLACE, PLUGIN, __version__, codextrust, formerly, hostos, manifests, store, upgrade
 from .defects import REPORT_REPO
 
 CALL_TIMEOUT = codextrust.CALL_TIMEOUT
 PLUGIN_ID = f"{PLUGIN}@{MARKETPLACE}"
 # The keys this plugin holds in Codex's config.toml (D4): the OS sandbox stays on, an escalation
-# goes to Codex's own reviewer and to the PermissionRequest hook, never to the founder; the main
-# session compacts where Claude Code's does.
+# goes to Codex's own reviewer and to the PermissionRequest hook, never to the founder.
 OWNED: dict[str, object] = {
     "approval_policy": "on-request",
     "approvals_reviewer": "auto_review",
     "sandbox_mode": "workspace-write",
-    "model_auto_compact_token_limit": globalsettings.OWNED["autoCompactWindow"],
 }
+_OLD_LIMIT = "model_auto_compact_token_limit"
 MARKER = f"# managed by {PLUGIN} "
 HELD = "vibecode-bestway-held.json"
 STATE = "vibecode-bestway-install.json"
@@ -407,6 +407,20 @@ def _held_path(home: Path | None) -> Path:
     return codex_home(home) / HELD
 
 
+def _restore_limit(user: dict[str, object], record: dict[str, object]) -> dict[str, object]:
+    """Earlier releases listed every owned key in `written`, even a matching user value.
+    Only a key they actually changed has a `before` entry."""
+    before, written = record.get("before"), record.get("written")
+    if not isinstance(before, dict) or not isinstance(written, dict):
+        return {}
+    original, applied = before.get(_OLD_LIMIT), written.get(_OLD_LIMIT)
+    if not isinstance(applied, int) or user.get(_OLD_LIMIT) != applied:
+        return {}
+    if not isinstance(original, dict) or (original and not isinstance(original.get("value"), int)):
+        return {}
+    return {_OLD_LIMIT: original.get("value")}
+
+
 def hold(repos: list[Path], codex: str, home: Path | None = None, timeout: float = CALL_TIMEOUT,
          explicit: bool = False) -> dict:
     """Write the owned keys where they are due, and note each project not yet trusted, which
@@ -428,10 +442,12 @@ def hold(repos: list[Path], codex: str, home: Path | None = None, timeout: float
                 record.setdefault("created", _absent_tables(user))
                 record["pending"] = record.get("pending", True)
                 store.write_json(path, record)
-                if due:
+                edits = due | _restore_limit(user, record)
+                if edits:
                     server.call("config/batchWrite", {"edits": [
                         {"keyPath": key, "value": value, "mergeStrategy": "replace"}
-                        for key, value in due.items()]})
+                        for key, value in edits.items()]})
+            record["before"].pop(_OLD_LIMIT, None)
             record["pending"], record["written"] = False, dict(OWNED)
             record.pop("said", None)
             store.write_json(path, record)
@@ -575,10 +591,12 @@ def _release_edits(record: dict, user: dict, hooks_path: Path, data: dict) -> li
     removes it), each trust of our hooks (read off hooks.json before our entries leave it, as
     the keys are positional) and each project this plugin trusted taken out, and then each table
     the plugin created that this leaves empty."""
-    hooks = user.get("hooks") if isinstance(user.get("hooks"), dict) else {}
-    state = hooks.get("state") if isinstance(hooks.get("state"), dict) else {}
+    state = _table(user, "hooks.state") or {}
     ours = {key for key in state if key.startswith(codextrust.OURS)} | set(_user_keys(hooks_path, data, state))
-    back = {key: was.get("value") for key, was in (record.get("before") or {}).items()}
+    before = record.get("before") or {}
+    if not _restore_limit(user, record):
+        before.pop(_OLD_LIMIT, None)
+    back = {key: was.get("value") for key, was in before.items()}
     back.update({f"hooks.state.{_quoted(key)}": None for key in sorted(ours)})
     back.update({f"projects.{_quoted(key)}": None for key in record.get("projects") or []})
     back.update(_emptied_tables(user, record, ours))
@@ -730,9 +748,10 @@ def status(codex: str | None = None, home: Path | None = None, timeout: float = 
 def _settings_line(record: dict) -> str:
     if record.get("rolled_back"):
         return "settings: removed; not applied until `vbw codex install`"
-    if not record.get("written"):
+    written = {k: v for k, v in (record.get("written") or {}).items() if k in OWNED}
+    if not written:
         return "settings: none applied yet"
-    held = ", ".join(f"{k}={json.dumps(v)}" for k, v in record["written"].items())
+    held = ", ".join(f"{k}={json.dumps(v)}" for k, v in written.items())
     return f"settings held: {held}"
 
 
