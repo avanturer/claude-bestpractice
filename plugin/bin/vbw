@@ -539,9 +539,9 @@ def cmd_settings(action: str) -> int:
 
 
 def cmd_codex(action: str, origin: str) -> int:
-    """The plugin in Codex: `install` adds and trusts it, its agent roles and its held
-    settings, `remove` undoes all of it, `status` says what is there. Run from anywhere: run
-    inside a repository, that repository is trusted as a Codex project too."""
+    """Install or remove the plugin, its hooks and agent roles, or show their status.
+    Installing inside a repository also trusts it as a Codex project. Choose access
+    and approvals in Codex."""
     from vibecode_bestway import codexinstall, worktree
 
     if action == "status":
@@ -1210,7 +1210,7 @@ def main() -> int:
         "settings", help="the global defaults the plugin holds in ~/.claude/settings.json")
     held.add_argument("action", nargs="?", default="show", choices=("show", "apply", "rollback"))
     codex = sub.add_parser(
-        "codex", help="the plugin in Codex: install (with its agents, trust and settings), remove, status")
+        "codex", help="install, remove or inspect the Codex plugin, hooks and agent roles")
     codex.add_argument("action", nargs="?", default="status", choices=("status", "install", "remove"))
     codex.add_argument("--source", default="", help="the marketplace source to add (default: where "
                                                     "this copy came from)")

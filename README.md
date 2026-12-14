@@ -941,14 +941,15 @@ project can be switched to lite before the plugin is turned on there.
 ## Codex
 
 The same plugin serves OpenAI Codex 0.177 or later, on Windows and on Linux/WSL, from the same
-`plugin/` tree (decision 0206). **Install is automatic:** `install.sh` / `install.ps1` finds `codex`
-and adds the plugin there too, and a Claude Code or Codex session start repeats it once per plugin
-version, so every update reaches Codex already trusted — no `/hooks` review, no click. That one step
-also writes the gates into `~/.codex/hooks.json` as user hooks and trusts them, copies the agents
-(planner, implementer, independent-reviewer, web-researcher, explorer) to `~/.codex/agents` and
-holds the sandbox and approval settings. Sync restores and reports hand edits to those settings.
-The gates' entries name one launcher that runs the version Codex loads, so an update never
-leaves an open Codex chat untrusted; `vbw codex remove` takes them out and lets the keys go.
+`plugin/` tree (decision 0206). When `install.sh` or `install.ps1` finds `codex`, it installs the
+plugin there too. A Claude Code or Codex session start repeats the sync once per plugin version.
+Sync registers and trusts the gates in `~/.codex/hooks.json` and copies the five agent roles to
+`~/.codex/agents`. The gates share a launcher that runs the version Codex loads.
+`vbw codex remove` removes the plugin, its hooks and its managed roles.
+
+**Access and approvals.** Choose your access level in Codex. Installation, sync and removal leave
+your `sandbox_mode`, `approval_policy` and `approvals_reviewer` choices to Codex. The plugin never
+enables Full Access for you. Codex may still ask for approval.
 
 **Context compaction.** Codex uses its own defaults unless you set a limit. The plugin sets
 no `model_auto_compact_token_limit` in the main configuration or in its Codex roles. On upgrade,
@@ -960,8 +961,9 @@ compaction settings and the models and effort levels for both hosts stay unchang
 pre-tool rule (protected paths, card before code, leases, other trees, push to trunk, the merge
 gate), `+merge` / `+release` / `+migration` only from the founder's own prompt, the Stop checks
 (a red suite holds the turn), the reviewer kept read-only and the implementer kept in its tree.
-Commits, pushes of a non-trunk branch, `gh pr` and the plugin's commands are approved by the
-plugin's PermissionRequest hook; anything else goes to Codex's `auto_review`, never to you.
+When Codex sends a PermissionRequest, the hook can approve eligible commands such as a commit
+or a push to a non-trunk branch. It can also refuse commands that break a rule. Codex handles
+any remaining requests according to your settings.
 
 **What degrades:** no board line under the prompt and no statusline; the Orchestrator style arrives as
 session-start text, not an output style; the main session is told to use a worktree but not moved

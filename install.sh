@@ -278,10 +278,9 @@ for link in "$LINK_DIR"/*; do
 done
 
 # ------------------------------------------------------------------------ codex
-# Where codex is on this machine the plugin goes into it too, with no click: added from this
-# clone, its hooks and this repository trusted, its agent roles and approval settings in place
-# (card 0285). A session start keeps it there at every new version; `vbw codex remove`
-# takes all of it out.
+# If codex is on PATH, install from this clone, trust the hooks and repository, and copy
+# the agent roles. Choose access and approvals in Codex. Session start syncs new versions.
+# `vbw codex remove` removes the plugin, hooks and managed roles.
 if command -v codex >/dev/null 2>&1 && [ -f "$INSTALL_DIR/plugin/bin/vbw" ]; then
   bold "codex"
   "$PY" "$INSTALL_DIR/plugin/bin/vbw" codex install --source "$INSTALL_DIR" \

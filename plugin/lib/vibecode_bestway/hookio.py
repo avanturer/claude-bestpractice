@@ -515,7 +515,7 @@ def _block_codex(reason: str, note: str = "") -> NoReturn:
 def answer_the_permission_request(behavior: str, message: str = "") -> NoReturn:
     """Codex's answer to its PermissionRequest: "allow" approves the escalation outright, "deny"
     refuses it with `message`. Exit 0. Codex refuses `updatedInput`, `updatedPermissions` and
-    `interrupt` here, so none is written; to leave the call to its reviewer, say nothing."""
+    `interrupt` here. Say nothing to leave the decision to Codex."""
     decision = {"behavior": behavior, **({"message": message} if message else {})}
     _say_to_codex({"hookSpecificOutput": {"hookEventName": "PermissionRequest", "decision": decision}})
 

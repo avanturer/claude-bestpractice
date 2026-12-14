@@ -3653,8 +3653,8 @@ RULES = (
 ONCE_A_CALL = (count_the_call, vouch_and_say)
 
 
-# Codex asks its PermissionRequest hooks before its reviewer whenever the sandbox holds a shell call
-# back, and a hook's allow approves the call outright (codex-rs/core/src/tools/approvals.rs).
+# When Codex asks its PermissionRequest hooks about a shell call, a hook's allow approves
+# the call outright (codex-rs/core/src/tools/approvals.rs).
 # The call has been through PreToolUse already: what that counted, claimed and
 # said is not done twice, and the answer is the request's own.
 PERMISSION_REQUEST = "PermissionRequest"
@@ -3664,8 +3664,7 @@ def answer_the_request(call: Call) -> None:
     ctx, event, cfg = call.ctx, call.event, call.cfg
     # The vouch `vouch_and_say` carries, and a push of a branch, a fetch and a new branch besides
     # (`vouch.for_bash`'s escalation), which the sandbox holds back and Claude Code never asks
-    # about. Under lite as well: here the vouch spends no time on every call, it saves a reviewer's
-    # on an escalation. Never in a server's place.
+    # about. In lite too, the vouch runs only on an escalation. Never in a server's place.
     if event.tool_name != "Bash" or event.raw.get(servers.SERVED_BY):
         return
     # Codex on Windows runs the PowerShell line it asks about: the vouch reads it word for word as
@@ -3701,8 +3700,8 @@ ANSWERING_THE_REQUEST = (
 
 def answer_the_escalation(call: Call) -> None:
     """Every refusal rule, then Codex's answer: allow what is vouched for, deny with a rule's
-    reason, nothing otherwise (`auto_review` decides). The rules speak PreToolUse; what they say is
-    read here, since Codex refuses a PermissionRequest answer in that shape, and `updatedInput`,
+    reason, nothing otherwise (Codex decides under the user's settings). Read the PreToolUse
+    answers here, since Codex refuses a PermissionRequest answer in that shape, and `updatedInput`,
     `updatedPermissions` and `interrupt` in any. An exit of 2 is Codex's deny as it stands."""
     said = io.StringIO()
     try:
