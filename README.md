@@ -636,6 +636,7 @@ The skill packs and `curated`, which brought them to every session, left with 2.
 | `vbw sweep` | Remove the trees nobody is in whose work is already in the trunk |
 | `vbw safetynet` | Each piece of the safety net `make ci` should carry (semgrep, gitleaks, a 401 test, migration round trips, smoke, e2e, screenshots): whether it applies here, whether it is there, and the card filed for it |
 | `vbw spend` | Where this repository's sessions spent their tokens, read off their transcripts, how much of the context the cache served (and which conversations it stopped serving), and what a ceiling on the context would have left of it |
+| `vbw spend --codex` | Codex requests from chats started in this clone's worktrees and their agents. Use `--all` for all projects or `--thread ID` for a single conversation and its agents. |
 | `vbw verify` | Make, where the plugin watches it, the run that clears a red suite record: your own test command where you declared one |
 | `vbw freeze` | Freeze a card's acceptance tests by blob before the code; they must fail first. Nothing refuses a later write: at the merge a reviewer reads any change to a frozen test, a test the trunk had or a runner's section, and a weakened test blocks it |
 | `vbw database` | Create this worktree's own database, if the server has not got it (needs `psql`; otherwise `worktree_setup`) |
@@ -662,6 +663,25 @@ The main session of every project runs the plugin's **Orchestrator** output styl
 the planner, the implementer, the independent reviewer and the web-researcher do the work
 (decision 0198). It is in every request, held to its own cap of 730 tokens by `make budget`, apart
 from the 400-token one.
+
+### Measuring Codex requests
+
+The default window covers the last 14 days. Use `--days 0` for all dates, or supply an
+inclusive start and exclusive end in ISO 8601 (UTC unless an offset is given). To read a
+Windows chat from WSL, point at the sessions directory and give the thread ID.
+
+```sh
+vbw spend --codex --sessions /mnt/c/Users/NAME/.codex/sessions --thread ID \
+  --between 2026-12-14T02:12Z 2026-12-14T10:14Z
+```
+
+The command reads local rollouts under `$CODEX_HOME/sessions` (default `~/.codex/sessions`)
+on demand. It saves no prompts or index. Each response counts once, split by role and
+model into uncached input, cached input and output including reasoning. Compactions already
+counted as requests are also shown as an event count. Follow-ups count distinct turns
+after each agent's first observed turn in the interval. Automatic guardian reviews are
+excluded. Missing or unreadable records can leave the report incomplete. A missing agent
+file cannot always be detected from the remaining logs.
 
 ## The gates
 
