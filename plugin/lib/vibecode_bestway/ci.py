@@ -712,13 +712,21 @@ def run(ctx: GitContext, push: bool = False, summary: bool = False) -> int:
         print(f"vibecode-bestway: `{spelled}` FAILED (exit {code}), and the push runs it again",
               file=sys.stderr)
         return code
+    _record_check_pass(ctx, command, ran_on, push, summary)
+    return 0
+
+
+def _record_check_pass(ctx: GitContext, command: list[str], ran_on: str,
+                       push: bool, summary: bool) -> None:
+    """Record the same evidence in both modes and surface any outstanding failure."""
+    from . import evidence
+
     cleared: list[bool] = []
     if _landed(push, lambda: cleared.append(evidence.record_green(ctx, command, ran_on=ran_on))):
         if not summary:
             _say_green(ctx, command, cleared[0], ran_on)
         elif evidence.red(ctx):
             print("A different recorded failure remains. Run its own command to clear it.")
-    return 0
 
 
 def _check_log():
@@ -737,13 +745,14 @@ def _check_log():
                                        suffix=".log", delete=False)
 
 
-def _check_excerpt(path: Path, code: int) -> list[str]:
+def _check_excerpt(path: Path, code: int) -> tuple[str, list[str]]:
     """Quote what the tool reported. Only its exit status decides the run."""
     from collections import deque
 
     counts: deque[str] = deque(maxlen=3)
-    tail: deque[str] = deque(maxlen=5)
-    reasons: list[str] = []
+    tail: deque[str] = deque(maxlen=4)
+    reasons: dict[str, None] = {}
+    note = "Test counts unknown"
     with path.open(encoding="utf-8", errors="replace") as log:
         while chunk := log.readline(4096):
             line = re.sub(r"\x1b\[[0-9;?]*[A-Za-z]|[\x00-\x1f\x7f]", "", chunk).strip()
@@ -755,10 +764,19 @@ def _check_excerpt(path: Path, code: int) -> list[str]:
             if re.search(r"\b(?:\d+ (?:passed|failed|errors?|tests?|skipped)|tests?(?: run)?:|"
                          r"test result:)", line, re.I):
                 counts.append(line)
-            if len(reasons) < 3 and re.search(r"\b(?:errors?|failed|failure|panic|fatal)\b|"
-                                              r"Error:", line, re.I):
-                reasons.append(line)
-    return list(dict.fromkeys([*reasons, *counts, *(tail if code else list(tail)[-1:])]))
+                note = "Reported counts only"
+            # A green shard's "0 failed" must never crowd out the reason another failed.
+            diagnostic = re.sub(r"\b(?:0 (?:failed|errors?|failures?)|(?:errors|failures)[:=] *0)\b",
+                                "", line, flags=re.I)
+            if len(reasons) < 5 and re.search(
+                r"\b(?:errors?|fail(?:ed|ures?)?|panic|fatal|no tests? ran|"
+                r"0 (?:tests?|items|passing|passed))\b|Error:", diagnostic, re.I
+            ):
+                reasons[line] = None
+    if reasons:
+        note = "Possible failure or empty run in output. Review the log"
+    lines = dict.fromkeys([*reasons, *counts, *(tail if code else list(tail)[-1:])])
+    return note, list(lines)
 
 
 def _run_check(ctx: GitContext, command: list[str], summary: bool, ran_on: str) -> int:
@@ -800,7 +818,9 @@ def _check_result(ctx: GitContext, spelled: str, ran_on: str, code: int, elapsed
     if log is not None:
         print(f"Log: {log.name}", file=stream)
         try:
-            for line in _check_excerpt(Path(log.name), code):
+            note, lines = _check_excerpt(Path(log.name), code)
+            print(note, file=stream)
+            for line in lines:
                 print(f"  | {line}", file=stream)
         except OSError as exc:
             print(f"Cannot read the check log ({exc}).", file=stream)

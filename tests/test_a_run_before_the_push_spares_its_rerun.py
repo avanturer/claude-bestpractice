@@ -25,6 +25,7 @@ import sys
 import tempfile
 import time
 import unittest
+from contextlib import ExitStack
 from pathlib import Path
 from unittest import mock
 
@@ -139,6 +140,25 @@ class TestCheckSummary(PushCheckCase):
         self.assertEqual(100000, self.log(output).count(b"trace"))
         self.assertIsNotNone(evidence.failed_run(self.ctx()))
 
+    def test_passing_counts_and_cleanup_cannot_hide_reported_failures(self):
+        lines = (["1 passed, 0 failed"] * 3 + ["ERROR: migration validation", "1 failed",
+                 "5 passed", "6 passed", "7 passed"] + ["cleanup"] * 8 + ["build finished"])
+        for code in (0, 17):
+            with self.subTest(exit=code):
+                result = self.summary(f"print(*{lines!r}, sep='\\n')\nraise SystemExit({code})\n")
+                output = result.stdout + result.stderr
+                self.assertEqual(code, result.returncode, output)
+                self.assertIn("ERROR: migration validation", output)
+                self.assertIn("1 failed", output)
+
+    def test_empty_test_runs_and_unittest_failures_survive_the_cleanup(self):
+        issues = ["collected 0 items", "no tests ran in 0.03s", "FAIL: test_login", "0 passing (1ms)"]
+        result = self.summary(f"print(*{issues!r}, sep='\\n')\nprint('cleanup\\n' * 40)\n")
+        self.assertEqual(0, result.returncode, result.stderr)
+        for line in issues:
+            with self.subTest(line=line):
+                self.assertIn(line, result.stdout)
+
     def test_work_changed_by_the_check_is_never_stamped(self):
         from vibecode_bestway import evidence
 
@@ -161,7 +181,43 @@ class TestCheckSummary(PushCheckCase):
         result = self.cli("run", "--summary", env=dict(os.environ, XDG_CACHE_HOME=str(self.tmp),
                                                        PYTHONIOENCODING="ascii"))
         self.assertEqual(0, result.returncode, result.stderr)
+        self.assertIn("готово", result.stdout)
         self.assertEqual("готово".encode(), self.log(result.stdout))
+
+    def test_rotation_keeps_an_active_log_until_its_runner_exits(self):
+        self.write("suite.py", "import os, sys\nif os.getenv('HOLD_CHECK'):\n"
+                   f"    open({str(self.count)!r}, 'w').write('ready')\n    sys.stdin.read()\n")
+        self.configure(test_command=[sys.executable, "suite.py"])
+        self.commit("configured check")
+        env = dict(os.environ, XDG_CACHE_HOME=str(self.tmp))
+        cmd = [sys.executable, str(CLI), "run", "--summary"]
+        logs = self.tmp / "vibecode-bestway" / "checks"
+        with ExitStack() as stack:
+            held = stack.enter_context(subprocess.Popen(cmd, cwd=self.repo, stdin=subprocess.PIPE,
+                                       stdout=subprocess.PIPE, env=dict(env, HOLD_CHECK="1")))
+            try:
+                deadline = time.monotonic() + 60
+                while not self.counted():
+                    self.assertIsNone(held.poll())
+                    self.assertLess(time.monotonic(), deadline)
+                    time.sleep(0.02)
+                active, = logs.glob(f"run-{held.pid}-*.log")
+                queued = []
+                for _ in range(5):
+                    check = stack.enter_context(subprocess.Popen(cmd, cwd=self.repo, env=env,
+                                                stdout=subprocess.DEVNULL))
+                    queued.append(check)
+                    while not list(logs.glob(f"run-{check.pid}-*.log")):
+                        self.assertIsNone(check.poll())
+                        self.assertLess(time.monotonic(), deadline)
+                        time.sleep(0.02)
+                self.assertTrue(active.exists())
+            finally:
+                held.communicate(timeout=30)
+            for check in queued:
+                self.assertEqual(0, check.wait(timeout=60))
+        self.assertEqual(0, self.cli("run", "--summary", env=env).returncode)
+        self.assertFalse(active.exists())
 
     def test_repeated_checks_retain_only_five_logs_and_keep_rerunning(self):
         self.write("suite.py", f"open({str(self.count)!r}, 'a').write('check\\n')\n")
