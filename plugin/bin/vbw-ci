@@ -6,7 +6,7 @@
     vbw-ci github     switch the hosted workflow on
     vbw-ci github --off
     vbw-ci off        remove the pre-push hook
-    vbw-ci run        run now the check `git push` runs here, on record as the push's:
+    vbw-ci run [--summary]  run now the check `git push` runs here, on record as the push's:
                             the push of that commit runs it no more
     vbw-ci one-at-a-time -- <command>
                             run it as the machine's one heavy run, waiting for the one before
@@ -49,10 +49,10 @@ def main() -> int:
         choices=["status", "local", "github", "off", "record-green", "record-run",
                  "green-covers-tree", "run"],
     )
-    parser.add_argument(
-        "ran", nargs="?", default="", help="with `record-green`, the command that passed"
-    )
+    parser.add_argument("ran", nargs="?", default="", help="with `record-green`, the command that passed")
     parser.add_argument("--off", action="store_true", help="with `github`, switch it back off")
+    parser.add_argument("--summary", action="store_true",
+                        help="with `run`, show a short result and keep full output in a local log")
     parser.add_argument(
         "--push", action="store_true",
         help="with `run`, the pre-push hook's run: over uncommitted work too, its pass stamped "
@@ -62,9 +62,7 @@ def main() -> int:
         "--commit", default="",
         help="with `green-covers-tree`, a pushed commit to ask of instead of this tree",
     )
-    parser.add_argument(
-        "--ref", default="", help="with --commit, the local ref git pushes it from",
-    )
+    parser.add_argument("--ref", default="", help="with --commit, the local ref git pushes it from")
     parser.add_argument(
         "--print-test-command",
         action="store_true",
@@ -80,6 +78,8 @@ def main() -> int:
                      "vbw-ci off")
     if args.push and args.command != "run":
         parser.error(f"--push goes with `run` (the pre-push hook's run), not with `{args.command}`")
+    if args.summary and args.command != "run":
+        parser.error("--summary goes with `run`")
     if (args.commit or args.ref) and args.command != "green-covers-tree":
         parser.error(f"--commit and --ref go with `green-covers-tree`, not with `{args.command}`")
     try:
@@ -115,7 +115,7 @@ def main() -> int:
         return ci.green_covers(ctx, args.commit, args.ref)
 
     if args.command == "run":
-        return ci.run(ctx, push=args.push)
+        return ci.run(ctx, push=args.push, summary=args.summary)
 
     if args.print_test_command:
         # The hook needs the SAME command the Stop gate resolves, or the two disagree
