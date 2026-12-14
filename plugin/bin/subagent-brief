@@ -78,6 +78,25 @@ CARD_CHARS = 400
 # brief, so that a chat of long messages still starts its agents small.
 WORDS_CHARS = 3_000
 
+
+def _lead(event: hookio.HookEvent) -> str:
+    """Codex role definitions name bare commands. Only hook output gets PowerShell launchers."""
+    if not hookio.codex():
+        return LEAD
+    from vibecode_bestway import pwsh
+
+    lead = CODEX_LEAD
+    windows = pwsh.speaks(event.cwd, event.transcript_path)
+    if windows:
+        lead += "\nPowerShell: list paths explicitly. Avoid Bash brace globs and input redirection."
+    if event.agent_type in ("planner", "implementer", "independent-reviewer"):
+        if windows:
+            lead += "\nUse these launchers for role commands: `vbw`, `vbw-plan`."
+        else:
+            lead += f"\nIf absent from PATH, run `vbw` and `vbw-plan` from `{Path(__file__).resolve().parent}`."
+    return lead
+
+
 def hears_the_founder(ctx, kind: str) -> bool:
     """Is an agent of `kind` one that makes or judges the work, and so told what was asked?
 
@@ -223,7 +242,7 @@ def main() -> None:
     hookio.emit_context("SubagentStart", brief,
                         limit=min(BRIEF_CHAR_BUDGET + WORDS_CHARS + 2_000 + len(scope),
                                   hookio.MAX_ADDITIONAL_CONTEXT_CHARS),
-                        lead=CODEX_LEAD if hookio.codex() else LEAD)
+                        lead=_lead(event))
 
 
 if __name__ == "__main__":
