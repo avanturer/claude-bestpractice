@@ -5,6 +5,7 @@
 - `vbw spend --codex` breaks down requests, cached and uncached input tokens and output tokens by role and model. It counts compactions and agent follow-up turns across the whole report. Select a project, a thread with its agents or all projects, and narrow the time range with `--between`.
 - Follow-up work stays with the agent that owns it. Codex uses `followup_task` to wake an idle owner. The lead verifies the requested user path on the merged revision and checks the evidence before reporting success.
 - On Windows, `vbw-ci` runs heavy checks one at a time across all working directories that share the machine's lock.
+- In the full profile, merging by number after a background `gh pr create` now verifies the PR before applying merge checks. A late PR number could let a destructive migration through without `+migration`.
 - `vbw codex status` reads the plugin list even when the Codex CLI writes warnings to stderr. Codex usage limits retain the sample time so reading an old rollout again cannot make stale usage look current.
 
 ## v4.0.0

@@ -2604,7 +2604,7 @@ def _judge_the_merge(call: Call, command: str, number: int) -> None:
                                            str(session_cwd), number)
     elsewhere = bool(foreign) or pullrequest.elsewhere(ctx, event.tool_name, ti, command)
     ours = 0 if elsewhere else number
-    named = None if elsewhere else pullrequest.named_by(here, number, current)
+    named, retry = (None, "") if elsewhere else pullrequest.resolve_merge(here, number, current)
 
     # Their word as the hook heard it, else as the harness wrote it down: one sent mid-turn reached
     # no hook (#251). Asked of `ctx`, the tree the chat stands in: a word covers only the chat it
@@ -2616,6 +2616,8 @@ def _judge_the_merge(call: Call, command: str, number: int) -> None:
     if not cover:
         _refuse_the_unspoken_merge(call, command, number, here, current,
                                    named=named, ours=ours, foreign=foreign, elsewhere=elsewhere)
+    if retry:
+        deny(ctx, call.rec, retry)
     gated = None if elsewhere else pullrequest.gated_by(here, number, current)
     # Held, and finished by `pr-opened` once the merge has run: PostToolUse fires only for a call
     # that succeeded, and settling here let a failed merge spend the word and close cards.

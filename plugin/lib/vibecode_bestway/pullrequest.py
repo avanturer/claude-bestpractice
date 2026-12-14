@@ -424,7 +424,7 @@ def learn_number(ctx: GitContext, branch: str, number: int) -> bool:
 NUMBER_ASKED_FOR_SECONDS = 30 * 60
 
 
-def learn_missing_number(ctx: GitContext, branch: str) -> int:
+def learn_missing_number(ctx: GitContext, branch: str, *, for_merge: bool = False) -> int:
     """The number of this branch's open pull request when no hook here heard it, asked of
     GitHub. The number learned, or 0.
 
@@ -432,10 +432,10 @@ def learn_missing_number(ctx: GitContext, branch: str) -> int:
     waits, the call goes to the background, and the result the hook reads carries no URL:
     twelve of twenty-two of one clone's pull requests without a number were opened that way.
     Without it the founder's word cannot name the pull request and the trunk's history cannot
-    settle it. Asked from the Stop gate, after the turn, only for the branch it stands on.
+    settle it. A numbered merge is reason to ask again even after Stop gave up.
     """
     record = _record_of(ctx, branch) or {}
-    if not _number_unheard(record):
+    if not _number_unheard(record, for_merge=for_merge):
         return 0
     # Asked by the head GitHub has it under, which is what the record is filed under (#325).
     head = str(record["branch"])
@@ -469,10 +469,10 @@ def _number_against(listed: list[dict[str, Any]], base: str) -> int:
                  if not base or row.get("baseRefName") == base), 0)
 
 
-def _number_unheard(record: dict[str, Any]) -> bool:
-    """An open record whose number nothing here learned, and that GitHub was not given up on."""
+def _number_unheard(record: dict[str, Any], *, for_merge: bool) -> bool:
+    """An open record still worth asking about. Only Stop gives up on polling it."""
     return (record.get("state") == OPEN and not _as_number(record.get("number"))
-            and not record.get("number_asked_at"))
+            and (for_merge or not record.get("number_asked_at")))
 
 
 def settle(ctx: GitContext, branch: str, state: str, by: str = "", head: str = "") -> None:
@@ -3725,6 +3725,24 @@ def named_by(ctx: GitContext, number: int, current: bool = False) -> dict[str, A
     record = _record_of(ctx, ctx.branch) if current or not number \
         else _records(ctx).get(_numbered(ctx, number))
     return record if record and record.get("state") == OPEN else None
+
+
+def resolve_merge(ctx: GitContext, number: int, current: bool) -> tuple[dict[str, Any] | None, str]:
+    """Which local pull request the merge names, and a retry if it might be this branch's.
+
+    An unknown number alone cannot exempt this branch from its checks or prove it is the
+    target (#135). Ask GitHub about the recorded head and base before matching the word.
+    """
+    named = named_by(ctx, number, current)
+    if named or number <= 0 or not _number_unheard(_record_of(ctx, ctx.branch) or {}, for_merge=True):
+        return named, ""
+    if learn_missing_number(ctx, ctx.branch, for_merge=True):
+        return named_by(ctx, number, current), ""
+    return None, (
+        f"vibecode-bestway: could not confirm whether #{number} is the open pull request "
+        f"on {ctx.branch}. Run `gh pr merge --merge` without the number from the intended "
+        "branch's checkout. Your `+merge` remains on record."
+    )
 
 
 def unplaced(ctx: GitContext, number: int, session_id: str) -> str:
