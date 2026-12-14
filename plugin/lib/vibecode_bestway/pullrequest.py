@@ -276,8 +276,8 @@ def opened(ctx: GitContext, branch: str, base: str, session_id: str,
     The number is this call's or none: a settled record's number belongs to the merged or
     closed pull request, and carrying it over judged a merge of #42 against #41.
     `draft` keeps paused work out of every demand until `redraft`. `base` is what a merge is
-    judged against; `into` the base the call named, used only where GitHub closes a stack's
-    pull request (`_carried`). `branch` is the head GitHub opens it on, `local` this clone's
+    judged against; `into` the target branch that identifies the pull request on GitHub.
+    `branch` is the head GitHub opens it on, `local` this clone's
     branch it was opened from where that differs.
     """
     existing = _records(ctx).get(branch, {})
@@ -439,10 +439,10 @@ def learn_missing_number(ctx: GitContext, branch: str, *, for_merge: bool = Fals
         return 0
     # Asked by the head GitHub has it under, which is what the record is filed under (#325).
     head = str(record["branch"])
-    listed = on_github(ctx, head)
+    listed = on_github(ctx, head, for_merge=for_merge)
     if listed is None:
         return 0
-    number = _number_against(listed, str(record.get("base") or ""))
+    number = _number_against(listed, str(record.get("into") or record.get("base") or ""))
     if number and learn_number(ctx, head, number):
         return number
     if time.time() - float(record.get("opened_at") or 0) > NUMBER_ASKED_FOR_SECONDS:
@@ -787,7 +787,8 @@ def _merged_heads_on_github(ctx: GitContext) -> dict[int, str] | None:
     return {number: head for number, head in heads.items() if number and _SHA.fullmatch(head)}
 
 
-def _gh_json(ctx: GitContext, args: list[str], empty: str = "null") -> tuple[Any, bool]:
+def _gh_json(ctx: GitContext, args: list[str], empty: str = "null", *,
+             timeout: float | None = None) -> tuple[Any, bool]:
     """What `gh <args>` printed, read as JSON (`empty` where it printed nothing), and whether it
     ran out of time: (None, False) where there is no `gh`, it failed or printed no JSON. With a
     deadline: a `gh` that hung once held `vbw status` for a minute."""
@@ -800,7 +801,7 @@ def _gh_json(ctx: GitContext, args: list[str], empty: str = "null") -> tuple[Any
     try:
         proc = subprocess.run([gh, *args], cwd=str(ctx.worktree_root), stdin=subprocess.DEVNULL,
                               capture_output=True, encoding="utf-8", errors="surrogateescape",
-                              timeout=_GH_LOOK_SECONDS, check=False)
+                              timeout=timeout or _GH_LOOK_SECONDS, check=False)
         return (json.loads(proc.stdout or empty) if proc.returncode == 0 else None), False
     except subprocess.TimeoutExpired:
         return None, True
@@ -808,9 +809,10 @@ def _gh_json(ctx: GitContext, args: list[str], empty: str = "null") -> tuple[Any
         return None, False
 
 
-def _gh_rows(ctx: GitContext, args: list[str]) -> list[dict[str, Any]] | None:
+def _gh_rows(ctx: GitContext, args: list[str], *,
+             timeout: float | None = None) -> list[dict[str, Any]] | None:
     """The rows a `gh … --json` list printed; None when it could not be asked."""
-    listed, _ = _gh_json(ctx, args, empty="[]")
+    listed, _ = _gh_json(ctx, args, empty="[]", timeout=timeout)
     if not isinstance(listed, list):
         return None
     return [row for row in listed if isinstance(row, dict)]
@@ -1965,6 +1967,8 @@ def close_answered(ctx: GitContext, branch: str = "") -> int:
 
 # How long the Stop gate waits for GitHub to say whether a branch already has a pull request.
 _GH_LOOK_SECONDS = 10
+# PreToolUse also needs time for the founder's word and the final check within 15 seconds.
+_MERGE_LOOK_SECONDS = 3
 
 
 def missing(ctx: GitContext, session_id: str = "") -> tuple[str, bool] | None:
@@ -2065,7 +2069,7 @@ def _github_time(raw: Any) -> float:
         return 0.0
 
 
-def on_github(ctx: GitContext, branch: str) -> list[dict[str, Any]] | None:
+def on_github(ctx: GitContext, branch: str, *, for_merge: bool = False) -> list[dict[str, Any]] | None:
     """The open pull requests GitHub has from `branch`. None when it could not be asked.
 
     Through `gh`, where the founder's own credentials already are, with a deadline: a `gh`
@@ -2073,7 +2077,8 @@ def on_github(ctx: GitContext, branch: str) -> list[dict[str, Any]] | None:
     caller says so rather than guessing either way.
     """
     return _gh_rows(ctx, ["pr", "list", "--head", branch, "--state", "open",
-                          "--json", "number,url,isDraft,baseRefName,createdAt"])
+                          "--json", "number,url,isDraft,baseRefName,createdAt"],
+                    timeout=_MERGE_LOOK_SECONDS if for_merge else _GH_LOOK_SECONDS)
 
 
 def decline(ctx: GitContext, chat: str) -> None:
