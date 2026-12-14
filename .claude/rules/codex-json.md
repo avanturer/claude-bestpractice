@@ -7,7 +7,7 @@ paths: plugin/hooks/codex.json
 The template of the gates Codex runs (decision 0208). The plugin's Codex manifest registers no hook
 (`"hooks": {}`); every sync writes each handler here into `<CODEX_HOME>/hooks.json` as a user hook,
 its commands rewritten to `"<launcher>" <gate> --host=codex` and `& "<launcher>.cmd" <gate> --host=codex`,
-every other key as written here. Claude Code never reads this file: it reads `hooks/hooks.json`,
+every other key as written here. Claude Code never reads this file: it reads `plugin/hooks/hooks.json`,
 whose notes are `hooks-json.md`. Change one host's file and the other host is unchanged.
 
 ## The whole file

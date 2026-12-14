@@ -1,4 +1,4 @@
-# managed by vibecode-bestway 4.0.0; generated from plugin/agents/planner.md
+# managed by vibecode-bestway 4.1.0; generated from plugin/agents/planner.md
 name = "planner"
 description = "Writes a card's spec, criteria and failing acceptance tests before code."
 model = "gpt-6.3-astra"

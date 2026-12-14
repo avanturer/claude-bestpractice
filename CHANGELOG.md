@@ -1,5 +1,12 @@
 # Changelog
 
+## v4.1.0
+
+- `vbw spend --codex` reports requests, cached and uncached input, output, compactions and agent follow-ups by role and model. Select a project, a thread with its agents or all projects, and narrow the time range with `--between`.
+- Follow-up work stays with the agent that owns it. Codex uses `followup_task` to wake an idle owner. The lead verifies the requested user path on the merged revision and checks the evidence before reporting success.
+- On Windows, heavy checks in the same worktree run one at a time.
+- `vbw codex status` reads the plugin list even when the Codex CLI writes warnings to stderr. Codex usage limits retain the sample time so reading an old rollout again cannot make stale usage look current.
+
 ## v4.0.0
 
 - **The plugin, its marketplace and its repository are `vibecode-bestway`** (card 0319, decision 0209, on the founder's word): id `vibecode-bestway@vibecode-bestway` from `avanturer/vibecode-bestway`; `landing-not-slop@vibecode-bestway`; package `plugin/lib/vibecode_bestway`; hooks module `plugin/hooks/vibecode-bestway.ts`; agents and commands `vibecode-bestway:*`; commands `vbw` and `vbw-<x>` (with `.cmd` twins); environment `VIBECODE_BESTWAY_<X>` and `VBW_<X>`; the voice "vibecode-bestway: " and the inbox marker `[vbw]`. The marketplace's `renames` maps `claude-bestpractice` and `bestpractice` to `vibecode-bestway`. Plugin MCP tools are `mcp__plugin_vibecode-bestway_<server>__<tool>`: Claude Code keeps a plugin name's hyphen in a tool name (its own `mcp__plugin_claude-science_*` rules, 2.1.346).
