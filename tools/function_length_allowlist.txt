@@ -15,7 +15,7 @@ plugin/bin/vbw-plan::main 130
 plugin/bin/vbw::cmd_rules 64
 plugin/bin/vbw::cmd_set 56
 plugin/bin/vbw::cmd_status 210
-plugin/bin/vbw::main 125
+plugin/bin/vbw::main 124
 plugin/bin/pr-opened::main 82
 plugin/bin/pre-tool::_refuse_the_unspoken_merge 58
 plugin/bin/pre-tool::_tar_create_writes 60

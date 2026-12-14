@@ -827,7 +827,9 @@ def _where_it_writes(targets: Iterable[Path]) -> str:
     return ""
 
 
-_PLUGIN_STATE = re.compile(r"/\.(?:claude|git)/vibecode-bestway(?:/|$)")
+# Under either name: a clone 3.x left keeps `formerly.STATE_DIRNAME` until its session moves it.
+_STATE_DIRNAMES = ("vibecode-bestway", formerly.STATE_DIRNAME)
+_PLUGIN_STATE = re.compile(rf"/\.(?:claude|git)/(?:{'|'.join(map(re.escape, _STATE_DIRNAMES))})(?:/|$)")
 
 
 def judged_at(path: str) -> bool:
@@ -855,10 +857,10 @@ def the_sessions(tree: str) -> bool:
         started = Path(project)
         if started == root or root in started.parents or started in root.parents:
             return True
-    if hostos.is_dir(root / ".claude" / "vibecode-bestway"):
+    if any(hostos.is_dir(root / ".claude" / name) for name in _STATE_DIRNAMES):
         return True
     common = _common_dir(root)
-    return common is not None and hostos.is_file(common / "vibecode-bestway" / "migrations.json")
+    return common is not None and any(hostos.is_file(common / name / "migrations.json") for name in _STATE_DIRNAMES)
 
 
 def _common_dir(root: Path) -> Path | None:

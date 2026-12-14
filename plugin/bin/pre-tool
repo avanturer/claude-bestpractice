@@ -45,14 +45,20 @@ WRITE_TOOLS = {"Write", "Edit", "MultiEdit", "NotebookEdit"}
 # What a session may not write or delete: each a file whose write or deletion lets a session
 # SKIP a check (deleting other plugin state only makes a gate re-run, since no pass is taken
 # from state; decisions 0013, 0141). Guards honest mistakes, not an adversary. Tier A, in each
-# tree and the main checkout, by path from the tree's root:
+# tree and the main checkout, by path from the tree's root, under the folder 3.x wrote too, which
+# a clone keeps until its session runs `vbw move-here`:
+STATE_DIRNAMES = (store.TIER_B_DIRNAME, formerly.STATE_DIRNAME)
 GUARDED_TIER_A = {
-    ".claude/vibecode-bestway/config.json": "the gate switches and the suites the founder named",
-    ".claude/vibecode-bestway/slop-budget.json": "the slop ratchet's budget: raised, more passes",
-    ".claude/vibecode-bestway/last-green.json": "an older copy's green record, still read as one",
+    f".claude/{folder}/{name}": why
+    for folder in STATE_DIRNAMES
+    for name, why in (
+        ("config.json", "the gate switches and the suites the founder named"),
+        ("slop-budget.json", "the slop ratchet's budget: raised, more passes"),
+        ("last-green.json", "an older copy's green record, still read as one"),
+    )
 }
 PROTECTED_STATE = tuple(GUARDED_TIER_A)
-# And in Tier B, by name under it:
+# And in Tier B, by name under it, under either name of its folder:
 GUARDED_TIER_B = {
     config.SWITCH_REQUESTS: "the founder's grants: gate switches and the merge, release, migration "
                             "and nopr words",
@@ -112,7 +118,8 @@ def profiles_switched(command: str) -> list[str]:
 def _protected_absolute(ctx) -> list:
     """The guarded paths outside the working tree: Tier B's, and the pre-push hook this plugin
     installs, without which the push check does not run."""
-    return [store.tier_b(ctx, name) for name in GUARDED_TIER_B] + [ci.hook_path(ctx)]
+    return [ctx.common_dir / folder / name for folder in STATE_DIRNAMES for name in GUARDED_TIER_B] \
+        + [ci.hook_path(ctx)]
 
 
 def _protected_state(relpath: str) -> bool:
@@ -194,8 +201,9 @@ def guarded_state_named(command: str, cwd: Path, tier_b: Path,
     guarded, every tree of the repository when not given."""
     common = Path(tier_b).parent
     roots = _trees_of(common) if trees is None else trees
-    guarded = [(as_the_kernel_resolves(os.path.join(hostos.realpath(tier_b), name)).casefold(),
-                hostos.realpath(common).casefold()) for name in GUARDED_TIER_B]
+    folders = {hostos.realpath(tier_b), *(hostos.realpath(common / folder) for folder in STATE_DIRNAMES)}
+    guarded = [(as_the_kernel_resolves(os.path.join(folder, name)).casefold(),
+                hostos.realpath(common).casefold()) for folder in sorted(folders) for name in GUARDED_TIER_B]
     for root in roots:
         real = hostos.realpath(root).casefold()
         guarded += [(as_the_kernel_resolves(os.path.join(real, rel.rstrip("/"))).casefold(), real)
@@ -212,9 +220,8 @@ def guarded_state_named(command: str, cwd: Path, tier_b: Path,
 def _guarded_spelled_in(command: str) -> str:
     """The first guarded file whose name, under this plugin's state folder, the raw line holds."""
     folded = command.casefold()
-    for name in [*GUARDED_TIER_A, *(f"vibecode-bestway/{name}" for name in GUARDED_TIER_B)]:
-        tail = name.rstrip("/").split("vibecode-bestway/", 1)[-1]
-        if f"vibecode-bestway/{tail}".casefold() in folded:
+    for name in [*GUARDED_TIER_A, *(f"{folder}/{name}" for folder in STATE_DIRNAMES for name in GUARDED_TIER_B)]:
+        if name.rstrip("/").removeprefix(".claude/").casefold() in folded:
             return name
     return ""
 

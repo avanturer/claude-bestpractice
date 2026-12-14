@@ -28,7 +28,7 @@ from vibecode_bestway import hostos  # noqa: E402
 
 _upgrade.handover(Path(__file__))
 
-from vibecode_bestway import background, board, ci, codexinstall, config, evidence, globalsettings, hookio, knowledge, limits, migrate, onboard, plan, policy, pullrequest, rulescope, safetynet, selfupdate, sessions, spend, store, upgrade, worktree  # noqa: E402
+from vibecode_bestway import background, board, ci, codexinstall, config, evidence, globalsettings, hookio, knowledge, limits, migrate, movehere, onboard, plan, policy, pullrequest, rulescope, safetynet, selfupdate, sessions, spend, store, upgrade, worktree  # noqa: E402
 from vibecode_bestway.gitctx import GitContext, GitError, resolve, stash_baseline  # noqa: E402
 
 
@@ -578,8 +578,8 @@ def main() -> None:
     # the first start that has it, once per clone (#427, decision 0143).
     with contextlib.suppress(Exception):
         body += board.founders_todo_line(ctx, lite)
-    # Records Claude Code still loads from the rules: the exact move, for this session to ship.
-    body += knowledge.records_to_move_line(ctx)
+    # Records Claude Code loads from the rules, state or settings under 3.x names: each one's move.
+    body += knowledge.records_to_move_line(ctx) + movehere.start_line(ctx)
     # The plugin's own records the main checkout holds and no commit has: the command that moves
     # them into this worktree, at every start while one is left (card 0155).
     with contextlib.suppress(Exception):

@@ -48,6 +48,8 @@ DISPLACED_NAME = "pre-push.vibecode-bestway-original"
 # OURS and must be recognised to be upgraded (#146).
 FOUNDER_OS_MARKER = "# founder-os pre-push gate"
 FOUNDER_OS_DISPLACED_NAME = "pre-push.founder-os-original"
+# Every marker a hook of ours has carried: this name's, the first one's, and 3.x's.
+_OUR_MARKERS = (MARKER, FOUNDER_OS_MARKER, formerly.PRE_PUSH_MARKER)
 
 # Set by `vbw-ci off`, read by `ensure`. Its whole job is to make an opt-out stick
 # across the session start that would otherwise put the hook straight back.
@@ -861,11 +863,12 @@ def stamped_version(ctx: GitContext) -> str:
     except OSError:
         return ""
     for line in text.splitlines():
-        if line.startswith(STAMP):
-            return line[len(STAMP):].strip()
-    # Ours, but from before stamping existed — in either spelling. Any stamped version
+        for stamp in (STAMP, formerly.PRE_PUSH_STAMP):
+            if line.startswith(stamp):
+                return line[len(stamp):].strip()
+    # Ours, but from before stamping existed — in any spelling. Any stamped version
     # is newer than that, so "0" is what makes `refresh()` rewrite it.
-    return "0" if (MARKER in text or FOUNDER_OS_MARKER in text) else ""
+    return "0" if any(marker in text for marker in _OUR_MARKERS) else ""
 
 
 def refresh(ctx: GitContext) -> bool:
@@ -911,17 +914,19 @@ def before_a_push(ctx: GitContext) -> bool:
 
 
 def _carry_the_displaced_hook(ctx: GitContext) -> None:
-    """Move a hook the OLD name displaced to where the new body looks for it.
+    """Move a hook an OLD name displaced to where the new body looks for it.
 
-    The old body chained `pre-push.founder-os-original`, the new one
-    `pre-push.vibecode-bestway-original`; rewriting without moving would leave the founder's
-    hook unreferenced and silently not running. Never overwrites an existing file under the new name.
+    The old bodies chained `pre-push.founder-os-original` and, through 3.x, the name in
+    `formerly.PRE_PUSH_DISPLACED`; the new one `pre-push.vibecode-bestway-original`. Rewriting
+    without moving would leave the founder's hook unreferenced and silently not running. Never
+    overwrites an existing file under the new name.
     """
-    old = hooks_dir(ctx) / FOUNDER_OS_DISPLACED_NAME
     new = hooks_dir(ctx) / DISPLACED_NAME
-    with contextlib.suppress(OSError):
-        if hostos.exists(old) and not hostos.exists(new):
-            hostos.replace(old, new)
+    for name in (FOUNDER_OS_DISPLACED_NAME, formerly.PRE_PUSH_DISPLACED):
+        old = hooks_dir(ctx) / name
+        with contextlib.suppress(OSError):
+            if hostos.exists(old) and not hostos.exists(new):
+                hostos.replace(old, new)
 
 
 # The scopes whose core.hooksPath names a directory belonging to this repository. A GLOBAL (or
@@ -1022,12 +1027,12 @@ def installed(ctx: GitContext) -> bool:
 
 
 def our_hook(path: Path) -> bool:
-    """Whether the file at `path` is a hook this plugin wrote, in either spelling of its name."""
+    """Whether the file at `path` is a hook this plugin wrote, under any name it has had."""
     try:
         text = path.read_text(encoding="utf-8", errors="replace")
     except OSError:
         return False
-    return MARKER in text or FOUNDER_OS_MARKER in text
+    return any(marker in text for marker in _OUR_MARKERS)
 
 
 def _make_executable(path: Path) -> None:
@@ -1285,12 +1290,13 @@ def take_out(ctx: GitContext) -> str:
 
     # The old shape, still honoured so an install from before the chaining change can be
     # undone by a plugin from after it.
-    backup = path.with_suffix(path.suffix + BACKUP_SUFFIX)
-    if hostos.exists(backup):
-        path.write_text(backup.read_text(encoding="utf-8", errors="replace"), encoding="utf-8")
-        _make_executable(path)
-        backup.unlink(missing_ok=True)
-        return f"removed, and restored the previous {HOOK_NAME}"
+    for suffix in (BACKUP_SUFFIX, formerly.PRE_PUSH_BACKUP_SUFFIX):
+        backup = path.with_suffix(path.suffix + suffix)
+        if hostos.exists(backup):
+            path.write_text(backup.read_text(encoding="utf-8", errors="replace"), encoding="utf-8")
+            _make_executable(path)
+            backup.unlink(missing_ok=True)
+            return f"removed, and restored the previous {HOOK_NAME}"
     return "removed. Nothing checks your pushes from this machine now."
 
 
@@ -1303,7 +1309,7 @@ def workflow_state(ctx: GitContext) -> str:
         text = path.read_text(encoding="utf-8", errors="replace")
     except OSError:
         return "absent"
-    return "gated" if CI_VARIABLE in text else "always"
+    return "gated" if CI_VARIABLE in text or formerly.CI_VARIABLE in text else "always"
 
 
 def _foreign_workflows(ctx: GitContext) -> int:
@@ -1348,9 +1354,11 @@ def hosted_enabled(ctx: GitContext) -> bool | None:
         entries = json.loads(proc.stdout or "[]")
     except json.JSONDecodeError:
         return None
-    for entry in entries:
-        if isinstance(entry, dict) and entry.get("name") == CI_VARIABLE:
-            return str(entry.get("value", "")).strip().lower() == "on"
+    # Under the new name, else the one a repository set before 4.0.0 (`formerly.CI_VARIABLE`).
+    named = {entry.get("name"): entry.get("value", "") for entry in entries if isinstance(entry, dict)}
+    for name in (CI_VARIABLE, formerly.CI_VARIABLE):
+        if name in named:
+            return str(named[name]).strip().lower() == "on"
     return False
 
 
