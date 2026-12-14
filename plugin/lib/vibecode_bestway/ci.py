@@ -567,14 +567,14 @@ def one_at_a_time(command: list[str]) -> int:
     lock = heavy_lock()
     lock.parent.mkdir(parents=True, exist_ok=True)
     holder = lock.with_suffix(".json")
-    with open(lock, "a+b") as handle:
+    with contextlib.ExitStack() as stack:
         began = time.monotonic()
         try:
-            hostos.lock_exclusive(handle.fileno(), wait=False)
+            options = stack.enter_context(hostos.command_lock(lock, wait=False))
         except BlockingIOError:
             print(f"vibecode-bestway: waiting for the machine's heavy run: {_holder(holder)}",
                   file=sys.stderr, flush=True)
-            hostos.lock_exclusive(handle.fileno(), wait=True)
+            options = stack.enter_context(hostos.command_lock(lock, wait=True))
             print(f"vibecode-bestway: waited {time.monotonic() - began:.0f}s for it; running "
                   "now", file=sys.stderr, flush=True)
         spelled = " ".join(command)
@@ -582,7 +582,7 @@ def one_at_a_time(command: list[str]) -> int:
                                       "command": spelled, "since": time.time()}),
                           encoding="utf-8")
         started = time.monotonic()
-        code = subprocess.call(command)
+        code = subprocess.call(command, **options)
         _timed(lock, spelled, time.monotonic() - started)
     return code if code >= 0 else 128 - code
 

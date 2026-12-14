@@ -163,6 +163,13 @@ class TestOnlyTheTreeItRanOnIsSpared(PushCheckCase):
 
 class TestOneHeavyCommandAtATime(unittest.TestCase):
     def test_a_second_directory_waits_and_gets_its_own_exit_code(self):
+        self.assert_commands_run_in_order(kill_wrapper=False)
+
+    @unittest.skipUnless(os.name == "nt", "Windows can stop the wrapper alone")
+    def test_a_check_still_running_after_its_wrapper_dies_keeps_its_turn(self):
+        self.assert_commands_run_in_order(kill_wrapper=True)
+
+    def assert_commands_run_in_order(self, *, kill_wrapper: bool):
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
             other = root / "other"
@@ -174,6 +181,10 @@ class TestOneHeavyCommandAtATime(unittest.TestCase):
             with subprocess.Popen([*run, hold], cwd=root, env=env, stdin=subprocess.PIPE,
                                   stdout=subprocess.PIPE) as first:
                 self.assertTrue(first.stdout.readline())
+                if kill_wrapper:
+                    # The child still waits for EOF on our pipe.
+                    first.kill()
+                    first.wait(timeout=30)
                 with (root / "log").open("wb") as log, subprocess.Popen(
                     [*run, check], cwd=other, env=env, stderr=log
                 ) as second:
@@ -186,7 +197,8 @@ class TestOneHeavyCommandAtATime(unittest.TestCase):
                         self.assertFalse((other / "ran").exists())
                     finally:
                         first.communicate(timeout=30)
-                    self.assertEqual(0, first.returncode)
+                    if not kill_wrapper:
+                        self.assertEqual(0, first.returncode)
                     self.assertEqual(23, second.wait(timeout=30))
                     self.assertTrue((other / "ran").exists())
 
