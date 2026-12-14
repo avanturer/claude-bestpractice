@@ -1,6 +1,6 @@
 ---
 title: A gate earns its place by what it rightly refuses; the rest is said, done for the session, or gone
-paths: plugin/bin/pre-tool, plugin/bin/pr-opened, plugin/hooks/bestpractice.ts, plugin/lib/claude_bestpractice/rulescope.py, plugin/lib/claude_bestpractice/subagents.py, plugin/lib/claude_bestpractice/plan.py, plugin/lib/claude_bestpractice/gitpolicy.py, plugin/lib/claude_bestpractice/pullrequest.py
+paths: plugin/bin/pre-tool, plugin/bin/pr-opened, plugin/hooks/vibecode-bestway.ts, plugin/lib/vibecode_bestway/rulescope.py, plugin/lib/vibecode_bestway/subagents.py, plugin/lib/vibecode_bestway/plan.py, plugin/lib/vibecode_bestway/gitpolicy.py, plugin/lib/vibecode_bestway/pullrequest.py
 date: 2026-11-30
 ---
 

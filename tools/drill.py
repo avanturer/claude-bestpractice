@@ -7,7 +7,7 @@ The founder upgrades on top of what was working: a release is proved on fixtures
 state it lands on is a real clone's ledger, session records and logs written by every version
 before it. This makes a copy of that clone (its commits shared, its branches, its plugin
 state copied) and, in the copy, starts a session twice with the plugin as it stands here,
-prints what the repairs changed and what `claude-bp status` then says, lists the defects the
+prints what the repairs changed and what `vbw status` then says, lists the defects the
 clone recorded, and asks the two refusals a release most often gets wrong of every shell
 line the clone's sessions really ran: a line naming the plugin's state, a push to the trunk.
 
@@ -41,8 +41,8 @@ BIN = ROOT / "plugin" / "bin"
 sys.path.insert(0, str(ROOT / "plugin" / "lib"))
 sys.path.insert(0, str(ROOT / "tools"))
 
-from claude_bestpractice import defects, redact, spend, store  # noqa: E402
-from claude_bestpractice.gitctx import resolve  # noqa: E402
+from vibecode_bestway import defects, redact, spend, store  # noqa: E402
+from vibecode_bestway.gitctx import resolve  # noqa: E402
 
 # Programs a hook must not reach from a drill: each is a stub in front of PATH.
 STUBBED = ("psql", "dropdb", "createdb", "pg_dump", "pg_restore", "docker", "gh", "claude",
@@ -74,7 +74,7 @@ def copy_of(clone: Path, out: Path) -> Path:
     if remote:
         git(["remote", "set-url", "origin", remote], copy)
     common = Path(git(["rev-parse", "--path-format=absolute", "--git-common-dir"], clone))
-    for source, target in ((common / "claude-bestpractice", copy / ".git" / "claude-bestpractice"),
+    for source, target in ((common / "vibecode-bestway", copy / ".git" / "vibecode-bestway"),
                            (clone / store.TIER_A_DIRNAME, copy / store.TIER_A_DIRNAME),
                            (common / "info" / "exclude", copy / ".git" / "info" / "exclude")):
         if source.is_dir():
@@ -103,7 +103,7 @@ def sealed(out: Path) -> dict:
     path = os.pathsep.join(entry for entry in kept.get("PATH", "").split(os.pathsep)
                            if not (venv and entry.startswith(venv)))
     return {**kept, "HOME": str(out / "home"), "PATH": f"{stubs}{os.pathsep}{path}",
-            "CLAUDE_BESTPRACTICE_NO_AGENTS": "1", "GIT_AUTHOR_NAME": "drill",
+            "VIBECODE_BESTWAY_NO_AGENTS": "1", "GIT_AUTHOR_NAME": "drill",
             "GIT_AUTHOR_EMAIL": "drill@localhost", "GIT_COMMITTER_NAME": "drill",
             "GIT_COMMITTER_EMAIL": "drill@localhost"}
 
@@ -112,7 +112,7 @@ def counted(root: Path) -> dict:
     """What the plugin keeps in a tree, by count: the ledger's states, checkpoints, the
     files of each tier."""
     tier_a = root / store.TIER_A_DIRNAME
-    tier_b = root / ".git" / "claude-bestpractice"
+    tier_b = root / ".git" / "vibecode-bestway"
     found = {f"cards {state.name}": len(list(state.glob("*.md")))
              for state in sorted(tier_a.joinpath("plan").glob("*")) if state.is_dir()}
     found["checkpoints"] = len(list(tier_a.joinpath("checkpoints").glob("*.md")))
@@ -158,7 +158,7 @@ def refused_anew(clone: Path, copy: Path, days: float) -> list[str]:
     calls = [call for call in replay.harvest(spend.transcripts(resolve(clone), days))
              if call["kind"] == "bash"]
     ctx = resolve(copy)
-    tier_b = clone / ".git" / "claude-bestpractice"
+    tier_b = clone / ".git" / "vibecode-bestway"
     state: Counter = Counter()
     pushes: Counter = Counter()
     for call in calls:
@@ -246,10 +246,10 @@ def main() -> int:
     section("state, before -> after", [f"  {key}: {before.get(key, 0)} -> {after.get(key, 0)}"
                                        for key in sorted({*before, *after})])
     section("what the starts changed in git", git(["status", "--short"], copy).splitlines()[:30])
-    status = subprocess.run([sys.executable, str(BIN / "claude-bp"), "status"], cwd=str(copy),
+    status = subprocess.run([sys.executable, str(BIN / "vbw"), "status"], cwd=str(copy),
                             env=env, capture_output=True, text=True, errors="replace",
                             timeout=900)
-    section(f"claude-bp status (exit {status.returncode})",
+    section(f"vbw status (exit {status.returncode})",
             (status.stdout + status.stderr).strip().splitlines()[-45:])
     section("defects on record", recorded(copy))
     section("shell lines this version would refuse", refused_anew(clone, copy, args.days))

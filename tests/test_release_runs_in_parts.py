@@ -20,7 +20,7 @@ RUNNER = REPO_ROOT / "tools" / "run_tests.py"
 
 def runner():
     """`tools/run_tests.py` loaded by path: `tools/` is not a package."""
-    spec = importlib.util.spec_from_file_location("claude_bp_run_tests_parts", RUNNER)
+    spec = importlib.util.spec_from_file_location("vbw_run_tests_parts", RUNNER)
     assert spec and spec.loader
     module = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(module)

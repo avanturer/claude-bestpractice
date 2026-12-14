@@ -1,7 +1,7 @@
 """A defect is reported from wherever a refusal tells a session to report it (#379).
 
 A session standing in a folder that is no repository was refused by a gate that judged the call
-in the clone its shell had wandered into, was told to run `claude-bp-report defect`, and the
+in the clone its shell had wandered into, was told to run `vbw-report defect`, and the
 command answered "not inside a git repository". Outside every repository a report is kept in the
 plugin's own directory on the machine, shown and sent from there and from every clone.
 """
@@ -20,8 +20,8 @@ from unittest import mock
 from helpers import BIN, git, make_repo
 from test_defects_seen_on_this_version import SeenOnVersionsCase
 
-from claude_bestpractice import defects, hookio, migrate, store
-from claude_bestpractice.gitctx import resolve
+from vibecode_bestway import defects, hookio, migrate, store
+from vibecode_bestway.gitctx import resolve
 
 SAID = "the fan-out gate refused six web researchers as agents searching one tree"
 
@@ -38,7 +38,7 @@ class OutsideCase(SeenOnVersionsCase):
         self.addCleanup(patched.stop)
 
     def report_from(self, where: Path, *args: str) -> subprocess.CompletedProcess:
-        return subprocess.run([sys.executable, str(BIN / "claude-bp-report"), *args],
+        return subprocess.run([sys.executable, str(BIN / "vbw-report"), *args],
                               capture_output=True, text=True, cwd=str(where), timeout=60)
 
 
@@ -97,14 +97,14 @@ class TestAReportFromNoRepository(OutsideCase):
 
 
 class TestAStrayDotGitIsNoTree(OutsideCase):
-    """Before #187 was fixed, state was written into `<home>/.git/claude-bestpractice`, making a
+    """Before #187 was fixed, state was written into `<home>/.git/vibecode-bestway`, making a
     `.git` no repository is behind. Every folder under that home then read as in a tree."""
 
     def setUp(self) -> None:
         super().setUp()
         self.home = self.tmp / "home"
-        (self.home / ".git" / "claude-bestpractice" / "sessions").mkdir(parents=True)
-        (self.home / ".git" / "claude-bestpractice" / "sessions" / "old.json").write_text("{}")
+        (self.home / ".git" / "vibecode-bestway" / "sessions").mkdir(parents=True)
+        (self.home / ".git" / "vibecode-bestway" / "sessions" / "old.json").write_text("{}")
         (self.home / ".git" / "info").mkdir()
         (self.home / ".git" / "info" / "exclude").write_text(
             "# claude-code-runtime\n**/.claude/scheduled_tasks.lock\n**/.claude/worktrees/\n")
@@ -140,7 +140,7 @@ class TestAStrayDotGitIsNoTree(OutsideCase):
         (self.home / ".git" / "notes.md").write_text("mine")
         said = migrate._drop_our_state_from_a_git_dir_that_is_no_repository(resolve(self.clone))
         self.assertIn("left", said)
-        self.assertFalse((self.home / ".git" / "claude-bestpractice").exists())
+        self.assertFalse((self.home / ".git" / "vibecode-bestway").exists())
         self.assertEqual("mine", (self.home / ".git" / "notes.md").read_text())
         self.assertIn("secret.txt", (self.home / ".git" / "info" / "exclude").read_text())
 
@@ -157,7 +157,7 @@ class TestAStrayDotGitIsNoTree(OutsideCase):
 
     def test_a_real_repository_above_is_never_touched(self):
         outer = make_repo(self.tmp, "outer")
-        (outer / ".git" / "claude-bestpractice").mkdir(exist_ok=True)
+        (outer / ".git" / "vibecode-bestway").mkdir(exist_ok=True)
         inner = make_repo(outer, "inner")
         migrate._drop_our_state_from_a_git_dir_that_is_no_repository(resolve(inner))
-        self.assertTrue((outer / ".git" / "claude-bestpractice").exists())
+        self.assertTrue((outer / ".git" / "vibecode-bestway").exists())

@@ -1,6 +1,6 @@
 ---
 title: A run's outcome is its runner's own summary, and a runner's config is read by its file's grammar
-paths: plugin/lib/claude_bestpractice/evidence.py, plugin/lib/claude_bestpractice/freeze.py, plugin/lib/claude_bestpractice/migrate.py
+paths: plugin/lib/vibecode_bestway/evidence.py, plugin/lib/vibecode_bestway/freeze.py, plugin/lib/vibecode_bestway/migrate.py
 date: 2026-11-30
 ---
 

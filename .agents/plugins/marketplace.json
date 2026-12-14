@@ -1,11 +1,11 @@
 {
-  "name": "claude-bestpractice",
+  "name": "vibecode-bestway",
   "interface": {
-    "displayName": "claude-bestpractice"
+    "displayName": "vibecode-bestway"
   },
   "plugins": [
     {
-      "name": "bestpractice",
+      "name": "vibecode-bestway",
       "source": {
         "source": "local",
         "path": "./plugin"

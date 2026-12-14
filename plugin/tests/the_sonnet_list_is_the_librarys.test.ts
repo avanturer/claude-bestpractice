@@ -1,5 +1,5 @@
 // Card 0221: the built-in agents put on Sonnet are the library's list, by profile (`on_sonnet` in
-// `claude-bp-mod settings`); the module's own list is only for an answer without one. Both profiles
+// `vbw-mod settings`); the module's own list is only for an answer without one. Both profiles
 // list Explore and general-purpose; the answer below leaves general-purpose out to show whose list rules.
 import { expect, test } from 'claude-code/testing'
 

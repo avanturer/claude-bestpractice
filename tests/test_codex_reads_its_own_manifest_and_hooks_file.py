@@ -109,7 +109,7 @@ class TestEachHostReadsItsOwnFiles(unittest.TestCase):
         one of them only."""
         manifest = codex_manifest()
         claude = json.loads(CLAUDE_MANIFEST.read_text(encoding="utf-8"))
-        self.assertEqual("bestpractice", manifest["name"])
+        self.assertEqual("vibecode-bestway", manifest["name"])
         self.assertEqual(claude["version"], manifest["version"])
 
     def test_every_path_the_codex_manifest_names_is_inside_the_plugin_and_there(self):

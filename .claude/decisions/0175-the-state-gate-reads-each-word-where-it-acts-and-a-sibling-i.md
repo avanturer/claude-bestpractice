@@ -1,6 +1,6 @@
 ---
 title: The state gate reads each word where it acts, and a sibling is read in its own config dir's registry
-paths: plugin/bin/pre-tool, plugin/lib/claude_bestpractice/shellcmd.py, plugin/lib/claude_bestpractice/sessions.py, plugin/lib/claude_bestpractice/claude_process.py
+paths: plugin/bin/pre-tool, plugin/lib/vibecode_bestway/shellcmd.py, plugin/lib/vibecode_bestway/sessions.py, plugin/lib/vibecode_bestway/claude_process.py
 date: 2026-12-03
 ---
 

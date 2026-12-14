@@ -1,4 +1,4 @@
-# managed by bestpractice 3.8.5; generated from plugin/agents/web-researcher.md
+# managed by vibecode-bestway 4.0.0; generated from plugin/agents/web-researcher.md
 name = "web-researcher"
 description = "All web-only research - a question, many claims to check, a survey - each linked."
 model = "gpt-6.2-sol"

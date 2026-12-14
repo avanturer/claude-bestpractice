@@ -1,6 +1,6 @@
 """A merged tree whose only ignored entries are links or a tool's own state is swept (card 0177).
 
-fuddy, 05.12.2026 (#503): `claude-bp sweep` kept 13 of 14 merged trees, naming only
+fuddy, 05.12.2026 (#503): `vbw sweep` kept 13 of 14 merged trees, naming only
 `mobile/.expo/`, `backend/logs/`, `logs/` and a `mobile/node_modules` that was a link to another
 tree's. A link is no content of the tree: `git worktree remove` unlinks it and leaves what it
 points at. Expo's `.expo` and Gradle's `.gradle` are the directories those tools write at the
@@ -16,7 +16,7 @@ from helpers import git
 from test_closing_the_work import TreeCase
 from test_regrows_by_marker import MarkerCase
 
-from claude_bestpractice import worktree
+from vibecode_bestway import worktree
 
 
 class TestALinkIsNoContent(MarkerCase):

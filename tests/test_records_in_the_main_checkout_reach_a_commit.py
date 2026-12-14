@@ -2,7 +2,7 @@
 
 The main checkout is the trunk: nothing a session commits there can reach `origin`, and a copy of a
 record left there refuses the checkout's fast-forward once the trunk holds the same path, byte for
-byte or not. `claude-bp carry`, run in a session's own worktree, moves each such record into that
+byte or not. `vbw carry`, run in a session's own worktree, moves each such record into that
 tree and stages it; a session's start names the command while one is left (issue #493).
 """
 
@@ -15,9 +15,9 @@ import unittest
 
 from helpers import BIN, RepoCase, git
 
-from claude_bestpractice import migrate
+from vibecode_bestway import migrate
 
-TIER_A = ".claude/claude-bestpractice"
+TIER_A = ".claude/vibecode-bestway"
 ATTEMPT = f"{TIER_A}/attempts/0003-resolve-a-freeze-by-the-whole-tree.md"
 OPTION = f"{TIER_A}/options/0001-a-queue-for-the-importer.json"
 IGNORED = f"{TIER_A}/adoption-ignored.json"
@@ -59,8 +59,8 @@ class MainCheckoutRecords(RepoCase):
             git(["commit", "-qm", message], self.tree)
 
     def carry(self, where=None) -> subprocess.CompletedProcess:
-        """`claude-bp carry`, run as a session runs it in `where` (its worktree by default)."""
-        return subprocess.run([sys.executable, str(BIN / "claude-bp"), "carry"],
+        """`vbw carry`, run as a session runs it in `where` (its worktree by default)."""
+        return subprocess.run([sys.executable, str(BIN / "vbw"), "carry"],
                               cwd=str(where or self.tree), capture_output=True, text=True, timeout=180)
 
     def in_main_status(self) -> list[str]:
@@ -187,7 +187,7 @@ class TestTheConfigTheGoneRepairsRewrote(MainCheckoutRecords):
         self.assertIn("config.json", ran.stdout + ran.stderr)
         self.assertEqual(live, json.loads((self.repo / CONFIG).read_text(encoding="utf-8")))
         self.assertNotIn(CONFIG, self.staged_in_tree())
-        self.assertNotIn("claude-bp carry", self.start("s1"))
+        self.assertNotIn("vbw carry", self.start("s1"))
 
 
 class TestTheCarryIsRunInAWorktree(MainCheckoutRecords):
@@ -213,32 +213,32 @@ class TestWhatTheTreeIgnoresStays(MainCheckoutRecords):
         self.assertFalse((self.tree / ATTEMPT).exists(), said)
         self.assertIn(ATTEMPT.rsplit("/", 1)[1], said)
         self.assertNotIn("Traceback", said)
-        self.assertNotIn("claude-bp carry", self.start("s1"))
+        self.assertNotIn("vbw carry", self.start("s1"))
 
 
 class TestTheStartNamesTheCarry(MainCheckoutRecords):
     def test_a_start_in_a_worktree_names_it_until_nothing_is_left(self):
         """Criterion 6: every start while a dead end is left, not the first alone."""
         self.write(ATTEMPT, DEAD_END)
-        self.assertIn("claude-bp carry", self.start("s1"))
-        self.assertIn("claude-bp carry", self.start("s2"))
+        self.assertIn("vbw carry", self.start("s1"))
+        self.assertIn("vbw carry", self.start("s2"))
         ran = self.carry()
-        self.assertNotIn("claude-bp carry", self.start("s3"), ran.stdout + ran.stderr)
+        self.assertNotIn("vbw carry", self.start("s3"), ran.stdout + ran.stderr)
 
     def test_a_config_changed_only_in_retired_keys_is_named_until_put_back(self):
         """Criterion 6."""
         self.write(CONFIG, json.dumps(WITHOUT_RETIRED, indent=2) + "\n")
-        self.assertIn("claude-bp carry", self.start("s1"))
+        self.assertIn("vbw carry", self.start("s1"))
         ran = self.carry()
-        self.assertNotIn("claude-bp carry", self.start("s2"), ran.stdout + ran.stderr)
+        self.assertNotIn("vbw carry", self.start("s2"), ran.stdout + ran.stderr)
 
     def test_leave_alone_decisions_alone_are_named_until_carried(self):
         """Criterion 6."""
         self.write(IGNORED, json.dumps({"docs/a.md": {"at": "2026-08-06T22:03:25Z",
                                                       "why": "curated by hand"}}) + "\n")
-        self.assertIn("claude-bp carry", self.start("s1"))
+        self.assertIn("vbw carry", self.start("s1"))
         ran = self.carry()
-        self.assertNotIn("claude-bp carry", self.start("s2"), ran.stdout + ran.stderr)
+        self.assertNotIn("vbw carry", self.start("s2"), ran.stdout + ran.stderr)
 
 
 class TestTheOldGreenRecordGoes(MainCheckoutRecords):

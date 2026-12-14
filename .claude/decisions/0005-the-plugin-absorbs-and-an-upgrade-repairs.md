@@ -1,6 +1,6 @@
 ---
 title: The plugin absorbs what it owns, and an upgrade repairs the repository it lands in
-paths: plugin/lib/claude_bestpractice/migrate.py, plugin/bin/pre-tool, plugin/bin/evidence-gate
+paths: plugin/lib/vibecode_bestway/migrate.py, plugin/bin/pre-tool, plugin/bin/evidence-gate
 date: 2026-08-07
 ---
 

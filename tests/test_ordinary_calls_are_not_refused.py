@@ -14,10 +14,10 @@ import time
 
 from helpers import LIB, RepoCase, add_origin, gate_module, git, make_repo
 
-from claude_bestpractice import defects, hookio, redact, sessions, testcount
+from vibecode_bestway import defects, hookio, redact, sessions, testcount
 
-STATE = ".claude/claude-bestpractice"
-SCRATCH = "/tmp/claude-1000/-home-u-dev-claude-bestpractice/8c1fb747-62ba-4ecd-8295-9caf36bf56c3/scratchpad"
+STATE = ".claude/vibecode-bestway"
+SCRATCH = "/tmp/claude-1000/-home-u-dev-vibecode-bestway/8c1fb747-62ba-4ecd-8295-9caf36bf56c3/scratchpad"
 
 # #417 and the rest of fourteen days of one machine's sessions: a brace in a word is code, a
 # format or `find`'s placeholder, and was read as a pattern that might name the state.
@@ -31,8 +31,8 @@ ORDINARY_LINES = (
     # comment says `.git` (the replay's 4fd94b8e90356b72).
     "mkdir -p ../out/{a..z}/{0..9}",
     "touch ../logs/{a..z}{a..z}.log",
-    "cd /home/u/dev/claude-bestpractice/.claude/worktrees/migration-gate && python3 - <<'EOF'\n"
-    "p = 'plugin/lib/claude_bestpractice/stage.py'\n# never under .git or .claude/worktrees/\n"
+    "cd /home/u/dev/vibecode-bestway/.claude/worktrees/migration-gate && python3 - <<'EOF'\n"
+    "p = 'plugin/lib/vibecode_bestway/stage.py'\n# never under .git or .claude/worktrees/\n"
     "A, B, C, D = {1, 2, 3, 4}, {1, 2, 3, 4}, {1, 2, 3, 4}, {1, 2, 3, 4}\nprint(p, A, B, C, D)\nEOF",
     f"S={SCRATCH}; cat > $S/ext.py <<'EOF'\nimport sys,mmap\nEOF\n"
     f"python3 -I $S/ext.py /home/u/.local/share/claude/versions/2.1.332 'export{{Foe as TOOL_CATALOG' "
@@ -41,38 +41,38 @@ ORDINARY_LINES = (
     f"'...ce()&&me!==void 0&&{{enclosingToolUseId:me}}' 60000 200 $S/ag2.js",
     f"D=$(ls -td ~/.claude/projects/*fuddy-pilot* | head -1); ls -t \"$D\"/*.jsonl | head -1 | "
     f"xargs -I{{}} sh -c 'stat -c \"%y %s\" {{}}'; find \"$D\" -newer {SCRATCH}/pilot_e2e.sh | head",
-    "find '/home/u/dev/claude-bestpractice/.claude/worktrees/w' -name __pycache__ -type d -prune "
+    "find '/home/u/dev/vibecode-bestway/.claude/worktrees/w' -name __pycache__ -type d -prune "
     "-exec rm -rf {} +",
     "docker ps -a --format '{{.Names}} {{.Status}}' | head; "
-    "ls /home/u/dev/shop/.git/claude-bestpractice/ | head -30",
+    "ls /home/u/dev/shop/.git/vibecode-bestway/ | head -30",
     "python3 -c \"import json;d=json.load(open('/home/u/.claude/settings.json'));"
-    "print(d.get('enabledPlugins',{}).get('bestpractice@claude-bestpractice'))\"",
-    "ls $(git rev-parse --git-common-dir)/claude-bestpractice 2>/dev/null | head -50",
-    "claude-bp-report defect \"SessionStart reports 'GIT CANNOT SEE .claude/claude-bestpractice/' on "
+    "print(d.get('enabledPlugins',{}).get('vibecode-bestway@vibecode-bestway'))\"",
+    "ls $(git rev-parse --git-common-dir)/vibecode-bestway 2>/dev/null | head -50",
+    "vbw-report defect \"SessionStart reports 'GIT CANNOT SEE .claude/vibecode-bestway/' on "
     "every start of a brand-new repository\" 2>&1 | tail -1",
-    "cd /home/u/.claude/projects/-home-u-dev-claude-bestpractice && python3 -I -c \"\n"
+    "cd /home/u/.claude/projects/-home-u-dev-vibecode-bestway && python3 -I -c \"\n"
     "import json\nfor l in open('s.jsonl'):\n    r=json.loads(l)\n    print(r.get('x', {}))\n\"",
     # Re-review of 2.25.0: past 64 spellings, under a linked tree's own `.claude/worktrees/`.
-    "cd /home/u/dev/claude-bestpractice/.claude/worktrees/w && "
+    "cd /home/u/dev/vibecode-bestway/.claude/worktrees/w && "
     "mkdir -p src/{a,b,c,d,e,f,g,h,i}/{1,2,3,4,5,6,7,8}",
     # An Explore agent looking at the reviews: `bash -c`'s line is a line, and every command on
     # it reads. Judged as one word of a program that is not a plain read, it was refused.
     "cd '/home/u/dev/shop/.claude/worktrees/work-9db63f15' && bash -c 'ls "
-    ".claude/claude-bestpractice/reviews/; head -60 .claude/claude-bestpractice/reviews/*.md; "
+    ".claude/vibecode-bestway/reviews/; head -60 .claude/vibecode-bestway/reviews/*.md; "
     "ls src/dovodchik/scenarios; sed -n 1,60p scenarios/expected.json'",
     # A read-only scan of transcripts, from a linked tree: its pattern is text with a brace in it.
-    f"ulimit -v 2000000; python3 -I '{SCRATCH}'/scan.py 'claude-bestpractice: [a-z]|Stop hook|"
+    f"ulimit -v 2000000; python3 -I '{SCRATCH}'/scan.py 'vibecode-bestway: [a-z]|Stop hook|"
     "hookErrors\": \\[\\{|preventedContinuation\": true|blocking error|PreToolUse:[A-Za-z]+ hook' "
     "'/home/u/.claude/projects/-home-u-dev-shop/01e108e1.jsonl' > "
     f"'{SCRATCH}'/hits.txt; wc -l '{SCRATCH}'/hits.txt",
     # Refused on 2.24.1 as "not a plain read": what it reads is no guarded file (decision 0141).
-    "sed -n 1,60p .claude/claude-bestpractice/reviews/x.md",
+    "sed -n 1,60p .claude/vibecode-bestway/reviews/x.md",
     # Card 0176, a live session's card about the plugin's records: a card's words write nothing.
-    "pwd; git status --short | head; claude-bp status 2>&1 | head -30; claude-bp-plan add "
+    "pwd; git status --short | head; vbw status 2>&1 | head -30; vbw-plan add "
     "\"The records under .claude/ are read\" --paths \".claude/\" "
-    "--done-when \"claude-bp status reads .claude/claude-bestpractice/config.json\"",
+    "--done-when \"vbw status reads .claude/vibecode-bestway/config.json\"",
     # #510: the state was only the copy's source; only the destination, outside, is written.
-    "cp -a .claude/claude-bestpractice/. /tmp/claude-bp-state-copy",
+    "cp -a .claude/vibecode-bestway/. /tmp/vbw-state-copy",
 )
 
 # A guarded file named on a line that does more than look at it, refused from a linked tree and
@@ -82,42 +82,42 @@ ORDINARY_LINES = (
 STILL_TAKEN = (
     f"sed -i s/true/false/ {STATE}/config.json",
     f"rm -f {STATE}/config.json",
-    "echo $(rm -f .claude/claude-bestpractice/config.json)",
-    "echo '{}' > .claude/claude-bestpractice/config.json",
-    "cp /tmp/x .claude/claude-bestpractice/config.json",
-    "rm -f .claude/claude-bestpractice/slop-budget.json",
-    "rm -rf .claude/claude-bestpractice",
-    "rm -rf .claude/claude-best''practice",
-    'rm -f .claude/claude-best""practice/slop-budget.json',
-    'rm -rf ".claude/claude-""bestpractice"',
-    "rm -rf .claude/claude-bes\\tpractice",
-    "rm -rf .claude/worktrees/../claude-bestpractice",
+    "echo $(rm -f .claude/vibecode-bestway/config.json)",
+    "echo '{}' > .claude/vibecode-bestway/config.json",
+    "cp /tmp/x .claude/vibecode-bestway/config.json",
+    "rm -f .claude/vibecode-bestway/slop-budget.json",
+    "rm -rf .claude/vibecode-bestway",
+    "rm -rf .claude/vibecode-best''way",
+    'rm -f .claude/vibecode-best""way/slop-budget.json',
+    'rm -rf ".claude/vibecode-""bestway"',
+    "rm -rf .claude/vibecode-bes\\tway",
+    "rm -rf .claude/worktrees/../vibecode-bestway",
     f"cd {STATE} && rm config.json",
-    "cd .claude && rm -rf claude-bestpractice",
-    "rm -rf .git/claude-bestpractice",
-    "rm -f .git/claude-bestpractice/switch-requests.json",
-    "rm -rf .git/claude-bestpractice/freezes",
-    "bash -c 'rm -rf .claude/claude-bestpractice'",
-    "sh -c 'ls; rm -f .claude/claude-bestpractice/config.json'",
-    "bash -c 'rm -f \"$1\"' _ .claude/claude-bestpractice/config.json",
-    "cd .claude && bash -c 'rm -rf claude-bestpractice'",
-    "python3 tools/wipe.py .claude/claude-bestpractice/config.json",
-    "rm -rf $'\\x2eclaude/claude-bestpractice'",
-    "rm -rf .claude/$'\\x63'laude-bestpractice",
-    "rm -rf .claude/claude-best\\\npractice",
-    'rm -rf ".claude/claude-best\\\npractice"',
-    "rm -rf .claude//claude-bestpractice",
-    "rm -rf .claude/./claude-bestpractice",
-    "cp /tmp/x .claude/claude-bestpractice/./config.json",
-    "echo '<<EOF'\nrm -rf .claude/claude-bestpractice\nEOF",
-    "# <<EOF\nrm -rf .claude/claude-bestpractice\nEOF",
-    "cat <<E-OF\nx\nE-OF\nrm -rf .claude/claude-bestpractice\nE",
-    "cat <<E'O'F\nx\nEOF\nrm -rf .claude/claude-bestpractice\nE",
-    "cat <<EOF\n  EOF\ncat <<X\nEOF\nrm -rf .claude/claude-bestpractice\nX",
-    "cat <<EOF\na \\\nEOF\ncat <<X\nEOF\nrm -rf .claude/claude-bestpractice\nX",
-    "cat <<EOF > .claude/claude-bestpractice/config.json\n{}\nEOF",
-    "cat <<EOF; rm -rf .claude/claude-bestpractice\nx\nEOF",
-    'rm -rf ".claude/claude-bes"tpractice |\ncat',
+    "cd .claude && rm -rf vibecode-bestway",
+    "rm -rf .git/vibecode-bestway",
+    "rm -f .git/vibecode-bestway/switch-requests.json",
+    "rm -rf .git/vibecode-bestway/freezes",
+    "bash -c 'rm -rf .claude/vibecode-bestway'",
+    "sh -c 'ls; rm -f .claude/vibecode-bestway/config.json'",
+    "bash -c 'rm -f \"$1\"' _ .claude/vibecode-bestway/config.json",
+    "cd .claude && bash -c 'rm -rf vibecode-bestway'",
+    "python3 tools/wipe.py .claude/vibecode-bestway/config.json",
+    "rm -rf $'\\x2eclaude/vibecode-bestway'",
+    "rm -rf .claude/$'\\x76'ibecode-bestway",
+    "rm -rf .claude/vibecode-best\\\nway",
+    'rm -rf ".claude/vibecode-best\\\nway"',
+    "rm -rf .claude//vibecode-bestway",
+    "rm -rf .claude/./vibecode-bestway",
+    "cp /tmp/x .claude/vibecode-bestway/./config.json",
+    "echo '<<EOF'\nrm -rf .claude/vibecode-bestway\nEOF",
+    "# <<EOF\nrm -rf .claude/vibecode-bestway\nEOF",
+    "cat <<E-OF\nx\nE-OF\nrm -rf .claude/vibecode-bestway\nE",
+    "cat <<E'O'F\nx\nEOF\nrm -rf .claude/vibecode-bestway\nE",
+    "cat <<EOF\n  EOF\ncat <<X\nEOF\nrm -rf .claude/vibecode-bestway\nX",
+    "cat <<EOF\na \\\nEOF\ncat <<X\nEOF\nrm -rf .claude/vibecode-bestway\nX",
+    "cat <<EOF > .claude/vibecode-bestway/config.json\n{}\nEOF",
+    "cat <<EOF; rm -rf .claude/vibecode-bestway\nx\nEOF",
+    'rm -rf ".claude/vibecode-bes"tway |\ncat',
 )
 
 
@@ -127,12 +127,12 @@ class TestWhatTheFourthReviewFound(RepoCase):
     def test_a_path_with_a_space_handed_to_a_script_is_still_a_path(self):
         gate = gate_module("pre-tool")
         spaced = make_repo(self.tmp, "probe repo")
-        tier_b = spaced / ".git" / "claude-bestpractice"
-        for command in (f"python3 /tmp/w.py '{spaced}/.claude/claude-bestpractice/config.json'",
-                        f"node /tmp/w.js '{spaced}/.git/claude-bestpractice/sessions'"):
+        tier_b = spaced / ".git" / "vibecode-bestway"
+        for command in (f"python3 /tmp/w.py '{spaced}/.claude/vibecode-bestway/config.json'",
+                        f"node /tmp/w.js '{spaced}/.git/vibecode-bestway/sessions'"):
             with self.subTest(command=command):
                 self.assertNotEqual("", gate.guarded_state_named(command, spaced, tier_b))
-        relative = "python3 /tmp/w.py 'probe repo/.claude/claude-bestpractice/config.json'"
+        relative = "python3 /tmp/w.py 'probe repo/.claude/vibecode-bestway/config.json'"
         self.assertNotEqual("", gate.guarded_state_named(relative, self.tmp, tier_b))
 
     def test_a_product_file_is_not_a_test_by_a_word_in_its_name(self):
@@ -152,7 +152,7 @@ class TestABraceIsNotAPathToTheState(RepoCase):
         self.gate = gate_module("pre-tool")
         self.tree = self.repo / ".claude" / "worktrees" / "w"
         git(["worktree", "add", "-q", "-b", "feat/w", str(self.tree)], self.repo)
-        self.tier_b = self.repo / ".git" / "claude-bestpractice"
+        self.tier_b = self.repo / ".git" / "vibecode-bestway"
 
     def test_an_ordinary_line_from_a_linked_tree_names_no_state(self):
         for where in (self.tree, self.repo):
@@ -184,13 +184,13 @@ class TestABraceIsNotAPathToTheState(RepoCase):
                     self.assertNotEqual("", self.gate.guarded_state_named(command, where, self.tier_b))
 
     def test_a_name_that_reaches_nothing_is_not_the_state(self):
-        """`.git/claude-bestpractice` from a linked tree, where `.git` is a file, names nothing;
+        """`.git/vibecode-bestway` from a linked tree, where `.git` is a file, names nothing;
         refused by its name, it was 199 of 3,000 random lines. Nor is unguarded state: deleting it
         makes a gate run again (decisions 0013, 0140)."""
-        for command in ("rm -rf .git/claude-bestpractice", "rm -f .git/claude-bestpractice/sessions/x",
-                        "rm -rf docs/claude-bestpractice/sessions",
+        for command in ("rm -rf .git/vibecode-bestway", "rm -f .git/vibecode-bestway/sessions/x",
+                        "rm -rf docs/vibecode-bestway/sessions",
                         f"rm -f {STATE}/failing-suite.json", f"rm -rf {STATE}/tasks",
-                        "rm -rf ../../../.git/claude-bestpractice/attempts"):
+                        "rm -rf ../../../.git/vibecode-bestway/attempts"):
             with self.subTest(command=command):
                 self.assertEqual("", self.gate.guarded_state_named(command, self.tree, self.tier_b))
 
@@ -291,7 +291,7 @@ class TestAWriteIntoARepositoryTheSessionIsNotIn(RepoCase):
         self.assertFalse((self.downloads / ".claude").exists())
         # The fixture's own pin is all its Tier B holds: the call wrote nothing there.
         self.assertEqual(["profile.json"],
-                         sorted(p.name for p in (self.downloads / ".git" / "claude-bestpractice").iterdir()))
+                         sorted(p.name for p in (self.downloads / ".git" / "vibecode-bestway").iterdir()))
 
     def test_a_repository_inside_the_project_is_still_judged(self):
         inner = make_repo(self.project, "shop")
@@ -368,13 +368,13 @@ class TestACardFiledWithNoConditionSaysHowToGiveIt(RepoCase):
 
         from helpers import BIN
 
-        return subprocess.run([sys.executable, str(BIN / "claude-bp-plan"), "add", "the work", *extra],
+        return subprocess.run([sys.executable, str(BIN / "vbw-plan"), "add", "the work", *extra],
                               capture_output=True, text=True, cwd=str(self.repo), timeout=120).stdout
 
     def test_the_filing_names_the_command(self):
         said = self.add("--body", "what it is")
         self.assertIn("--done-when", said)
-        self.assertIn("claude-bp-plan update", said)
+        self.assertIn("vbw-plan update", said)
 
     def test_a_card_with_one_is_told_nothing(self):
         self.assertNotIn("no done-when", self.add("--done-when", "the founder sees X"))
@@ -410,16 +410,16 @@ class TestAReportCarriesTheRefusalItIsAbout(RepoCase):
         self.configure(report_defects="local")
 
     def test_the_refusal_the_words_name_is_the_one_carried(self):
-        said = ["claude-bestpractice: refusing this write — it contains what looks like a credential (assigned-secret).",
-                "claude-bestpractice: this pushes straight to `main`, the trunk.",
-                "claude-bestpractice: nothing on the board says this session is working on tests/x.py."]
+        said = ["vibecode-bestway: refusing this write — it contains what looks like a credential (assigned-secret).",
+                "vibecode-bestway: this pushes straight to `main`, the trunk.",
+                "vibecode-bestway: nothing on the board says this session is working on tests/x.py."]
         self.assertEqual(said[0], defects.refusal_meant(
             "PreToolUse:Write assigned-secret refused a new .env.example whose values are empty", said))
         self.assertEqual(said[1], defects.refusal_meant(
             "protect_trunk refused the first push of a brand-new repository to main", said))
 
     def test_words_that_name_none_carry_none_of_several(self):
-        said = ["claude-bestpractice: refused X", "claude-bestpractice: refused Y"]
+        said = ["vibecode-bestway: refused X", "vibecode-bestway: refused Y"]
         self.assertEqual("", defects.refusal_meant("the gate was wrong about something else", said))
         self.assertEqual("", defects.refusal_meant("the gate was wrong", said[:1]))
 
@@ -430,10 +430,10 @@ class TestAReportCarriesTheRefusalItIsAbout(RepoCase):
                                         "source": "startup", "cwd": str(self.repo)})
         rec = sessions.get(self.ctx(), sid)
         for number in range(gate.RECENT_REFUSALS + 2):
-            gate.remember_refusal(self.ctx(), rec, f"claude-bestpractice: refusal {number}\nmore")
+            gate.remember_refusal(self.ctx(), rec, f"vibecode-bestway: refusal {number}\nmore")
         kept = sessions.get(self.ctx(), sid).refusals
         self.assertEqual(gate.RECENT_REFUSALS, len(kept))
-        self.assertEqual(f"claude-bestpractice: refusal {gate.RECENT_REFUSALS + 1}", kept[-1])
+        self.assertEqual(f"vibecode-bestway: refusal {gate.RECENT_REFUSALS + 1}", kept[-1])
         self.assertEqual(kept[-1], sessions.get(self.ctx(), sid).refusal["said"])
 
 
@@ -550,7 +550,7 @@ class TestAReportKeepsItsProse(RepoCase):
                 self.assertTrue(scrubbed.startswith(text[:text.index(KEY)]), scrubbed)
 
     def test_a_report_about_no_refusal_quotes_none(self):
-        said = ["claude-bestpractice: refusing this write — it contains what looks like a credential "
+        said = ["vibecode-bestway: refusing this write — it contains what looks like a credential "
                 "(assigned-secret)."]
         self.assertEqual("", defects.refusal_meant(
             "After compaction the SessionStart RESTORED AFTER COMPACTION block names the wrong card", said))
@@ -626,12 +626,12 @@ if __name__ == "__main__":
 
 # Card 0159, delta review: lines the tokeniser declines, scanned to their end for a push gate verb,
 # were refused as the founder's `off` or the hook's bookkeeping. Only a command whose program is
-# `claude-bp-ci` runs one.
+# `vbw-ci` runs one.
 READS_NAMING_A_GATE_VERB = (
-    "(cd plugin && grep -n claude-bp-ci bin/pre-tool | grep -c off)",
-    "cd $(git rev-parse --show-toplevel) && claude-bp-ci status && git log --oneline | grep -i off",
-    "cat plugin/bin/claude-bp-ci $(echo x) | grep off",
-    "grep -rn claude-bp-ci $(git ls-files) | grep record-green",
+    "(cd plugin && grep -n vbw-ci bin/pre-tool | grep -c off)",
+    "cd $(git rev-parse --show-toplevel) && vbw-ci status && git log --oneline | grep -i off",
+    "cat plugin/bin/vbw-ci $(echo x) | grep off",
+    "grep -rn vbw-ci $(git ls-files) | grep record-green",
 )
 
 

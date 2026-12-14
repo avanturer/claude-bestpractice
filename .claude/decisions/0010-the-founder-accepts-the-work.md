@@ -1,6 +1,6 @@
 ---
 title: The founder accepts the work, the session does the rest
-paths: plugin/lib/claude_bestpractice/config.py, plugin/lib/claude_bestpractice/pullrequest.py, plugin/lib/claude_bestpractice/founder.py, plugin/bin/pre-tool
+paths: plugin/lib/vibecode_bestway/config.py, plugin/lib/vibecode_bestway/pullrequest.py, plugin/lib/vibecode_bestway/founder.py, plugin/bin/pre-tool
 date: 2026-08-23
 supersedes: 
 ---

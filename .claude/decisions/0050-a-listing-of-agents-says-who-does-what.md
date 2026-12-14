@@ -1,6 +1,6 @@
 ---
 title: A listing of agents says what each session on the repository is doing
-paths: plugin/hooks/bestpractice.ts, plugin/lib/claude_bestpractice/board.py, plugin/bin/claude-bp-mod
+paths: plugin/hooks/vibecode-bestway.ts, plugin/lib/vibecode_bestway/board.py, plugin/bin/vbw-mod
 date: 2026-10-30
 ---
 

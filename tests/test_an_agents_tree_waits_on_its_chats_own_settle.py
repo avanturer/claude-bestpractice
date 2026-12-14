@@ -17,8 +17,8 @@ import unittest
 from helpers import sid
 from test_a_landed_agents_tree_is_swept import LandedAgentTree
 
-from claude_bestpractice import sessions, subagents, worktree
-from claude_bestpractice.gitctx import resolve
+from vibecode_bestway import sessions, subagents, worktree
+from vibecode_bestway.gitctx import resolve
 
 
 class TheChatsOwnSettle(LandedAgentTree):

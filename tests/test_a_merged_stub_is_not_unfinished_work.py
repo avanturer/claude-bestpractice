@@ -17,7 +17,7 @@ import tempfile
 import unittest
 from pathlib import Path
 
-from claude_bestpractice import discipline
+from vibecode_bestway import discipline
 
 from test_what_a_merge_brings_is_not_what_the_session_wrote import MergeCase
 

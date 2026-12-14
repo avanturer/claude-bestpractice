@@ -10,7 +10,7 @@ from __future__ import annotations
 
 from test_pullrequest import TRIGGER, TranscriptCase
 
-from claude_bestpractice import board, evidence
+from vibecode_bestway import board, evidence
 
 
 class TestAFindingDoesNotHoldTheMerge(TranscriptCase):

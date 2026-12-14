@@ -15,7 +15,7 @@ import unittest
 
 from test_lite_keeps_the_pipeline_and_drops_the_time_costs import LiteCase
 
-from claude_bestpractice import quick
+from vibecode_bestway import quick
 
 SILENT = json.dumps({"continue": True, "suppressOutput": True})
 ENGLISH = ("PR 542 merged, and the release workflow on GitHub is running now. I started all three "
@@ -57,8 +57,8 @@ class TheReplyIsInTheFoundersLanguage(LiteCase):
     def test_code_and_paths_are_not_read_as_prose(self):
         self.speaks("russian")
         code = "```python\n" + "def restate(reply: str) -> str:\n    return reply.strip()\n" * 8 + "```"
-        said = (f"Готово, правка в `plugin/lib/claude_bestpractice/quick.py`, ветка "
-                f"worktree-agent-ad90d0a1ca9290364, путь /home/user/dev/claude-bestpractice/plugin/bin.\n"
+        said = (f"Готово, правка в `plugin/lib/vibecode_bestway/quick.py`, ветка "
+                f"worktree-agent-ad90d0a1ca9290364, путь /home/user/dev/vibecode-bestway/plugin/bin.\n"
                 f"{code}\nТесты прошли.")
         proc = self.turn_ends(said)
         self.assertEqual((0, SILENT), (proc.returncode, proc.stdout), proc.stderr)

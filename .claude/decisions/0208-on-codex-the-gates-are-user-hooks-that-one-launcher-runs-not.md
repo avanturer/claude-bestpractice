@@ -1,6 +1,6 @@
 ---
 title: On Codex the gates are user hooks that one launcher runs, not plugin hooks
-paths: plugin/lib/claude_bestpractice/codexinstall.py, plugin/codex/codex-gate, plugin/.codex-plugin/plugin.json, plugin/hooks/codex.json
+paths: plugin/lib/vibecode_bestway/codexinstall.py, plugin/codex/codex-gate, plugin/.codex-plugin/plugin.json, plugin/hooks/codex.json
 date: 2026-12-13
 ---
 

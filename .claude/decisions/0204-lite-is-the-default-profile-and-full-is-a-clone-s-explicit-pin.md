@@ -1,6 +1,6 @@
 ---
 title: Lite is the default profile, and full is a clone's explicit pin
-paths: plugin/lib/claude_bestpractice/config.py,plugin/lib/claude_bestpractice/quick.py,plugin/bin/claude-bp-mod,plugin/bin/claude-bp-doctor,tests/helpers.py
+paths: plugin/lib/vibecode_bestway/config.py,plugin/lib/vibecode_bestway/quick.py,plugin/bin/vbw-mod,plugin/bin/vbw-doctor,tests/helpers.py
 date: 2026-12-12
 ---
 

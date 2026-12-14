@@ -17,8 +17,8 @@ from unittest import mock
 
 from helpers import BIN, RepoCase  # (sandbox HOME before anything reads it)
 
-from claude_bestpractice import config
-from claude_bestpractice import globalsettings as gs
+from vibecode_bestway import config, formerly
+from vibecode_bestway import globalsettings as gs
 
 
 class SettingsCase(unittest.TestCase):
@@ -250,6 +250,15 @@ class TestRollback(SettingsCase):
         gs.rollback(home=self.home)
         self.assertEqual(original, self.settings())
 
+    def test_a_record_kept_under_the_3x_name_still_puts_back_what_the_first_apply_found(self):
+        original = {"maxEffortLevel": "max", "theme": "dark"}
+        self.given(original)
+        self.apply()
+        (self.file.parent / gs.HELD).rename(self.file.parent / formerly.HELD)
+        self.apply()
+        gs.rollback(home=self.home)
+        self.assertEqual(original, self.settings())
+
     def test_a_rollback_after_a_put_back_restores_what_the_first_apply_found_and_stops(self):
         self.given({"modelSettings": {"claude-fable-5-2": {"autoCompactWindow": 600_000}}})
         self.apply()
@@ -356,14 +365,14 @@ class TestARaceLostIsNotAWrite(SettingsCase):
 
 
 class TestARollbackIsTheFoundersWord(RepoCase):
-    """`claude-bp settings rollback` stops every apply after it, so a session that only wants a
+    """`vbw settings rollback` stops every apply after it, so a session that only wants a
     held value gone could otherwise spend the founder's way out for them (decision 0006)."""
 
     def rollback(self) -> subprocess.CompletedProcess:
         home = Path(self.repo).parent / "home"
         (home / ".claude").mkdir(parents=True, exist_ok=True)
         env = {**os.environ, "HOME": str(home), "CLAUDE_CONFIG_DIR": ""}
-        return subprocess.run([sys.executable, str(BIN / "claude-bp"), "settings", "rollback"],
+        return subprocess.run([sys.executable, str(BIN / "vbw"), "settings", "rollback"],
                               cwd=self.repo, env=env, capture_output=True, text=True, timeout=60)
 
     def test_refused_without_the_word(self):
@@ -392,7 +401,7 @@ class TestARollbackIsTheFoundersWord(RepoCase):
 
 
 class TestTheSettingsNeedNoRepository(unittest.TestCase):
-    """`claude-bp settings` run from a project folder that was not yet a git repository answered
+    """`vbw settings` run from a project folder that was not yet a git repository answered
     "not inside a git repository", and the founder's global defaults were not applied: they live in
     the home directory, and no repository has a say in them (decision 0117)."""
 
@@ -404,7 +413,7 @@ class TestTheSettingsNeedNoRepository(unittest.TestCase):
         folder.mkdir()
         env = {**os.environ, "HOME": str(home), "CLAUDE_CONFIG_DIR": "",
                "GIT_CEILING_DIRECTORIES": scratch.name}
-        return subprocess.run([sys.executable, str(BIN / "claude-bp"), "settings", *action],
+        return subprocess.run([sys.executable, str(BIN / "vbw"), "settings", *action],
                               cwd=folder, env=env, capture_output=True, text=True, timeout=60)
 
     def test_show_and_apply_run_outside_a_repository(self):

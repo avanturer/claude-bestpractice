@@ -20,7 +20,7 @@ from pathlib import Path
 
 from helpers import BIN, RepoCase
 
-from claude_bestpractice import limits, store
+from vibecode_bestway import limits, store
 
 
 def payload(five=23.5, week=41.2, five_in=7860, week_in=273_600, **extra):
@@ -88,7 +88,7 @@ class TestWhatTheStatusLineCarries(RepoCase):
 class TestTheStatusLineItself(RepoCase):
     def run_bar(self, body: dict) -> subprocess.CompletedProcess:
         return subprocess.run(
-            [sys.executable, str(BIN / "claude-bp-statusline")],
+            [sys.executable, str(BIN / "vbw-statusline")],
             input=json.dumps(body), capture_output=True, text=True,
             cwd=str(self.repo), timeout=120,
         )
@@ -108,9 +108,9 @@ class TestTheStatusLineItself(RepoCase):
         self.assertTrue(proc.stdout.strip())
 
     def test_help_is_an_answer_and_not_a_status_line(self):
-        """`--help` read stdin for a payload and printed "claude-bestpractice"."""
+        """`--help` read stdin for a payload and printed "vibecode-bestway"."""
         proc = subprocess.run(
-            [sys.executable, str(BIN / "claude-bp-statusline"), "--help"],
+            [sys.executable, str(BIN / "vbw-statusline"), "--help"],
             stdin=subprocess.DEVNULL, capture_output=True, text=True, cwd=str(self.repo), timeout=120,
         )
         self.assertEqual(0, proc.returncode)
@@ -118,7 +118,7 @@ class TestTheStatusLineItself(RepoCase):
 
     def test_unparseable_input_is_not_a_crash(self):
         proc = subprocess.run(
-            [sys.executable, str(BIN / "claude-bp-statusline")],
+            [sys.executable, str(BIN / "vbw-statusline")],
             input="this is not json", capture_output=True, text=True,
             cwd=str(self.repo), timeout=120,
         )
@@ -138,9 +138,9 @@ class TestInstallingItNeverTakesOverTheirs(RepoCase):
         return json.loads(self.settings.read_text(encoding="utf-8"))
 
     def test_it_installs_when_nothing_is_there(self):
-        ok, found = limits.install("/plugin/bin/claude-bp-statusline", self.home)
+        ok, found = limits.install("/plugin/bin/vbw-statusline", self.home)
         self.assertTrue(ok)
-        self.assertEqual("/plugin/bin/claude-bp-statusline", self.read()["statusLine"]["command"])
+        self.assertEqual("/plugin/bin/vbw-statusline", self.read()["statusLine"]["command"])
 
     def test_their_own_status_line_is_never_replaced(self):
         """A status bar is their display, not this plugin's state — the opposite of the
@@ -149,30 +149,30 @@ class TestInstallingItNeverTakesOverTheirs(RepoCase):
         current["statusLine"] = {"type": "command", "command": "~/my-own-bar.sh"}
         self.settings.write_text(json.dumps(current))
 
-        ok, found = limits.install("/plugin/bin/claude-bp-statusline", self.home)
+        ok, found = limits.install("/plugin/bin/vbw-statusline", self.home)
         self.assertFalse(ok)
         self.assertEqual("~/my-own-bar.sh", found)
         self.assertEqual("~/my-own-bar.sh", self.read()["statusLine"]["command"])
 
     def test_everything_else_in_their_settings_survives(self):
-        limits.install("/plugin/bin/claude-bp-statusline", self.home)
+        limits.install("/plugin/bin/vbw-statusline", self.home)
         self.assertEqual(["a rule they wrote"], self.read()["autoMode"]["allow"])
 
     def test_installing_twice_is_not_a_second_write(self):
-        limits.install("/plugin/bin/claude-bp-statusline", self.home)
-        ok, found = limits.install("/plugin/bin/claude-bp-statusline", self.home)
+        limits.install("/plugin/bin/vbw-statusline", self.home)
+        ok, found = limits.install("/plugin/bin/vbw-statusline", self.home)
         self.assertTrue(ok)
-        self.assertEqual("/plugin/bin/claude-bp-statusline", found)
+        self.assertEqual("/plugin/bin/vbw-statusline", found)
 
     def test_ours_written_unquoted_is_brought_up_to_date(self):
         """Written before the path was quoted, ours split at the space and showed nothing,
         and installing again answered that it was already there."""
         current = self.read()
         current["statusLine"] = {"type": "command",
-                                 "command": "/Users/Jane Doe/plugin/bin/claude-bp-statusline"}
+                                 "command": "/Users/Jane Doe/plugin/bin/vbw-statusline"}
         self.settings.write_text(json.dumps(current))
 
-        quoted = "'/Users/Jane Doe/plugin/bin/claude-bp-statusline'"
+        quoted = "'/Users/Jane Doe/plugin/bin/vbw-statusline'"
         ok, found = limits.install(quoted, self.home)
         self.assertTrue(ok)
         self.assertEqual(quoted, self.read()["statusLine"]["command"])
@@ -180,7 +180,7 @@ class TestInstallingItNeverTakesOverTheirs(RepoCase):
 
 
 class TestTheInstalledStatusLineRunsFromAnyPath(unittest.TestCase):
-    """What `claude-bp statusline --install` writes has to run through a shell as written."""
+    """What `vbw statusline --install` writes has to run through a shell as written."""
 
     def test_an_install_path_with_a_space_in_it(self):
         with tempfile.TemporaryDirectory() as tmp:
@@ -190,7 +190,7 @@ class TestTheInstalledStatusLineRunsFromAnyPath(unittest.TestCase):
             home.mkdir()
             env = {**os.environ, "HOME": str(home)}
             installed = subprocess.run(
-                [sys.executable, str(plugin / "bin" / "claude-bp"), "statusline", "--install"],
+                [sys.executable, str(plugin / "bin" / "vbw"), "statusline", "--install"],
                 capture_output=True, text=True, cwd=tmp, env=env, timeout=120,
             )
             self.assertEqual(0, installed.returncode, installed.stdout + installed.stderr)

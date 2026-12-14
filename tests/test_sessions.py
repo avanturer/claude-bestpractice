@@ -15,7 +15,7 @@ from unittest import mock
 
 from helpers import BIN, LIB, RepoCase, add_origin, git, hooks_at_once, session_record_for, sid
 
-from claude_bestpractice import claude_process, sessions, store, worktree
+from vibecode_bestway import claude_process, sessions, store, worktree
 
 
 record = session_record_for
@@ -31,7 +31,7 @@ class TestTheRepositoryHasOneName(RepoCase):
     """
 
     def test_a_worktree_reports_the_repository_it_belongs_to(self):
-        from claude_bestpractice.gitctx import resolve
+        from vibecode_bestway.gitctx import resolve
 
         main = resolve(self.repo)
         side = resolve(self.add_worktree("feature-branch"))
@@ -42,7 +42,7 @@ class TestTheRepositoryHasOneName(RepoCase):
 
     def test_it_agrees_with_the_identity_the_state_is_keyed_by(self):
         """A name derived from something other than `repo_key` would drift from it."""
-        from claude_bestpractice.gitctx import resolve
+        from vibecode_bestway.gitctx import resolve
 
         main = resolve(self.repo)
         side = resolve(self.add_worktree("other-branch"))
@@ -216,7 +216,7 @@ class TestLeases(RepoCase):
         paths stay refused for the rest of the TTL by a message saying another session is
         editing files that no longer exist anywhere on disk (#100).
         """
-        from claude_bestpractice.gitctx import resolve
+        from vibecode_bestway.gitctx import resolve
 
         tree = self.add_worktree("topic")
         gone_ctx = resolve(tree)
@@ -233,7 +233,7 @@ class TestLeases(RepoCase):
 
     def test_a_lease_from_a_live_worktree_is_reported(self):
         """The other half of the same rule, so the fix cannot be "nobody is ever named"."""
-        from claude_bestpractice.gitctx import resolve
+        from vibecode_bestway.gitctx import resolve
 
         wt_ctx = resolve(self.add_worktree("busy"))
         sessions.register(wt_ctx, record(wt_ctx, "sibling"))
@@ -291,7 +291,7 @@ class TestLeases(RepoCase):
 class TestCrossWorktree(RepoCase):
     def test_sibling_worktrees_see_each_other(self):
         """The gap no surveyed tool closes: siblings are mutually visible."""
-        from claude_bestpractice.gitctx import resolve
+        from vibecode_bestway.gitctx import resolve
 
         main_ctx = self.ctx()
         wt = self.add_worktree("feature")
@@ -312,7 +312,7 @@ class TestCrossWorktree(RepoCase):
 
         The table is still shared: that is what lets each side be TOLD about the other.
         """
-        from claude_bestpractice.gitctx import resolve
+        from vibecode_bestway.gitctx import resolve
 
         main_ctx = self.ctx()
         wt_ctx = resolve(self.add_worktree("feature"))
@@ -326,8 +326,8 @@ class TestCrossWorktree(RepoCase):
     def test_the_chats_own_agent_in_another_tree_is_not_reported(self):
         """An agent with a tree of its own works under its chat's harness id: telling the chat
         it is editing the file "too" woke the chat about itself, once a file per agent (#386)."""
-        from claude_bestpractice import hookio
-        from claude_bestpractice.gitctx import resolve
+        from vibecode_bestway import hookio
+        from vibecode_bestway.gitctx import resolve
 
         main_ctx = self.ctx()
         wt_ctx = resolve(self.add_worktree("agent"))
@@ -343,8 +343,8 @@ class TestCrossWorktree(RepoCase):
         """Both run inside the chat's CLI, so a note to either is drained into the chat's own
         socket: the agent never reads it, and the chat that sent both was told about itself
         dozens of times a day (decision 0129). Two `claude -p` still hear, below."""
-        from claude_bestpractice import hookio
-        from claude_bestpractice.gitctx import resolve
+        from vibecode_bestway import hookio
+        from vibecode_bestway.gitctx import resolve
 
         main_ctx = self.ctx()
         first, second = resolve(self.add_worktree("agent-1")), resolve(self.add_worktree("agent-2"))
@@ -362,8 +362,8 @@ class TestCrossWorktree(RepoCase):
     def test_two_claude_p_of_one_chat_hear_of_each_other_and_not_of_it(self):
         """`claude -p` workers share the chat's harness id from its environment, each a CLI of
         its own under the chat's: side by side, they are siblings."""
-        from claude_bestpractice import hookio
-        from claude_bestpractice.gitctx import resolve
+        from vibecode_bestway import hookio
+        from vibecode_bestway.gitctx import resolve
 
         workers = [subprocess.Popen([sys.executable, "-c", "import time; time.sleep(60)"])
                    for _ in range(2)]
@@ -391,8 +391,8 @@ class TestCrossWorktree(RepoCase):
 
     def test_another_chat_in_another_tree_is_still_reported(self):
         """The other half, so the fix cannot be "a composed id is never named"."""
-        from claude_bestpractice import hookio
-        from claude_bestpractice.gitctx import resolve
+        from vibecode_bestway import hookio
+        from vibecode_bestway.gitctx import resolve
 
         main_ctx = self.ctx()
         wt_ctx = resolve(self.add_worktree("sibling"))
@@ -424,7 +424,7 @@ class TestOneHarnessIdIsNotOneSession(RepoCase):
     """
 
     def event(self, cwd, harness_id: str = "shared"):
-        from claude_bestpractice.hookio import HookEvent
+        from vibecode_bestway.hookio import HookEvent
 
         return HookEvent({"session_id": harness_id, "cwd": str(cwd)})
 
@@ -447,9 +447,9 @@ class TestOneHarnessIdIsNotOneSession(RepoCase):
 
     def test_each_worktree_keeps_its_own_task_statement(self):
         """The bug as the founder met it: another session's task read back as your own."""
-        from claude_bestpractice import sessions
+        from vibecode_bestway import sessions
 
-        from claude_bestpractice.gitctx import resolve
+        from vibecode_bestway.gitctx import resolve
 
         other = self.add_worktree("second")
         # Two children are two processes. Under test both hooks walk up to the same one —
@@ -599,7 +599,7 @@ class TestTheWatchedProcessIsTheRightOne(RepoCase):
 
     def test_the_owner_is_found_through_the_shell_that_spawned_the_hook(self):
         probe = (
-            "import os,sys;from claude_bestpractice import sessions;"
+            "import os,sys;from vibecode_bestway import sessions;"
             "pid,trust=sessions.resolve_owner();"
             "print(pid, trust, os.getppid())"
         )
@@ -705,21 +705,21 @@ class TestTheGateJudgesTheTreeTheSessionWorksIn(RepoCase):
     """
 
     def a_session_with_a_tree(self):
-        from claude_bestpractice import worktree
+        from vibecode_bestway import worktree
 
         tree = self.add_worktree("work")
         worktree.record(self.ctx(), "work", str(tree), "work", True, session_id="s1")
         return tree
 
     def test_the_context_follows_the_session_into_its_tree(self):
-        from claude_bestpractice import worktree
+        from vibecode_bestway import worktree
 
         tree = self.a_session_with_a_tree()
         moved = worktree.working_context(self.ctx(), "s1")
         self.assertEqual(tree.resolve(), moved.worktree_root)
 
     def test_a_session_with_no_tree_is_judged_where_it_stands(self):
-        from claude_bestpractice import worktree
+        from vibecode_bestway import worktree
 
         self.a_session_with_a_tree()
         self.assertEqual(
@@ -730,7 +730,7 @@ class TestTheGateJudgesTheTreeTheSessionWorksIn(RepoCase):
     def test_a_tree_git_no_longer_has_is_not_followed(self):
         """A guess about which checkout to judge is worse than judging the wrong one
         loudly: a removed tree leaves the context exactly where it was."""
-        from claude_bestpractice import worktree
+        from vibecode_bestway import worktree
         from helpers import git
 
         tree = self.a_session_with_a_tree()
@@ -743,8 +743,8 @@ class TestTheGateJudgesTheTreeTheSessionWorksIn(RepoCase):
         """The tree made for the id the session had in the main checkout, and the session
         now registered under the tree's id as well — one process, as `resolve_owner` finds
         one CLI."""
-        from claude_bestpractice import worktree
-        from claude_bestpractice.gitctx import resolve
+        from vibecode_bestway import worktree
+        from vibecode_bestway.gitctx import resolve
 
         tree = worktree.provision(self.ctx(), "the work", sid(self.repo, "s1"))
         for where in (self.repo, tree):
@@ -752,15 +752,15 @@ class TestTheGateJudgesTheTreeTheSessionWorksIn(RepoCase):
         return tree
 
     def test_standing_in_the_main_checkout_it_is_still_judged_in_its_tree(self):
-        from claude_bestpractice import worktree
+        from vibecode_bestway import worktree
 
         tree = self.one_session_in_both()
         moved = worktree.working_context(self.ctx(), sid(self.repo, "s1"))
         self.assertEqual(tree.resolve(), moved.worktree_root)
 
     def test_standing_in_its_tree_it_is_judged_there(self):
-        from claude_bestpractice import worktree
-        from claude_bestpractice.gitctx import resolve
+        from vibecode_bestway import worktree
+        from vibecode_bestway.gitctx import resolve
 
         tree = self.one_session_in_both()
         here = worktree.working_context(resolve(tree), sid(tree, "s1"))
@@ -769,8 +769,8 @@ class TestTheGateJudgesTheTreeTheSessionWorksIn(RepoCase):
     def test_standing_in_some_other_tree_it_is_judged_there_and_not_sent_back(self):
         """Known under every id it has had, a session in a tree it went into by itself
         would otherwise be judged in the tree it was handed and left."""
-        from claude_bestpractice import worktree
-        from claude_bestpractice.gitctx import resolve
+        from vibecode_bestway import worktree
+        from vibecode_bestway.gitctx import resolve
 
         self.one_session_in_both()
         elsewhere = self.add_worktree("elsewhere")
@@ -789,18 +789,18 @@ class TestTheDiffIsWhatThisSessionChanged(RepoCase):
 
     def a_neighbour_mid_edit(self) -> str:
         """A tracked file another session is part-way through, and our baseline over it."""
-        from claude_bestpractice.gitctx import stash_baseline
+        from vibecode_bestway.gitctx import stash_baseline
 
         self.write("README.md", "seed\n# another session was mid-edit here\n")
         return stash_baseline(self.ctx())
 
     def test_state_that_was_already_dirty_at_the_baseline_is_not_this_session_s(self):
-        from claude_bestpractice.gitctx import changed_files
+        from vibecode_bestway.gitctx import changed_files
 
         self.assertEqual([], changed_files(self.ctx(), self.a_neighbour_mid_edit()))
 
     def test_what_the_session_does_change_is_still_counted(self):
-        from claude_bestpractice.gitctx import changed_files
+        from vibecode_bestway.gitctx import changed_files
 
         baseline = self.a_neighbour_mid_edit()
         self.write("src/mine.py", "print('mine')\n")
@@ -809,14 +809,14 @@ class TestTheDiffIsWhatThisSessionChanged(RepoCase):
     def test_a_file_the_session_edits_further_is_counted(self):
         """The line between the two: it was dirty before, and this session moved it
         again."""
-        from claude_bestpractice.gitctx import changed_files
+        from vibecode_bestway.gitctx import changed_files
 
         baseline = self.a_neighbour_mid_edit()
         self.write("README.md", "seed\n# and then this session\n")
         self.assertEqual(["README.md"], changed_files(self.ctx(), baseline))
 
     def test_a_commit_this_session_made_is_counted(self):
-        from claude_bestpractice.gitctx import changed_files
+        from vibecode_bestway.gitctx import changed_files
 
         baseline = self.a_neighbour_mid_edit()
         self.write("src/mine.py", "print('mine')\n")
@@ -825,14 +825,14 @@ class TestTheDiffIsWhatThisSessionChanged(RepoCase):
 
     def test_an_untracked_file_already_there_is_not_this_session_s(self):
         """`stash create -u` was a message, not a flag: no baseline ever held one (#255)."""
-        from claude_bestpractice.gitctx import changed_files, stash_baseline
+        from vibecode_bestway.gitctx import changed_files, stash_baseline
 
         self.write("scratch/notes.txt", "another session's scratch\n")
         baseline = stash_baseline(self.ctx())
         self.assertEqual([], changed_files(self.ctx(), baseline))
 
     def test_an_untracked_file_rewritten_since_is(self):
-        from claude_bestpractice.gitctx import changed_files, stash_baseline
+        from vibecode_bestway.gitctx import changed_files, stash_baseline
 
         self.write("scratch/notes.txt", "another session's scratch\n")
         baseline = stash_baseline(self.ctx())
@@ -844,7 +844,7 @@ class TestTheDiffIsWhatThisSessionChanged(RepoCase):
         bound the baseline records none, which is how every baseline behaved before."""
         from unittest import mock
 
-        from claude_bestpractice import gitctx
+        from vibecode_bestway import gitctx
 
         self.write("scratch/a.txt", "a\n")
         self.write("scratch/b.txt", "b\n")
@@ -855,7 +855,7 @@ class TestTheDiffIsWhatThisSessionChanged(RepoCase):
                          gitctx.changed_files(self.ctx(), baseline))
 
     def test_the_tree_and_index_are_left_as_they_were(self):
-        from claude_bestpractice.gitctx import stash_baseline
+        from vibecode_bestway.gitctx import stash_baseline
 
         self.write("README.md", "seed\nmid-edit\n")
         self.write("scratch/notes.txt", "scratch\n")
@@ -867,7 +867,7 @@ class TestTheDiffIsWhatThisSessionChanged(RepoCase):
     def test_a_signing_setup_is_never_asked_for_a_baseline(self):
         """Plumbing, which never signs: `git commit` would, and a session start must not
         wait on a passphrase."""
-        from claude_bestpractice.gitctx import stash_baseline
+        from vibecode_bestway.gitctx import stash_baseline
 
         git(["config", "commit.gpgsign", "true"], self.repo)
         git(["config", "gpg.program", "false"], self.repo)
@@ -892,7 +892,7 @@ class TestAFastForwardIsNotTheSessionsWork(RepoCase):
         git(["push", "-q", "origin", "main"], self.repo)
         self.upstream = self.tmp / "upstream"
         git(["clone", "-q", str(self.tmp / "origin.git"), str(self.upstream)], self.tmp)
-        for key, value in (("user.email", "u@claude-bestpractice"), ("user.name", "u"),
+        for key, value in (("user.email", "u@vibecode-bestway"), ("user.name", "u"),
                            ("commit.gpgsign", "false")):
             git(["config", key, value], self.upstream)
 
@@ -909,13 +909,13 @@ class TestAFastForwardIsNotTheSessionsWork(RepoCase):
         git(["merge", "-q", "--ff-only", "origin/main"], self.repo)
 
     def a_dirty_start(self) -> str:
-        from claude_bestpractice.gitctx import stash_baseline
+        from vibecode_bestway.gitctx import stash_baseline
 
         self.write("README.md", "seed\n# another session was mid-edit here\n")
         return stash_baseline(self.ctx())
 
     def test_pulling_merged_work_changes_nothing(self):
-        from claude_bestpractice.gitctx import changed_files
+        from vibecode_bestway.gitctx import changed_files
 
         baseline = self.a_dirty_start()
         self.merged_upstream("backend/tests/test_api.py", "def test_x():\n    pass  # TODO\n")
@@ -923,7 +923,7 @@ class TestAFastForwardIsNotTheSessionsWork(RepoCase):
         self.assertEqual([], changed_files(self.ctx(), baseline))
 
     def test_what_was_dirty_at_the_start_stays_somebody_elses(self):
-        from claude_bestpractice.gitctx import changed_files
+        from vibecode_bestway.gitctx import changed_files
 
         baseline = self.a_dirty_start()
         self.merged_upstream("src/other.py", "y = 2\n")
@@ -931,7 +931,7 @@ class TestAFastForwardIsNotTheSessionsWork(RepoCase):
         self.assertNotIn("README.md", changed_files(self.ctx(), baseline))
 
     def test_the_sessions_own_edit_after_the_pull_is_still_counted(self):
-        from claude_bestpractice.gitctx import changed_files
+        from vibecode_bestway.gitctx import changed_files
 
         baseline = self.a_dirty_start()
         self.merged_upstream("src/other.py", "y = 2\n")
@@ -942,7 +942,7 @@ class TestAFastForwardIsNotTheSessionsWork(RepoCase):
 
     def test_a_clean_start_still_steps_over_the_pull(self):
         """The case the floor was written for (#71), unchanged."""
-        from claude_bestpractice.gitctx import changed_files, stash_baseline
+        from vibecode_bestway.gitctx import changed_files, stash_baseline
 
         baseline = stash_baseline(self.ctx())
         self.assertEqual(self.ctx().head, baseline)
@@ -1272,7 +1272,7 @@ class TestTheBaselineFollowsTheBranch(RepoCase):
         git(["push", "-q", "origin", "feat/work"], self.repo)
         self.upstream = self.tmp / "upstream"
         git(["clone", "-q", str(self.tmp / "origin.git"), str(self.upstream)], self.tmp)
-        for key, value in (("user.email", "u@claude-bestpractice"), ("user.name", "u"),
+        for key, value in (("user.email", "u@vibecode-bestway"), ("user.name", "u"),
                            ("commit.gpgsign", "false")):
             git(["config", key, value], self.upstream)
 
@@ -1309,7 +1309,7 @@ class TestTheBaselineFollowsTheBranch(RepoCase):
         self.assertEqual(git(["merge-base", "HEAD", "origin/main"], self.repo), rec.baseline_commit)
 
     def test_a_trunk_rewritten_under_the_old_baseline_is_not_the_sessions_work(self):
-        from claude_bestpractice.gitctx import changed_files
+        from vibecode_bestway.gitctx import changed_files
 
         self.history_rewritten_on_github()
         self.on_the_next_branch()

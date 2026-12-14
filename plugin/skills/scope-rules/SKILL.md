@@ -1,6 +1,6 @@
 ---
 name: scope-rules
-description: "Use when every turn carries instruction files only some work needs (`claude-bp rules` names them): moves them beside their files, every line kept, and proves they still load. The founder runs it; it rewrites their instruction files."
+description: "Use when every turn carries instruction files only some work needs (`vbw rules` names them): moves them beside their files, every line kept, and proves they still load. The founder runs it; it rewrites their instruction files."
 disable-model-invocation: true
 metadata:
   reviewed: "2026-11-28"
@@ -22,13 +22,13 @@ file; a new file is told it in one line before its write (decision 0145).
 
 1. A card for this on the ledger, then a branch and a worktree, as for any change.
 2. `BASE=$(git rev-parse HEAD)`, and keep it: every later check is against it.
-3. `claude-bp rules`. Note the always-on total and the files largest first. Fix every PROBLEM
+3. `vbw rules`. Note the always-on total and the files largest first. Fix every PROBLEM
    it lists that is not about to be moved anyway, and say what it was.
 
 ## 1. Plan, before writing
 
 For each always-on file, and for each section of the large ones (`##`/`###`), decide one of.
-Past 8,000 tokens `claude-bp rules` lists the largest sections of the largest files with their
+Past 8,000 tokens `vbw rules` lists the largest sections of the largest files with their
 tokens: start from the top of that list, where one decision moves the most.
 
 - **stays** — needed before any file is opened, in every session, or must survive compaction:
@@ -67,7 +67,7 @@ before writing. In a session the founder told not to ask, write it and show the 
 ## 3. Prove nothing was lost
 
 ```bash
-claude-bp rules --since "$BASE"
+vbw rules --since "$BASE"
 ```
 
 It must end with exit 0. It lists:
@@ -83,7 +83,7 @@ It must end with exit 0. It lists:
 ## 4. Prove it loads
 
 ```bash
-claude-bp rules --probe
+vbw rules --probe
 ```
 
 A headless session per scoped rule reads one file its `paths:` match, and its transcript is
@@ -91,9 +91,9 @@ searched for the rule. Every row must say `loaded`. It costs one short model cal
 
 ## 5. Finish
 
-Commit with the before and after of `claude-bp rules` (always-on tokens) in the message, open the
+Commit with the before and after of `vbw rules` (always-on tokens) in the message, open the
 pull request, close the card. Not this skill's to change, so name them to the founder instead:
 - `~/.claude/rules/*.md`, loaded in every project: scope or move what is one project's.
-- `MEMORY.md` past 200 lines or 25 KB (`claude-bp rules` says): its tail reaches no session.
+- `MEMORY.md` past 200 lines or 25 KB (`vbw rules` says): its tail reaches no session.
 - An MCP server configured twice (user and project scope), or skills and agents of one project
   installed for all of them: each costs its description in every session.

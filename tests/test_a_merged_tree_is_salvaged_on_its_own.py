@@ -1,13 +1,13 @@
 """Card 0219 (#534): a merged tree nobody is in, kept only for gitignored files no other tree has,
 has them moved to the plugin's salvage folder in the git common dir and is removed, without anyone
-running `claude-bp sweep --salvage <dir>`.
+running `vbw sweep --salvage <dir>`.
 
 fuddy, 06.12: `.claude/worktrees/test-card-probe-plan`, its branch squash-merged in PR #1358, nobody in
 it, stood only for `backend/logs/` from its CI runs, caches and a `.env`; it went when the sweep was run
 by hand with `--salvage`. bp-2300 counted 13 such trees in one repository.
 
 A secret never goes there on its own: a tree whose unique ignored files include a .env-like file or
-anything `redact.find` flags stays as it is today, for `claude-bp sweep --salvage <dir>`. A `.env` the main
+anything `redact.find` flags stays as it is today, for `vbw sweep --salvage <dir>`. A `.env` the main
 checkout holds byte for byte, or the plugin seeded, is no unique file and keeps nothing.
 
 What the start may spend on it is decision 0182's: no tree is read in the start's own process. The
@@ -33,8 +33,8 @@ from unittest import mock
 from helpers import BIN, git, session_record_for, stub_program
 from test_closing_the_work import TreeCase
 
-from claude_bestpractice import sessions, store, worktree
-from claude_bestpractice.gitctx import resolve
+from vibecode_bestway import sessions, store, worktree
+from vibecode_bestway.gitctx import resolve
 
 LOG = b"2026-12-05 18:01:12 CI run 1: 412 passed\n"
 ENV = b"SECRET_KEY=only-this-tree-has-it\n"
@@ -283,7 +283,7 @@ class TestWhatStaysWhereItIs(PutAwayCase):
 
     def test_a_tree_outside_the_worktree_home_stays(self):
         """Made by hand beside the repository: the founder's, which decision 0019 leaves to them,
-        even where `claude-bp sweep --salvage <dir>` would take it when asked."""
+        even where `vbw sweep --salvage <dir>` would take it when asked."""
         tree = self.finished_tree("by-hand", home=False)
         self.assert_named_for_its_ignored_files(tree, tree.name)
 
@@ -418,7 +418,7 @@ class TestStatusNamesTheSalvage(PutAwayCase):
     """Criterion 4."""
 
     def status(self) -> str:
-        ran = subprocess.run([sys.executable, str(BIN / "claude-bp"), "status"], cwd=str(self.repo),
+        ran = subprocess.run([sys.executable, str(BIN / "vbw"), "status"], cwd=str(self.repo),
                              capture_output=True, text=True, timeout=180)
         self.assertEqual(0, ran.returncode, ran.stderr[-2000:])
         return ran.stdout

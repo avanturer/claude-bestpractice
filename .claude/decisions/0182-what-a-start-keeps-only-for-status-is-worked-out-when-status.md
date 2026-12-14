@@ -1,6 +1,6 @@
 ---
 title: What a start keeps only for status is worked out when status reads it
-paths: plugin/bin/session-start,plugin/bin/claude-bp,plugin/lib/claude_bestpractice/board.py,plugin/lib/claude_bestpractice/worktree.py,plugin/lib/claude_bestpractice/migrate.py
+paths: plugin/bin/session-start,plugin/bin/vbw,plugin/lib/vibecode_bestway/board.py,plugin/lib/vibecode_bestway/worktree.py,plugin/lib/vibecode_bestway/migrate.py
 date: 2026-12-05
 ---
 

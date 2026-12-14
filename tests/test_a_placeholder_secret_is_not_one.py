@@ -9,7 +9,7 @@ import unittest
 
 from helpers import RepoCase  # noqa: F401  (ensures sys.path is set up)
 
-from claude_bestpractice import redact
+from vibecode_bestway import redact
 
 QUOTE = '"'
 

@@ -1,6 +1,6 @@
 ---
 title: A stack lands one step a call, and a deletion that closes its pull request is refused
-paths: plugin/lib/claude_bestpractice/stack.py, plugin/bin/claude-bp-ship, plugin/lib/claude_bestpractice/pullrequest.py, plugin/bin/pre-tool, plugin/bin/pr-opened
+paths: plugin/lib/vibecode_bestway/stack.py, plugin/bin/vbw-ship, plugin/lib/vibecode_bestway/pullrequest.py, plugin/bin/pre-tool, plugin/bin/pr-opened
 date: 2026-11-21
 ---
 

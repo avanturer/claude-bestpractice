@@ -29,7 +29,7 @@ from pathlib import Path
 
 from helpers import REPO_ROOT, RepoCase, git, harness_matches
 
-from claude_bestpractice import config, editcheck
+from vibecode_bestway import config, editcheck
 
 RUFF_SAYS = [
     {"code": "F401", "message": "`os` imported but unused", "location": {"row": 1, "column": 8}},

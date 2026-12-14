@@ -1,6 +1,6 @@
 ---
 title: A gate is switched by the founder's word, never by the session it enforces
-paths: plugin/lib/claude_bestpractice/config.py, plugin/bin/claude-bp, plugin/bin/prompt-capture
+paths: plugin/lib/vibecode_bestway/config.py, plugin/bin/vbw, plugin/bin/prompt-capture
 date: 2026-08-07
 ---
 

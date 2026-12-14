@@ -5,7 +5,7 @@ by a fixed list of names, and then any `key value` anywhere in what was left. It
 question, a negation, a fenced block, a paste, a `>` quote, a diff hunk and prose, and told
 the plugin's own sentences apart by five phrases. The founder asked «стоит ли нам ставить
 `enabled off`? я думаю не надо»; `enabled off` went into `switch-requests.json`, and
-`claude-bp set enabled off` then switched the plugin off on the founder's word.
+`vbw set enabled off` then switched the plugin off on the founder's word.
 
 A grant has been read by `founder.founders_word` and `config.approvals_in` all along
 (decisions 0010, 0047, 0072, 0094, 0119). A switch now goes through the same two, so the
@@ -20,7 +20,7 @@ import unittest
 
 from helpers import BIN, RepoCase
 
-from claude_bestpractice import ci, config, founder, migrate, store
+from vibecode_bestway import ci, config, founder, migrate, store
 
 # Where the founder's word sits in a message, with `{w}` the word. Every place a grant is not
 # read from, and the places it is.
@@ -47,7 +47,7 @@ PLACES = {
 
 
 class TestTheQuestionThatSwitchedThePluginOff(RepoCase):
-    """The audit's prompt, end to end: through `prompt-capture` and into `claude-bp set`."""
+    """The audit's prompt, end to end: through `prompt-capture` and into `vbw set`."""
 
     def setUp(self) -> None:
         super().setUp()
@@ -59,7 +59,7 @@ class TestTheQuestionThatSwitchedThePluginOff(RepoCase):
                                          "prompt": prompt})
 
     def set(self, key: str, value: str) -> subprocess.CompletedProcess:
-        return subprocess.run([sys.executable, str(BIN / "claude-bp"), "set", key, value],
+        return subprocess.run([sys.executable, str(BIN / "vbw"), "set", key, value],
                               cwd=str(self.repo), capture_output=True, text=True, timeout=120)
 
     def requests(self) -> dict:
@@ -107,8 +107,8 @@ class TestProseAboutASwitchIsNotTheSwitch(unittest.TestCase):
                      "the founder has not asked for leases_enabled off.",
                      "  Ask them, and one line back is enough: `leases_enabled off`.",
                      "If they want it off, one line from them — `leases_enabled off` — is the "
-                     "whole of it, and then: claude-bp set leases_enabled off",
-                     "claude-bp set enabled off",
+                     "whole of it, and then: vbw set leases_enabled off",
+                     "vbw set enabled off",
                      "I set exempt_paths and it broke everything",
                      "по-моему worktree_setup сейчас пустой"):
             with self.subTest(said):
@@ -116,7 +116,7 @@ class TestProseAboutASwitchIsNotTheSwitch(unittest.TestCase):
 
     def test_the_refusal_pasted_back_whole_sets_nothing(self):
         for key, value in (("leases_enabled", False), ("worktree_setup", ["bash", "db.sh"])):
-            advice = (f"claude-bestpractice: scope drift.\n{config.switch_advice(key, value)}")
+            advice = (f"vibecode-bestway: scope drift.\n{config.switch_advice(key, value)}")
             with self.subTest(key):
                 self.assertEqual({}, founder.switches_said(advice))
         self.assertEqual({}, founder.switches_said(ci.OFF_REFUSAL))
@@ -156,7 +156,7 @@ class TestEachSwitchTypedPlainlyStillRecords(unittest.TestCase):
                 self.assertIn(key, founder.switches_said(line))
 
     def test_a_line_of_theirs_under_a_pasted_refusal_records(self):
-        refusal = f"claude-bestpractice: scope drift.\n{config.switch_advice('leases_enabled', False)}"
+        refusal = f"vibecode-bestway: scope drift.\n{config.switch_advice('leases_enabled', False)}"
         self.assertEqual({"leases_enabled": "off"},
                          founder.switches_said(f"{refusal}\n\nleases_enabled off"))
 

@@ -1,6 +1,6 @@
 ---
 title: The plugin holds the founder's global defaults, and its values win over what changes after it
-paths: plugin/lib/claude_bestpractice/globalsettings.py, plugin/bin/session-start, plugin/bin/claude-bp
+paths: plugin/lib/vibecode_bestway/globalsettings.py, plugin/bin/session-start, plugin/bin/vbw
 date: 2026-11-29
 ---
 

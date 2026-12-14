@@ -14,7 +14,7 @@ from pathlib import Path
 
 from helpers import RepoCase, git
 
-from claude_bestpractice import migrate, plan, store, worktree
+from vibecode_bestway import migrate, plan, store, worktree
 
 
 def a_card(root: Path, state: str, number: str, title: str, created: str = "") -> Path:
@@ -73,7 +73,7 @@ class TestACardWhoseNumberAnotherHolds(CardCase):
         self.card = self.stray()
 
     def test_it_is_named_among_what_the_removal_would_lose(self):
-        self.assertIn(".claude/claude-bestpractice/plan/doing/0009-only-this-tree-has-it.md",
+        self.assertIn(".claude/vibecode-bestway/plan/doing/0009-only-this-tree-has-it.md",
                       " ".join(worktree.lost_with(self.ctx(), self.tree) or []))
 
     def test_the_plugins_removal_keeps_the_tree(self):

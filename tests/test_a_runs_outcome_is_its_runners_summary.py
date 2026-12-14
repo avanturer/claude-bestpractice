@@ -21,7 +21,7 @@ from pathlib import Path
 
 from helpers import RepoCase
 
-from claude_bestpractice import evidence, hostos
+from vibecode_bestway import evidence, hostos
 
 STRAY = ("INFO upstream: gave up after 3 errors", "retrying: 2 failed, 1 passed", "3 errors",
          "# fail 3", "ℹ fail 4", "  5 failing", "Tests: 2 failed", "FAILED (failures=6)")
@@ -66,7 +66,7 @@ def _run(argv: list[str], where: Path) -> str:
 
 class RealRunnerCase(unittest.TestCase):
     def setUp(self) -> None:
-        self.where = Path(tempfile.mkdtemp(prefix="claude-bestpractice-outcome-"))
+        self.where = Path(tempfile.mkdtemp(prefix="vibecode-bestway-outcome-"))
         self.addCleanup(hostos.remove_tree, self.where)
 
     def suite(self, name: str, body: str) -> Path:

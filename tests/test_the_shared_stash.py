@@ -9,7 +9,7 @@ from __future__ import annotations
 
 from helpers import RepoCase, git
 
-from claude_bestpractice import gitpolicy
+from vibecode_bestway import gitpolicy
 
 
 class StashCase(RepoCase):

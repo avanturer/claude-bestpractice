@@ -15,7 +15,7 @@ import unittest
 
 from helpers import BIN, RepoCase, git
 
-from claude_bestpractice import knowledge, migrate
+from vibecode_bestway import knowledge, migrate
 
 LEGACY = knowledge.DECISIONS_UNDER_RULES
 RECORD = "---\ntitle: {title}\npaths: src/*.py\n---\n\n## Decision\nx\n\n## Rejected\ny\n"

@@ -1,6 +1,6 @@
 ---
 title: A tree the Stop gate let go stays let go until something in it changes
-paths: plugin/bin/evidence-gate, plugin/lib/claude_bestpractice/evidence.py
+paths: plugin/bin/evidence-gate, plugin/lib/vibecode_bestway/evidence.py
 date: 2026-10-01
 ---
 

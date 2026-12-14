@@ -36,8 +36,8 @@ import unittest
 from pathlib import Path
 from unittest import mock
 
-from claude_bestpractice import migrate, pullrequest
-from claude_bestpractice.gitctx import resolve
+from vibecode_bestway import migrate, pullrequest
+from vibecode_bestway.gitctx import resolve
 from helpers import add_origin, another_clone, git, sid, stub_program
 from test_two_pull_requests_on_one_word import LINK, TwoPullRequestsCase, github_time
 
@@ -246,10 +246,10 @@ class RecordsCase(TwoPullRequestsCase):
         self.opened_in_a_shell(f"gh pr create --base {base} --head {branch} --fill", number)
 
     def status_line(self) -> None:
-        """`claude-bp status`, which settles what the trunk holds before it lists anything."""
+        """`vbw status`, which settles what the trunk holds before it lists anything."""
         import subprocess
 
-        done = subprocess.run([sys.executable, str(self.plugin_bin / "claude-bp"), "status"],
+        done = subprocess.run([sys.executable, str(self.plugin_bin / "vbw"), "status"],
                               cwd=str(self.repo), capture_output=True, text=True, timeout=180,
                               check=False)
         self.assertEqual(0, done.returncode, done.stdout + done.stderr)

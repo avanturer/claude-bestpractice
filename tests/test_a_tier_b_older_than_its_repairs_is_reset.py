@@ -9,7 +9,7 @@ from __future__ import annotations
 
 from helpers import RepoCase
 
-from claude_bestpractice import migrate, sessions, store
+from vibecode_bestway import migrate, sessions, store
 
 DERIVED = ("defects.jsonl", "compaction-notes-demanded.json", "verifying.nonce",
            "green/main.json", "verifying/token")

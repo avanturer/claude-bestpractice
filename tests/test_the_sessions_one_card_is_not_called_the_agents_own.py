@@ -20,7 +20,7 @@ import json
 
 from helpers import RepoCase, sid
 
-from claude_bestpractice import plan
+from vibecode_bestway import plan
 
 # The branch card 0023 carried when the reviewers were briefed: the planner's tree it was moved to.
 ANOTHER_TREES_BRANCH = "worktree-agent-a6d5ae18d9e4e5dce"
@@ -35,7 +35,7 @@ class OneCardHeld(RepoCase):
                                         "source": "startup"})
 
     def held(self, branch: str) -> plan.Task:
-        """S claims one card on `branch`, as `claude-bp-plan claim` stamps it."""
+        """S claims one card on `branch`, as `vbw-plan claim` stamps it."""
         ctx = self.ctx()
         card = plan.add(ctx, "A3c facts as a card", paths=["src/agent/cards.py", "src/agent/turn.py"],
                         done_when="the customer's message carries the code's card")
@@ -58,7 +58,7 @@ class OneCardHeld(RepoCase):
             f"The session that started this agent holds card {card.id}, \"A3c facts as a card\", "
             "done when the customer's message carries the code's card. "
             "Its files: src/agent/cards.py, src/agent/turn.py; files beyond them count as drift. "
-            f"Its spec and handoff: claude-bp-plan show {card.id}", brief)
+            f"Its spec and handoff: vbw-plan show {card.id}", brief)
 
 
 class TestTheOneCardIsTheSessions(OneCardHeld):
@@ -66,14 +66,14 @@ class TestTheOneCardIsTheSessions(OneCardHeld):
         """The thirteen: the card carried a planner's branch, the reviewer stood on the chat's."""
         card = self.held(ANOTHER_TREES_BRANCH)
         self.assertNotEqual(card.branch, self.ctx().branch)
-        self.assert_named_as_the_sessions(card, self.brief("bestpractice:independent-reviewer"))
+        self.assert_named_as_the_sessions(card, self.brief("vibecode-bestway:independent-reviewer"))
 
     def test_a_reviewer_on_the_cards_own_branch_is_not_told_it_is_its_own(self):
         """The D2 and A2b delta reviews: started from the chat's tree on the card's branch, and sent
         to read an implementer's tree, which the hook is not told."""
         card = self.held(self.ctx().branch)
         self.assertEqual(card.branch, self.ctx().branch)
-        self.assert_named_as_the_sessions(card, self.brief("bestpractice:independent-reviewer"))
+        self.assert_named_as_the_sessions(card, self.brief("vibecode-bestway:independent-reviewer"))
 
     def test_an_agent_of_any_kind_is_told_the_same(self):
         """Not a reviewer's wording: a general-purpose agent in the chat's tree is told it too."""

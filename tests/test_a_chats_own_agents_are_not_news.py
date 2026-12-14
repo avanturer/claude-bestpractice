@@ -3,7 +3,7 @@
 An agent sent off with `isolation: "worktree"` edits in a tree of its own under its chat's harness
 id, and its hooks run inside the chat's CLI, so a note queued for it is drained into the chat's own
 socket: the agent never reads it, the chat does. Two agents of one chat writing one file put
-"session claude-bestpractice-91 (cbf4625e) on worktree-agent-a01f… is editing plugin/bin/pre-tool
+"session vibecode-bestway-91 (cbf4625e) on worktree-agent-a01f… is editing plugin/bin/pre-tool
 too. Separate trees, so this is a merge rather than an overwrite" into the chat that sent both,
 about itself, dozens of times in one day. The chat merges what each brings back; there was
 nothing in it to learn. Another chat in another tree is still told, both ways.
@@ -19,8 +19,8 @@ from pathlib import Path
 
 from helpers import BIN, session_record_for, sid
 
-from claude_bestpractice import inbox, sessions
-from claude_bestpractice.gitctx import resolve
+from vibecode_bestway import inbox, sessions
+from vibecode_bestway.gitctx import resolve
 
 from test_gates import GateCase
 
@@ -106,7 +106,7 @@ class TestTheChatsAgentsAreNotOtherSessions(AChatWithAgents):
 
     def status(self) -> str:
         env = {**os.environ, "CLAUDE_CODE_SESSION_ID": "chat-1"}
-        proc = subprocess.run([sys.executable, str(BIN / "claude-bp"), "status"],
+        proc = subprocess.run([sys.executable, str(BIN / "vbw"), "status"],
                               capture_output=True, text=True, cwd=str(self.chat_tree), env=env,
                               timeout=120)
         self.assertEqual(0, proc.returncode, proc.stderr)

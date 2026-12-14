@@ -28,7 +28,7 @@ from pathlib import Path
 
 from helpers import gate_module
 
-from claude_bestpractice import shellcmd
+from vibecode_bestway import shellcmd
 
 SEED = 37
 # Inputs per model; `main` raises it for a larger run by hand.
@@ -255,7 +255,7 @@ def substituted_marks(line: str) -> set[bytes]:
 
 
 # Paths through `.`, `..` and repeated slashes, from the root or from where a line stands.
-PATH_PARTS = ("a", "b", ".", "..", "", ".claude", "claude-bestpractice", "config.json", "x y")
+PATH_PARTS = ("a", "b", ".", "..", "", ".claude", "vibecode-bestway", "config.json", "x y")
 
 
 def paths(seed: int, count: int) -> list[str]:

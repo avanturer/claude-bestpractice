@@ -1,8 +1,8 @@
 """Card 0113: a doctor run on Windows left its temp directory and a Python the launcher still names.
 
 Found 02.12 on the founder's Windows machine. `py --version` failed with "Unable to create process
-using '...\\Temp\\claude-bp-doctor-42cmxgar\\claude-bestpractice-case-3mgh91o6\\repo\\Python\\
-pythoncore-3.15-64\\python.exe --version'", and 19 `claude-bp-doctor-*` directories of 28-30.11 were
+using '...\\Temp\\vbw-doctor-42cmxgar\\vibecode-bestway-case-3mgh91o6\\repo\\Python\\
+pythoncore-3.15-64\\python.exe --version'", and 19 `vbw-doctor-*` directories of 28-30.11 were
 in %TEMP%, each holding nothing but git's loose objects. Two causes, both measured there:
 
 - git writes a loose object read-only, Windows refuses to delete a read-only file, and the doctor's
@@ -38,9 +38,9 @@ from unittest import mock
 from helpers import BIN, REPO_ROOT, RepoCase, make_repo, stub_program
 from test_hostos import _python_sources
 
-from claude_bestpractice import hostos, migrate
+from vibecode_bestway import formerly, hostos, migrate
 
-DOCTOR = BIN / "claude-bp-doctor"
+DOCTOR = BIN / "vbw-doctor"
 # The repair this card adds, by the end of its name: its number is the next free one when it merges.
 REPAIR_SLUG = "-take-out-what-the-doctor-left"
 DAY = 24 * 3600
@@ -101,7 +101,7 @@ def doctor_driver(body: str) -> str:
             "sys.modules[loader.name] = doctor\n"
             "loader.exec_module(doctor)\n"
             + PROTECT + body +
-            "sys.argv = ['claude-bp-doctor']\n"
+            "sys.argv = ['vbw-doctor']\n"
             "code = doctor.main()\n"
             "sys.exit(code)\n")
 
@@ -110,7 +110,7 @@ class TestATreeIsRemovedWithWhatItProtects(unittest.TestCase):
     """`hostos.remove_tree(path)`: the one removal of a directory tree, read-only entries included."""
 
     def setUp(self) -> None:
-        self.tmp = Path(tempfile.mkdtemp(prefix="claude-bestpractice-test-"))
+        self.tmp = Path(tempfile.mkdtemp(prefix="vibecode-bestway-test-"))
         self.addCleanup(force_remove, self.tmp)
 
     @unittest.skipIf(AS_ROOT, ROOT_REMOVES_ANYTHING)
@@ -121,7 +121,7 @@ class TestATreeIsRemovedWithWhatItProtects(unittest.TestCase):
         self.assertTrue(standard.is_dir(), "the stand-in is one the doctor's removal leaves behind")
 
         tree = self.tmp / "tree"
-        protect(tree / "claude-bestpractice-case-3mgh91o6" / "repo")
+        protect(tree / "vibecode-bestway-case-3mgh91o6" / "repo")
         hostos.remove_tree(tree)
         self.assertFalse(os.path.lexists(tree), "a protected entry kept its tree")
 
@@ -148,7 +148,7 @@ class TestEveryTreeIsRemovedThroughHostos(unittest.TestCase):
         found = [f"{path.relative_to(REPO_ROOT)}:{line}" for path in _python_sources()
                  if path.name != "hostos.py"
                  for line in _rmtree_lines(ast.parse(path.read_text(encoding="utf-8"), str(path)))]
-        self.assertEqual([], found, "remove a tree with claude_bestpractice.hostos.remove_tree")
+        self.assertEqual([], found, "remove a tree with vibecode_bestway.hostos.remove_tree")
 
 
 def _rmtree_lines(tree: ast.AST) -> list[int]:
@@ -181,7 +181,7 @@ class TestTheDoctorLeavesNothingInTheTempDirectory(unittest.TestCase):
             "    setattr(doctor, name, stand_in(name))\n")
 
     def setUp(self) -> None:
-        self.tmp = Path(tempfile.mkdtemp(prefix="claude-bestpractice-test-"))
+        self.tmp = Path(tempfile.mkdtemp(prefix="vibecode-bestway-test-"))
         self.addCleanup(force_remove, self.tmp)
 
     @unittest.skipIf(AS_ROOT, ROOT_REMOVES_ANYTHING)
@@ -220,7 +220,7 @@ class TestTheDoctorStartsNoPythonFromThePath(unittest.TestCase):
             "    setattr(doctor, name, real(name, getattr(doctor, name)) if name in REAL else unrun(name))\n")
 
     def setUp(self) -> None:
-        self.tmp = Path(tempfile.mkdtemp(prefix="claude-bestpractice-test-"))
+        self.tmp = Path(tempfile.mkdtemp(prefix="vibecode-bestway-test-"))
         self.addCleanup(force_remove, self.tmp)
 
     def test_no_python_on_the_path_is_started(self):
@@ -274,7 +274,7 @@ class TempDirCase(RepoCase):
         """A directory as an earlier doctor run left it on Windows: a case whose repository holds only
         a protected loose object, last changed `age` seconds ago."""
         left = self.temp / name
-        repo = left / "claude-bestpractice-case-3mgh91o6" / "repo"
+        repo = left / "vibecode-bestway-case-3mgh91o6" / "repo"
         repo.mkdir(parents=True)
         protect(repo)
         return aged(left, age)
@@ -284,10 +284,12 @@ class TempDirCase(RepoCase):
 class TestTheRepairTakesOutTheDirectoriesEarlierRunsLeft(TempDirCase):
 
     def test_the_upgrade_takes_them_out_and_nothing_else(self):
-        left = [self.leftover("claude-bp-doctor-42cmxgar", 2 * DAY),
-                self.leftover("claude-bp-doctor-j0c1vk3h", 4 * DAY)]
-        running = self.temp / "claude-bp-doctor-l4mz20nz"
-        (running / "claude-bestpractice-case-ay6cnuhg" / "repo").mkdir(parents=True)
+        left = [self.leftover("vbw-doctor-42cmxgar", 2 * DAY),
+                self.leftover("vbw-doctor-j0c1vk3h", 4 * DAY),
+                # The runs that left them were 3.x's, and named them as 3.x did (card 0319).
+                self.leftover(f"{formerly.TEMP_PREFIXES[1]}doctor-0f1e2d3c", 2 * DAY)]
+        running = self.temp / "vbw-doctor-l4mz20nz"
+        (running / "vibecode-bestway-case-ay6cnuhg" / "repo").mkdir(parents=True)
         theirs = self.leftover("someone-elses-0008gxmg", 2 * DAY)
         name, _ = repair_step()
 
@@ -300,7 +302,7 @@ class TestTheRepairTakesOutTheDirectoriesEarlierRunsLeft(TempDirCase):
                         f"the upgrade did not say what it removed: {said}")
 
     def test_run_again_it_finds_nothing(self):
-        self.leftover("claude-bp-doctor-42cmxgar", 2 * DAY)
+        self.leftover("vbw-doctor-42cmxgar", 2 * DAY)
         _, step = repair_step()
         self.assertNotEqual("", step(self.ctx()))
         self.assertEqual("", step(self.ctx()))
@@ -310,7 +312,7 @@ class TestTheRepairTakesOutTheDirectoriesEarlierRunsLeft(TempDirCase):
 
 # The founder's state, measured 03.12 with `reg query` and in the Start menu, their name replaced.
 TEMP = r"C:\Users\founder\AppData\Local\Temp"
-DOCTORS = TEMP + r"\claude-bp-doctor-42cmxgar\claude-bestpractice-case-3mgh91o6\repo\Python\pythoncore-3.15-64"
+DOCTORS = TEMP + r"\vbw-doctor-42cmxgar\vibecode-bestway-case-3mgh91o6\repo\Python\pythoncore-3.15-64"
 REAL_314 = r"C:\Users\founder\AppData\Local\Python\pythoncore-3.14-64"
 REAL_312 = r"C:\Users\founder\AppData\Local\Programs\Python\Python312"
 ONEDRIVE = r"C:\Users\founder\OneDrive" + "\\"

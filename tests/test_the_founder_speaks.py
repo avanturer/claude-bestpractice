@@ -13,7 +13,7 @@ from pathlib import Path
 
 from helpers import RepoCase
 
-from claude_bestpractice import delivery, evidence, founder, hostos, mergecheck, witness
+from vibecode_bestway import delivery, evidence, founder, hostos, mergecheck, witness
 
 
 def enqueued(text: str) -> str:
@@ -57,7 +57,7 @@ def appended(path: Path, text: str, after: float) -> threading.Timer:
 
 class TestTheListenerHearsOnlyTheFounder(unittest.TestCase):
     def setUp(self) -> None:
-        self.tmp = Path(tempfile.mkdtemp(prefix="claude-bestpractice-test-"))
+        self.tmp = Path(tempfile.mkdtemp(prefix="vibecode-bestway-test-"))
         self.addCleanup(hostos.remove_tree, self.tmp)
         self.transcript = self.tmp / "transcript.jsonl"
         self.transcript.write_text(json.dumps({"type": "user", "message": {"content": "go"}})
@@ -79,7 +79,7 @@ class TestTheListenerHearsOnlyTheFounder(unittest.TestCase):
 
     def test_a_notification_and_a_message_of_ours_are_not(self):
         listening = founder.Listener(str(self.transcript))
-        self.add(enqueued(NOTIFICATION) + enqueued("[claude-bp] the suite is RED on main")
+        self.add(enqueued(NOTIFICATION) + enqueued("[vbw] the suite is RED on main")
                  + json.dumps({"type": "queue-operation", "operation": "dequeue"}) + "\n")
         self.assertFalse(listening.heard())
 
@@ -106,7 +106,7 @@ class TestTheListenerHearsOnlyTheFounder(unittest.TestCase):
 
 class TestARunStopsForTheFounder(unittest.TestCase):
     def setUp(self) -> None:
-        self.tmp = Path(tempfile.mkdtemp(prefix="claude-bestpractice-test-"))
+        self.tmp = Path(tempfile.mkdtemp(prefix="vibecode-bestway-test-"))
         self.addCleanup(hostos.remove_tree, self.tmp)
 
     def test_the_run_is_stopped_and_what_it_started_with_it(self):
@@ -166,7 +166,7 @@ class TestWhatEndsAStoppedRun(RepoCase):
         self.assertEqual("Tests: green (observed by the gate).", delivery._test_health(ctx))
 
     def test_a_green_of_one_suite_of_it_does_not(self):
-        from claude_bestpractice import suites
+        from vibecode_bestway import suites
 
         ctx = self.ctx()
         evidence.record_green(ctx, ["jest"], suites.Suite("mobile", ("jest",), True))
@@ -312,7 +312,7 @@ class TestTheWordIsNotTheEndOfAName(unittest.TestCase):
     them without saying the word: «удали ветку feat/+merge» granted a merge."""
 
     def test_a_name_ending_in_the_word_grants_nothing(self):
-        from claude_bestpractice import config
+        from vibecode_bestway import config
 
         for said in ("удали ветку feat/+merge", "PATH=+merge", "docs/+merge is stale",
                      "branch fix-+merge", "user@+release", "issue #+merge"):
@@ -320,7 +320,7 @@ class TestTheWordIsNotTheEndOfAName(unittest.TestCase):
                 self.assertEqual({}, config.approvals_in(said))
 
     def test_the_word_itself_still_does(self):
-        from claude_bestpractice import config
+        from vibecode_bestway import config
 
         for said in ("+merge", "да, +merge", "ок (+merge)", "готово,+merge", "+merge +release",
                      "итог: +merge", "Готово. +merge"):

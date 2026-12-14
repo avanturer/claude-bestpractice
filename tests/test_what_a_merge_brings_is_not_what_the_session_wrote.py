@@ -27,7 +27,7 @@ from unittest import mock
 
 from helpers import add_origin, git, sid
 
-from claude_bestpractice import plan
+from vibecode_bestway import plan
 
 from test_bookkeeping_never_interrupts_a_turn import BookkeepingCase
 from test_gates import JUNIT_PASS, GateCase

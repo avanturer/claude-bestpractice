@@ -1,6 +1,6 @@
 """A run ended while it was being started is ended with its suite (#468 release, a flaky test).
 
-`claude-bp verify` turns SIGTERM into an interrupt that unwinds through the run, which kills the
+`vbw verify` turns SIGTERM into an interrupt that unwinds through the run, which kills the
 suite's group on the way out. A SIGTERM that arrived inside `subprocess.Popen`, once the suite was
 started and before the run held it, unwound past that: the command ended and the suite went on,
 seen under load as "the suite outlived the command". A signal is held while the run starts.
@@ -16,7 +16,7 @@ from unittest import mock
 
 from helpers import RepoCase, process_gone
 
-from claude_bestpractice import witness
+from vibecode_bestway import witness
 
 
 class TestASignalWhileStartingEndsTheSuite(RepoCase):

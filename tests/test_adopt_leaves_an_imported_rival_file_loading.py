@@ -1,4 +1,4 @@
-"""Card 0132: `claude-bp adopt` never offers a rival tool's file an instruction file imports.
+"""Card 0132: `vbw adopt` never offers a rival tool's file an instruction file imports.
 
 `competing_instructions` offered `.cursorrules` and `.windsurfrules` for `claudeMdExcludes`
 whatever loaded them. Claude Code 2.1.336 loads neither on its own, only where an instruction file
@@ -29,7 +29,7 @@ class TestAdoptLeavesAnImportedRivalFileLoading(RepoCase):
         self.write(".windsurfrules", rules_of(3180))
         self.commit("instructions")
 
-        proc = subprocess.run([sys.executable, str(BIN / "claude-bp"), "adopt", "--dry-run"],
+        proc = subprocess.run([sys.executable, str(BIN / "vbw"), "adopt", "--dry-run"],
                               capture_output=True, text=True, cwd=str(self.repo),
                               timeout=120, check=False)
         self.assertEqual(0, proc.returncode, proc.stdout + proc.stderr)

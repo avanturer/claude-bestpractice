@@ -1,7 +1,7 @@
 """An attempt git tracks in a linked tree is that tree's commit, ignored or not (card 0175).
 
 Repair 0046 moved every attempt out of a linked tree whose rules ignore the folder, tracked
-ones included: on a founder's clone twenty trees showed ` D .claude/claude-bestpractice/attempts/…`
+ones included: on a founder's clone twenty trees showed ` D .claude/vibecode-bestway/attempts/…`
 for files a merged pull request had committed, and the sweep kept every one of those trees as
 dirty. Repair 0081 puts them back from the tree's index and drops the copy 0046 left in the main
 checkout where it is the same file.
@@ -11,9 +11,9 @@ from __future__ import annotations
 
 from helpers import RepoCase, git
 
-from claude_bestpractice import migrate
+from vibecode_bestway import migrate
 
-_DIR = ".claude/claude-bestpractice/attempts"
+_DIR = ".claude/vibecode-bestway/attempts"
 _BODY = "---\ntitle: an older dead end\noutcome: failed\n---\n\nreconnect storms\n"
 
 
@@ -30,7 +30,7 @@ class TrackedAttemptCase(RepoCase):
         self.tree = self.add_worktree("topic")
 
     def ctx(self):
-        from claude_bestpractice.gitctx import resolve
+        from vibecode_bestway.gitctx import resolve
 
         return resolve(self.repo)
 

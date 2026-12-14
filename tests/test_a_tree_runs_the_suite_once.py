@@ -18,7 +18,7 @@ from pathlib import Path
 
 import helpers  # noqa: F401  (puts the plugin's library on the path)
 
-from claude_bestpractice.hostos import remove_tree
+from vibecode_bestway.hostos import remove_tree
 
 ROOT = Path(__file__).resolve().parent.parent
 

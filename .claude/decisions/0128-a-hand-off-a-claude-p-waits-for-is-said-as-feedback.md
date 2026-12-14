@@ -1,6 +1,6 @@
 ---
 title: A hand-off a claude -p waits for is said as feedback, and the founder's +nopr stands
-paths: plugin/lib/claude_bestpractice/hookio.py, plugin/bin/evidence-gate, plugin/lib/claude_bestpractice/pullrequest.py, plugin/lib/claude_bestpractice/config.py, plugin/lib/claude_bestpractice/founder.py
+paths: plugin/lib/vibecode_bestway/hookio.py, plugin/bin/evidence-gate, plugin/lib/vibecode_bestway/pullrequest.py, plugin/lib/vibecode_bestway/config.py, plugin/lib/vibecode_bestway/founder.py
 date: 2026-11-30
 ---
 

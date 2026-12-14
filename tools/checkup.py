@@ -45,11 +45,13 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parent.parent
 PLUGIN = ROOT / "plugin"
 sys.path.insert(0, str(PLUGIN / "lib"))
-from claude_bestpractice.rulescope import forget_session  # noqa: E402
+from vibecode_bestway import config, store  # noqa: E402
+from vibecode_bestway.formerly import VOICE as _VOICE_3X  # noqa: E402
+from vibecode_bestway.rulescope import forget_session  # noqa: E402
 SCENARIOS = ROOT / "tools" / "checkup_scenarios.py"
 GH_STUB = ROOT / "tools" / "checkup_gh.py"
 # The installed copy off, so every hook a session meets is this tree's.
-SETTINGS = json.dumps({"enabledPlugins": {"bestpractice@claude-bestpractice": False}})
+SETTINGS = json.dumps({"enabledPlugins": {"vibecode-bestway@vibecode-bestway": False}})
 JOBS = 2
 STEP_TIMEOUT = 900
 MAX_TURNS = 60
@@ -71,8 +73,8 @@ SCAFFOLD = "chore: scaffold the app, its tests and the make targets"
 
 # How Claude Code shows a hook's answer to a call: "PreToolUse:Bash hook error: <what it said>".
 _HOOK_SAID = re.compile(r"^\s*\w+(?::[\w.]+)? hook (?:blocking )?error[^:\n]*:\s*", re.I)
-_OURS = "claude-bestpractice:"
-_CRASHED = "claude-bestpractice: gate failed"
+_OURS = ("vibecode-bestway:", _VOICE_3X)
+_CRASHED = tuple(f"{voice} gate failed" for voice in _OURS)
 _HARNESS = ("Claude requested permissions", "haven't granted it", "Permission to use")
 _HOOK_TROUBLE = re.compile(r"hook\b.{0,40}\b(?:error|problem|fail|timed? ?out)", re.I | re.S)
 _TRACEBACK = "Traceback (most recent call last)"
@@ -351,7 +353,7 @@ def trouble(place: Place, logs: Path, name: str) -> list[str]:
     """What the plugin recorded against itself in the repository, and the issues it filed."""
     found = [f"the plugin filed an issue: {_first(' '.join(argv))[:160]}"
              for argv in _gh_calls(place) if argv[:2] == ["issue", "create"]]
-    defects = place.repo / ".git" / "claude-bestpractice" / "defects.jsonl"
+    defects = place.repo / ".git" / "vibecode-bestway" / "defects.jsonl"
     if defects.exists():
         shutil.copy(defects, logs / f"{name}.defects.jsonl")
         for line in defects.read_text().splitlines():
@@ -462,6 +464,11 @@ def build(scenario: dict, templates: dict, work: Path, logs: Path) -> Place:
     origin = work / "origins" / f"{scenario['name']}.git"
     _write_tree(repo, {**templates[scenario["template"]], **scenario.get("files", {})})
     subprocess.run(["git", "init", "-q", "-b", "main"], cwd=repo, check=True)
+    # Pinned full, as the doctor's repository is: an unpinned clone runs lite, where no merge is
+    # gated and the main checkout takes writes, and the scenarios check the gates that fire.
+    pinned = repo / ".git" / store.TIER_B_DIRNAME / config.PROFILE_FILE
+    pinned.parent.mkdir(parents=True, exist_ok=True)
+    pinned.write_text(json.dumps({config.PROFILE: config.FULL}), encoding="utf-8")
     _commit(repo)
     subprocess.run(["git", "clone", "-q", "--bare", str(repo), str(origin)], check=True)
     for args in (["remote", "add", "origin", str(origin)], ["fetch", "-q", "origin"],
@@ -483,9 +490,9 @@ def _session_var(name: str) -> bool:
 
 
 def _another_plugin_bin(entry: str) -> bool:
-    """A PATH entry holding another copy's `claude-bp`: a session would run that copy's commands."""
+    """A PATH entry holding another copy's `vbw`: a session would run that copy's commands."""
     path = Path(entry)
-    return (path / "claude-bp").exists() and path.resolve() != (PLUGIN / "bin").resolve()
+    return (path / "vbw").exists() and path.resolve() != (PLUGIN / "bin").resolve()
 
 
 def session_env(base: dict, stubs: Path) -> dict:
@@ -742,9 +749,9 @@ def main(argv: list[str] | None = None) -> int:
 
 
 def _started(args: argparse.Namespace) -> Run:
-    logs = Path(args.logs) if args.logs else Path(tempfile.mkdtemp(prefix="claude-bp-checkup-logs-"))
+    logs = Path(args.logs) if args.logs else Path(tempfile.mkdtemp(prefix="vbw-checkup-logs-"))
     logs.mkdir(parents=True, exist_ok=True)
-    work = Path(tempfile.mkdtemp(prefix="claude-bp-checkup-"))
+    work = Path(tempfile.mkdtemp(prefix="vbw-checkup-"))
     return Run(logs, work, session_env(dict(os.environ), _stubs(work)), Slots(max(1, args.jobs)), args)
 
 

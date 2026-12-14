@@ -1,6 +1,6 @@
 ---
 title: The trunk settles a pull request it names, and a log keeps what is read
-paths: plugin/lib/claude_bestpractice/pullrequest.py, plugin/lib/claude_bestpractice/board.py, plugin/lib/claude_bestpractice/store.py, plugin/lib/claude_bestpractice/evidence.py, plugin/lib/claude_bestpractice/plan.py
+paths: plugin/lib/vibecode_bestway/pullrequest.py, plugin/lib/vibecode_bestway/board.py, plugin/lib/vibecode_bestway/store.py, plugin/lib/vibecode_bestway/evidence.py, plugin/lib/vibecode_bestway/plan.py
 date: 2026-10-30
 ---
 

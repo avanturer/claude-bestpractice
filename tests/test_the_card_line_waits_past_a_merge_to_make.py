@@ -9,7 +9,7 @@ from __future__ import annotations
 
 from helpers import sid
 
-from claude_bestpractice import inbox, plan
+from vibecode_bestway import inbox, plan
 
 from test_a_merge_waiting_on_a_run import WaitingCase
 from test_bookkeeping_never_interrupts_a_turn import SAYS_WROTE, BookkeepingCase

@@ -25,13 +25,14 @@ from pathlib import Path
 from helpers import BIN, git, sid, stub_program
 from test_lite_keeps_the_pipeline_and_drops_the_time_costs import LiteCase, context_of
 
-from claude_bestpractice import config, editcheck, plan, quick, store
+from vibecode_bestway import config, editcheck, plan, quick, store
 
 SILENT = json.dumps({"continue": True, "suppressOutput": True})
 # What may load before a hook that has nothing to do leaves: the package itself, the handover to a newer
 # installed copy (decision 0102) and the reader of the event.
-BEFORE_THE_LIBRARY = {"claude_bestpractice", "claude_bestpractice.upgrade", "claude_bestpractice.hostos",
-                      "claude_bestpractice.quick"}
+# `formerly` holds names and nothing else: the handover reads the environment by both.
+BEFORE_THE_LIBRARY = {"vibecode_bestway", "vibecode_bestway.upgrade", "vibecode_bestway.hostos",
+                      "vibecode_bestway.quick", "vibecode_bestway.formerly"}
 CARD_WORDS = ("NEXT:", "IN FLIGHT:", "PAUSED:", "this session holds", "held no card", "CARD-MARK",
               "The work this window was doing")
 
@@ -42,7 +43,7 @@ def loaded(proc: subprocess.CompletedProcess) -> set[str]:
     for line in proc.stderr.splitlines():
         if line.startswith("import time:"):
             name = line.rsplit("|", 1)[-1].strip()
-            if name.startswith("claude_bestpractice"):
+            if name.startswith("vibecode_bestway"):
                 found.add(name)
     return found
 
@@ -82,14 +83,14 @@ class TestABatchWithNoEdit(HooksCase):
                                                      "new_string": "2"}, "tool_response": {}}
         proc = self.timed("pr-opened", self.batch(edit))
         self.assertEqual(0, proc.returncode, proc.stderr[-2000:])
-        self.assertIn("claude_bestpractice.editcheck", loaded(proc))
+        self.assertIn("vibecode_bestway.editcheck", loaded(proc))
 
     def test_an_event_of_one_call_is_read_by_the_library_as_before(self):
         self.lite()
         proc = self.timed("pr-opened", {"session_id": "S", "hook_event_name": "PostToolUse",
                                         "tool_name": "TaskStop", "tool_input": {}, "tool_response": {}})
         self.assertEqual(0, proc.returncode, proc.stderr[-2000:])
-        self.assertIn("claude_bestpractice.hookio", loaded(proc))
+        self.assertIn("vibecode_bestway.hookio", loaded(proc))
 
     def test_the_edit_tools_are_the_ones_the_linter_reads(self):
         self.assertEqual(editcheck.EDIT_TOOLS, quick.EDIT_TOOLS)
@@ -125,7 +126,7 @@ class TestTheStopUnderLite(HooksCase):
     def test_under_full_the_stop_loads_the_gate_as_before(self):
         self.started()
         proc = self.timed("evidence-gate-after-the-turn", self.turn_ends())
-        self.assertIn("claude_bestpractice.hookio", loaded(proc))
+        self.assertIn("vibecode_bestway.hookio", loaded(proc))
 
 
 class TestTheProfileReadEarly(HooksCase):
@@ -152,7 +153,7 @@ class TestTheProfileReadEarly(HooksCase):
     def test_only_a_clone_pinned_full_runs_full(self):
         # Card 0266: lite is the default since 3.6.0. A clone with no profile.json, one that does
         # not parse, or one naming anything but "full" runs lite; fuddy and the plugin's own
-        # repository are pinned by `claude-bp profile full`. The fixture pins full, so unpin first.
+        # repository are pinned by `vbw profile full`. The fixture pins full, so unpin first.
         kept = store.tier_b(self.ctx(), config.PROFILE_FILE)
         common = quick.common_dir(str(self.repo))
         for text, wanted in ((None, config.LITE), ('{"profile": "full"}', config.FULL),
@@ -213,7 +214,7 @@ class TestTheStartsCost(HooksCase):
         listed = [line for line in under_lite if line.startswith("worktree list")]
         self.assertLessEqual(len(listed), 4, under_lite)
         self.assertLess(len(under_lite), len(under_full) - 5, (under_lite, under_full))
-        self.assertEqual([], [line for line in under_lite if "claude-bestpractice/plan" in line])
+        self.assertEqual([], [line for line in under_lite if "vibecode-bestway/plan" in line])
 
 
 class ACardLeftFromFull(LiteCase):

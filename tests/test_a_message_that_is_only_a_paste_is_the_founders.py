@@ -17,7 +17,7 @@ import json
 from helpers import sid
 from test_gates import GateCase
 
-from claude_bestpractice import founder, plan, sessions, statements, verbatim
+from vibecode_bestway import founder, plan, sessions, statements, verbatim
 
 ASK = ("Сделай MCP-сервер для ЮKassa: платежи, возвраты и чеки по 54-ФЗ, ключи из окружения, "
        "тесты на каждый метод. Ниже спецификация API, которую надо покрыть целиком.")
@@ -131,7 +131,7 @@ class TestTheFirstWriteNamesItsWorkByThePaste(GateCase):
 
     def test_the_card_the_first_write_files_is_titled_by_the_paste(self):
         self.told_the_paste()
-        from claude_bestpractice import config
+        from vibecode_bestway import config
 
         config.set_key(self.ctx(), "require_worktree", False)
         config.set_key(self.ctx(), "protect_trunk", False)
@@ -146,7 +146,7 @@ class TestTheFirstWriteNamesItsWorkByThePaste(GateCase):
         self.assertNotIn(founder.PASTED, proc.stdout)
 
     def test_the_refusals_name_the_branch_and_the_tree_by_the_paste(self):
-        from claude_bestpractice import gitpolicy
+        from vibecode_bestway import gitpolicy
 
         said = "\n".join(gitpolicy.violations(self.ctx(), self.told_the_paste(), sid(self.repo, "s1")))
         self.assertIn("feat/сделай-mcp-сервер-для", said)

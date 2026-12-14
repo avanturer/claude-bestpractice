@@ -20,11 +20,11 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "lib"))
 # An old copy's command runs the newest installed copy's instead, so a chat started
 # before an update is gated by the version on disk (decision 0102).
-from claude_bestpractice import upgrade as _upgrade  # noqa: E402
+from vibecode_bestway import upgrade as _upgrade  # noqa: E402
 
 _upgrade.handover(Path(__file__))
 
-from claude_bestpractice import quick  # noqa: E402
+from vibecode_bestway import quick  # noqa: E402
 
 _began = time.time()
 _raw = quick.payload()
@@ -41,7 +41,7 @@ def _the_gate() -> None:
     # the plugin stands down here.
     language = quick.reply_to_restate(_raw)
     if language:
-        from claude_bestpractice import config, hookio
+        from vibecode_bestway import config, hookio
 
         try:
             enforcing = config.enforcing(hookio.repo(str(_raw.get("cwd") or "")))[0]
@@ -70,7 +70,7 @@ except SystemExit as _done:
         _agents = quick.worth_keeping_warm(_raw)
         if _agents:
             try:
-                from claude_bestpractice import keepalive
+                from vibecode_bestway import keepalive
 
                 keepalive.hold(_raw, _agents, stopped_at=_began, offset=_offset, since=_began)
             except Exception:  # noqa: BLE001 - a wait that breaks leaves the gate's answer as it was

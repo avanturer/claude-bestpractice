@@ -27,7 +27,7 @@ from unittest import mock
 
 from helpers import REPO_ROOT, RepoCase, gate_module
 
-from claude_bestpractice import hookio, pullrequest, rulescope, search, shellcmd, sqlscan, vouch
+from vibecode_bestway import hookio, pullrequest, rulescope, search, shellcmd, sqlscan, vouch
 
 MERGE = "gh pr merge 1"
 # Each construct that nests, as what opens one level and what closes it around `MERGE`.
@@ -82,7 +82,7 @@ class BoundedCase(RepoCase):
     def setUp(self) -> None:
         super().setUp()
         self.gate = gate_module("pre-tool")
-        self.tier_b = self.repo / ".git" / "claude-bestpractice"
+        self.tier_b = self.repo / ".git" / "vibecode-bestway"
         self.context = self.ctx()
         # gh's own alias table is the founder's machine; none here.
         patcher = mock.patch.object(pullrequest, "_gh_alias_list", return_value={})
@@ -131,7 +131,7 @@ class TestNestingIsReadAsUnreadable(BoundedCase):
         """Past the bound the state gate cannot tell which command names the file, so a line that
         spells a guarded file anywhere is read as writing it (decision 0141's honest mistake);
         a line too deep that names none is left to the other gates."""
-        named = "$(" * 40 + "rm .claude/claude-bestpractice/config.json" + ")" * 40
+        named = "$(" * 40 + "rm .claude/vibecode-bestway/config.json" + ")" * 40
         self.assertNotEqual("", self.gate.guarded_state_named(named, self.repo, self.tier_b, [self.repo]))
         quiet = "$(" * 40 + "echo hi" + ")" * 40
         self.assertEqual("", self.gate.guarded_state_named(quiet, self.repo, self.tier_b, [self.repo]))
@@ -225,7 +225,7 @@ class TestOtherInputIsWalkedWithoutRecursion(unittest.TestCase):
 # ---------------------------------------------------------------------------------------------
 # Recurrence guards: the class is found by reading the code, not by waiting for an input.
 
-LIB = REPO_ROOT / "plugin" / "lib" / "claude_bestpractice"
+LIB = REPO_ROOT / "plugin" / "lib" / "vibecode_bestway"
 BIN = REPO_ROOT / "plugin" / "bin"
 
 # Every recursion in the plugin, by module and the functions of its cycle, with what bounds it:
@@ -383,7 +383,7 @@ PATHS_NOT_PROGRAMS = {
     ("mergecheck", "_not_logic_by_name"),
     ("worktree", "_copies_of_the_ledger"),
     ("defects", "_shorten"),
-    ("claude-bp-doctor", "check_hooks_wiring"),
+    ("vbw-doctor", "check_hooks_wiring"),
     ("shellcmd", "program_name"),
 }
 

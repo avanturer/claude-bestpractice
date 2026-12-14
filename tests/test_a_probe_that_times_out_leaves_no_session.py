@@ -18,7 +18,7 @@ from unittest import mock
 
 from test_a_rule_probe_leaves_no_session import OTHER, ProbeCase
 
-from claude_bestpractice import rulescope
+from vibecode_bestway import rulescope
 
 STUB = """#!{python}
 import os, re, sys, time

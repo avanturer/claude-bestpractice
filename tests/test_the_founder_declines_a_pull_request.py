@@ -14,7 +14,7 @@ from helpers import git
 from test_gates import GateCase
 from test_pullrequest import PRCase, TranscriptCase
 
-from claude_bestpractice import config, evidence, founder, pullrequest, verbatim
+from vibecode_bestway import config, evidence, founder, pullrequest, verbatim
 
 DEMAND = "Open it now"
 
@@ -120,8 +120,8 @@ class TestItIsFiledWhereTheStopGateJudges(StopCase):
         the tree made for it had `+nopr` filed under main, and the Stop gate, judging the tree
         (#213), demanded a pull request anyway."""
         from helpers import sid
-        from claude_bestpractice import worktree
-        from claude_bestpractice.gitctx import resolve
+        from vibecode_bestway import worktree
+        from vibecode_bestway.gitctx import resolve
 
         self.finished()
         git(["branch", "-f", "origin/main", "HEAD"], self.repo)

@@ -12,9 +12,9 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT / "plugin" / "lib"))
 
-from claude_bestpractice import config  # noqa: E402
+from vibecode_bestway import config  # noqa: E402
 
-SOURCE = ROOT / "plugin" / "lib" / "claude_bestpractice" / "config.py"
+SOURCE = ROOT / "plugin" / "lib" / "vibecode_bestway" / "config.py"
 
 
 class EveryConfigKeySaysWhatItDoes(unittest.TestCase):

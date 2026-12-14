@@ -10,7 +10,7 @@ from __future__ import annotations
 
 from unittest import mock
 
-from claude_bestpractice import gitctx, pullrequest
+from vibecode_bestway import gitctx, pullrequest
 
 from test_two_trees_on_one_file_are_a_merge_to_expect import TreesCase
 

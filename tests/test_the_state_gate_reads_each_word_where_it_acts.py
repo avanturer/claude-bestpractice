@@ -5,7 +5,7 @@ Four answers `plugin/bin/pre-tool` gave wrong on 2.29.4, each asked here as the 
 - A guarded file named glued to its long option (`git diff --output=<file>`,
   `sort --output=<file>`) is written, and was let through; the spaced spelling is refused.
 - A redirection on a `git -C <dir>` line is opened by the shell, from where the shell stands, and
-  was judged from `<dir>`: `git -C sub log > ../.claude/claude-bestpractice/config.json` writes
+  was judged from `<dir>`: `git -C sub log > ../.claude/vibecode-bestway/config.json` writes
   outside the repository and was refused.
 - An `O` inside the value an option takes stuck to it (`git log -SOME`, `git commit -m'Our
   change'`) was read as git's `-O` door, and a read of the state was refused.
@@ -19,8 +19,8 @@ from __future__ import annotations
 
 from test_gates import GateCase
 
-STATE = ".claude/claude-bestpractice"
-TIER_B = ".git/claude-bestpractice"
+STATE = ".claude/vibecode-bestway"
+TIER_B = ".git/vibecode-bestway"
 
 
 class StateGateCase(GateCase):
@@ -89,7 +89,7 @@ class TestAGitCThatLeavesTheTreeAsItIs(StateGateCase):
         self.assertEqual([], self.wrong(
             refused=("git -C .claude pull",
                      "git -C .claude clean -fdX",
-                     "git -C .claude checkout -- claude-bestpractice/config.json"),
+                     "git -C .claude checkout -- vibecode-bestway/config.json"),
             let_through=("git -C .claude fetch origin",
                          "git -C .claude push origin HEAD:refs/heads/x")))
 

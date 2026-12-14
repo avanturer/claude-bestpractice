@@ -2,12 +2,12 @@
 
 Measured 06.12-07.12 in ror2_mods (lite, Windows, 2.32.0): the main session wrote 110 files and no card
 was ever claimed. The founder, 07.12: under lite a write claims no card on its own; the session or
-the planner makes and claims one (`claude-bp-plan add`/`claim`, the planner's spec on the card), and
+the planner makes and claims one (`vbw-plan add`/`claim`, the planner's spec on the card), and
 nothing demands a card for a write. So under lite a write without a card is let through, the Stop
 asks for none and the start nudges toward none.
 
 Card 0236 reverses the planner's flow under lite, by the founder's word on 07.12: «lite режим без
-карточек». Under lite `claude-bp-plan add` makes no card and `claude-bp freeze` freezes nothing, each
+карточек». Under lite `vbw-plan add` makes no card and `vbw freeze` freezes nothing, each
 saying so in one line and exiting 0; under full the flow — add, claim, freeze a failing test, show —
 works as before.
 """
@@ -23,7 +23,7 @@ from helpers import BIN, sid
 from test_lite_keeps_the_pipeline_and_drops_the_time_costs import LiteCase, context_of
 from test_the_tests_are_frozen_before_the_code import NEW_SYMBOL, _pytest_runs
 
-from claude_bestpractice import plan
+from vibecode_bestway import plan
 
 SESSION = "S"
 # A package with one function and a conftest that puts it on the import path.
@@ -81,7 +81,7 @@ class TestAWriteUnderLite(LiteCards):
         self.assertNotIn("block", stop.stdout, stop.stdout)
         self.assertNotIn("card", stop.stdout.lower(), stop.stdout)
         said = self.started(SESSION)
-        self.assertNotIn("claude-bp-plan claim", said, said)
+        self.assertNotIn("vbw-plan claim", said, said)
         self.assertNotIn("no card covers", said, said)
 
 
@@ -89,22 +89,22 @@ class TestThePlannersFlowUnderLite(LiteCards):
 
     def test_add_makes_no_card_and_freeze_freezes_nothing(self):
         self.started(SESSION)
-        for line in ('claude-bp-plan add "The new symbol" --paths app/core.py,tests/test_new.py '
-                     '--done-when "new() is 2"', "claude-bp freeze 0001 tests/test_new.py"):
+        for line in ('vbw-plan add "The new symbol" --paths app/core.py,tests/test_new.py '
+                     '--done-when "new() is 2"', "vbw freeze 0001 tests/test_new.py"):
             proc = self.call("Bash", {"command": line}, SESSION)
             self.assertNotEqual("deny", self.hook_decision(proc), f"{line}: {proc.stdout}")
 
-        added = self.cli("claude-bp-plan", "add", "The new symbol", "--paths", "app/core.py,tests/test_new.py",
+        added = self.cli("vbw-plan", "add", "The new symbol", "--paths", "app/core.py,tests/test_new.py",
                          "--done-when", "new() is 2")
         self.assertEqual(0, added.returncode, added.stdout + added.stderr)
         self.assertEqual(1, len(added.stdout.strip().splitlines()), added.stdout)
         self.assertEqual([], plan.load_all(self.ctx()), "lite made a card")
 
         self.write("tests/test_new.py", NEW_SYMBOL)
-        frozen = self.cli("claude-bp", "freeze", "0001", "tests/test_new.py")
+        frozen = self.cli("vbw", "freeze", "0001", "tests/test_new.py")
         self.assertEqual(0, frozen.returncode, frozen.stdout + frozen.stderr)
         self.assertEqual(1, len(frozen.stdout.strip().splitlines()), frozen.stdout)
-        shown = self.cli("claude-bp", "freeze")
+        shown = self.cli("vbw", "freeze")
         self.assertNotIn("frozen for card", shown.stdout, shown.stdout + shown.stderr)
 
 
@@ -117,22 +117,22 @@ class TestThePlannersFlowUnderFull(LiteCards):
 
     def test_add_claim_freeze_and_show_work(self):
         self.started(SESSION)
-        added = self.cli("claude-bp-plan", "add", "The new symbol", "--paths", "app/core.py,tests/test_new.py",
+        added = self.cli("vbw-plan", "add", "The new symbol", "--paths", "app/core.py,tests/test_new.py",
                          "--done-when", "new() is 2")
         self.assertEqual(0, added.returncode, added.stdout + added.stderr)
         card_id = next(task.id for task in plan.load_all(self.ctx()) if task.title == "The new symbol")
-        claimed = self.cli("claude-bp-plan", "claim", card_id)
+        claimed = self.cli("vbw-plan", "claim", card_id)
         self.assertEqual(0, claimed.returncode, claimed.stdout + claimed.stderr)
         self.assertEqual(sid(self.repo, SESSION), plan.find(self.ctx(), card_id).owner)
 
         self.write("tests/test_new.py", NEW_SYMBOL)
-        frozen = self.cli("claude-bp", "freeze", card_id, "tests/test_new.py")
+        frozen = self.cli("vbw", "freeze", card_id, "tests/test_new.py")
         self.assertEqual(0, frozen.returncode, frozen.stdout + frozen.stderr)
-        shown = self.cli("claude-bp", "freeze")
+        shown = self.cli("vbw", "freeze")
         self.assertIn(f"frozen for card {card_id}", shown.stdout, shown.stdout + shown.stderr)
         self.assertIn("tests/test_new.py", shown.stdout)
 
-        card_said = self.cli("claude-bp-plan", "show", card_id)
+        card_said = self.cli("vbw-plan", "show", card_id)
         self.assertEqual(0, card_said.returncode, card_said.stderr)
         self.assertIn("The new symbol", card_said.stdout)
         self.assertIn("new() is 2", card_said.stdout)

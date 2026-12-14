@@ -1,6 +1,6 @@
 ---
 title: A push that writes the trunk is refused, however the line names it
-paths: plugin/lib/claude_bestpractice/gitpolicy.py
+paths: plugin/lib/vibecode_bestway/gitpolicy.py
 date: 2026-11-11
 ---
 

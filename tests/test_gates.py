@@ -21,7 +21,7 @@ from pathlib import Path
 import forked_hook
 from helpers import BIN, RepoCase, git, sid
 
-from claude_bestpractice import plan
+from vibecode_bestway import plan
 
 JUNIT_PASS = '<?xml version="1.0"?><testsuite name="s" tests="4" failures="0" errors="0"></testsuite>'
 
@@ -33,7 +33,7 @@ class GateCase(RepoCase):
 
     def after_prompts(self, *prompts: str):
         """Drive the real hook once per prompt and return the session record."""
-        from claude_bestpractice import sessions, plan
+        from vibecode_bestway import sessions, plan
 
         self.start()
         for prompt in prompts:
@@ -62,7 +62,7 @@ class GateCase(RepoCase):
 
     def carded(self, session_id: str = "s1") -> list[str]:
         """The files the cards this session holds name."""
-        from claude_bestpractice import plan
+        from vibecode_bestway import plan
 
         return [path for card in plan.held_by(self.ctx(), sid(self.repo, session_id))
                 for path in card.paths]
@@ -97,7 +97,7 @@ class TestSessionStart(GateCase):
 
     def test_registers_the_session(self):
         self.start("registered")
-        from claude_bestpractice import sessions
+        from vibecode_bestway import sessions
 
         self.assertIsNotNone(sessions.get(self.ctx(), sid(self.repo, "registered")))
 
@@ -110,7 +110,7 @@ class TestSessionStart(GateCase):
     def test_baseline_survives_a_restart(self):
         """A resume must not move the review anchor."""
         self.start("keeper")
-        from claude_bestpractice import sessions
+        from vibecode_bestway import sessions
 
         first = sessions.get(self.ctx(), sid(self.repo, "keeper")).baseline_commit
         self.write("noise.py", "x = 1\n")
@@ -146,7 +146,7 @@ class TestPromptCapture(GateCase):
                 "prompt": "Fix the login bug in src/auth.py",
             },
         )
-        from claude_bestpractice import sessions
+        from vibecode_bestway import sessions
 
         rec = sessions.get(self.ctx(), sid(self.repo, "s1"))
         self.assertEqual(rec.task_statement, "Fix the login bug in src/auth.py")
@@ -191,7 +191,7 @@ class TestPromptCapture(GateCase):
         The block says of itself that it "may or may not be related to the current task",
         which is a definition of not being it.
         """
-        from claude_bestpractice import evidence, sessions
+        from vibecode_bestway import evidence, sessions
 
         self.start()
         self.gate(
@@ -216,7 +216,7 @@ class TestPromptCapture(GateCase):
         passes every "is this a real path" test there is. It would silently become the
         task scope, and then every other file in the change is drift.
         """
-        from claude_bestpractice import sessions
+        from vibecode_bestway import sessions
 
         self.write("opened.py", "x = 1\n")
         self.start()
@@ -241,7 +241,7 @@ class TestPromptCapture(GateCase):
         paths are compared against repository-relative names, so one that is not in the
         repository cannot match anything and turns the check into "all of it is drift".
         """
-        from claude_bestpractice import sessions
+        from vibecode_bestway import sessions
 
         self.start()
         self.gate(
@@ -277,7 +277,7 @@ class TestPromptCapture(GateCase):
                 "prompt": "make it faster, e.g. by caching things.",
             },
         )
-        from claude_bestpractice import sessions
+        from vibecode_bestway import sessions
 
         self.assertEqual(sessions.get(self.ctx(), sid(self.repo, "s1")).task_paths, [])
 
@@ -338,7 +338,7 @@ class TestTheCeilingCountsWorkRatherThanAttempts(GateCase):
         for _ in range(4):
             # Refused by the protected-state rule: an attempt this gate blocked is not
             # work the session did.
-            self.assertEqual("deny", self.decide("rm -rf .claude/claude-bestpractice"))
+            self.assertEqual("deny", self.decide("rm -rf .claude/vibecode-bestway"))
         self.assertEqual("allow", self.decide("git status --short"))
 
     def test_the_message_names_the_key_that_raises_it(self):
@@ -347,7 +347,7 @@ class TestTheCeilingCountsWorkRatherThanAttempts(GateCase):
         self.decide("git status --short")
         said = self.reason("git status --short")
         self.assertIn("max_tool_calls", said)
-        self.assertIn("claude-bp set max_tool_calls", said)
+        self.assertIn("vbw set max_tool_calls", said)
 
     def test_the_command_that_raises_it_is_not_itself_refused(self):
         """A ceiling that also refuses the one command that lifts it is not a ceiling, it
@@ -356,7 +356,7 @@ class TestTheCeilingCountsWorkRatherThanAttempts(GateCase):
         self.start()
         self.decide("git status --short")
         self.assertEqual("deny", self.decide("git status --short"))
-        self.assertEqual("allow", self.decide(f"{BIN / 'claude-bp'} set max_tool_calls 50"))
+        self.assertEqual("allow", self.decide(f"{BIN / 'vbw'} set max_tool_calls 50"))
 
     def test_the_founders_word_lifts_it_end_to_end(self):
         self.configure(max_tool_calls=1)
@@ -368,7 +368,7 @@ class TestTheCeilingCountsWorkRatherThanAttempts(GateCase):
             "prompt": "это длинная измерительная сессия, max_tool_calls 500",
         })
         proc = subprocess.run(
-            [sys.executable, str(BIN / "claude-bp"), "set", "max_tool_calls", "500"],
+            [sys.executable, str(BIN / "vbw"), "set", "max_tool_calls", "500"],
             capture_output=True, text=True, cwd=str(self.repo), timeout=120,
         )
         self.assertEqual(0, proc.returncode, proc.stderr)
@@ -460,7 +460,7 @@ class TestAHarnessBlockIsNeverTheTask(GateCase):
             "session_id": "s1", "hook_event_name": "UserPromptSubmit",
             "prompt": self.NOTIFICATION,
         })
-        from claude_bestpractice import sessions
+        from vibecode_bestway import sessions
 
         record = sessions.get(self.ctx(), sid(self.repo, "s1"))
         self.assertEqual(real, record.task_statement)
@@ -473,7 +473,7 @@ class TestAHarnessBlockIsNeverTheTask(GateCase):
             "session_id": "s1", "hook_event_name": "UserPromptSubmit",
             "prompt": self.NOTIFICATION,
         })
-        from claude_bestpractice import sessions
+        from vibecode_bestway import sessions
 
         self.assertEqual("", sessions.get(self.ctx(), sid(self.repo, "s1")).task_statement)
 
@@ -492,7 +492,7 @@ class TestTheGateDoesNotQuoteItselfAsTheTask(GateCase):
         loader.exec_module(pc)
 
         feedback = (
-            "claude-bestpractice: Scope drift: a.py, b.py were modified but the task did "
+            "vibecode-bestway: Scope drift: a.py, b.py were modified but the task did "
             "not mention them.\nTask was: перепиши импортер"
         )
         self.assertTrue(pc.is_harness_block(feedback))
@@ -505,9 +505,9 @@ class TestTheGateDoesNotQuoteItselfAsTheTask(GateCase):
                                      "hook_event_name": "UserPromptSubmit", "prompt": real})
         self.gate("prompt-capture", {
             "session_id": "s1", "cwd": str(self.repo), "hook_event_name": "UserPromptSubmit",
-            "prompt": "claude-bestpractice: Scope drift: 140 files were modified…",
+            "prompt": "vibecode-bestway: Scope drift: 140 files were modified…",
         })
-        from claude_bestpractice import sessions
+        from vibecode_bestway import sessions
 
         self.assertEqual(real, sessions.get(self.ctx(), sid(self.repo, "s1")).task_statement)
 
@@ -563,7 +563,7 @@ class TestWhatCompactionDestroysIsHandedBack(GateCase):
     def test_the_goal_the_plan_and_the_dead_ends_all_come_back(self):
         """A restored window needs the shape of the work, not the last few turns: what this
         session is for, what it learned, and which approaches are already dead."""
-        from claude_bestpractice import attempts, hookio, plan
+        from vibecode_bestway import attempts, hookio, plan
 
         self.start()
         ctx = self.ctx()
@@ -589,7 +589,7 @@ class TestWhatCompactionDestroysIsHandedBack(GateCase):
         attempt log by `board.render` instead, keyed on this session's own subject. The
         property is unchanged and is asserted here against the payload that now carries it.
         """
-        from claude_bestpractice import attempts
+        from vibecode_bestway import attempts
 
         self.start()
         attempts.record(self.ctx(), "an approach", "why it failed", ["a.py"])
@@ -612,7 +612,7 @@ class TestWhatCompactionDestroysIsHandedBack(GateCase):
         and never the body, and the body is what the compaction demand tells the session
         to write.
         """
-        from claude_bestpractice import plan
+        from vibecode_bestway import plan
 
         self.start()
         ctx = self.ctx()
@@ -641,7 +641,7 @@ class TestWhatCompactionDestroysIsHandedBack(GateCase):
         same defect `knowledge._to_line_boundary` removes, three hundred lines away in the
         same change.
         """
-        from claude_bestpractice import plan
+        from vibecode_bestway import plan
 
         paths = [f"services/ingest/pipeline/stage_{n}/transform_and_validate.py"
                  for n in range(10)]
@@ -720,9 +720,9 @@ class TestWhatCompactionDestroysIsHandedBack(GateCase):
         self.assertNotIn("command-", opening)
 
     def test_a_session_starting_on_its_card_is_told_what_finishes_it(self):
-        """#432. A card filed with `claude-bp-plan add --done-when` and no body: the start of
+        """#432. A card filed with `vbw-plan add --done-when` and no body: the start of
         the session holding it named its id and title, and never the condition agreed on."""
-        from claude_bestpractice import plan
+        from vibecode_bestway import plan
 
         self.start()
         ctx = self.ctx()
@@ -739,7 +739,7 @@ class TestWhatCompactionDestroysIsHandedBack(GateCase):
     def test_a_card_filed_without_a_body_comes_back_with_what_finishes_it(self):
         """#424. A card filed with no body printed `(no detail)` as its detail, and the one
         line saying when the work is finished was never carried."""
-        from claude_bestpractice import plan
+        from vibecode_bestway import plan
 
         self.long_session()
         ctx = self.ctx()
@@ -786,7 +786,7 @@ class TestEverySourceThatStartsASessionReachesTheGate(GateCase):
                 )
 
     def test_a_forked_session_registers_and_is_handed_the_board(self):
-        from claude_bestpractice import sessions
+        from vibecode_bestway import sessions
 
         proc = self.gate("session-start", {"session_id": "forked", "source": "fork",
                                            "hook_event_name": "SessionStart"})
@@ -816,7 +816,7 @@ class TestTheCompactionIsNeverBlocked(GateCase):
                                         "trigger": trigger, "cwd": str(self.repo), **extra})
 
     def checkpoints(self) -> list:
-        return list((self.repo / ".claude" / "claude-bestpractice" / "checkpoints").iterdir())
+        return list((self.repo / ".claude" / "vibecode-bestway" / "checkpoints").iterdir())
 
     def test_a_session_that_did_work_still_gets_its_compaction(self):
         self.start()
@@ -893,7 +893,7 @@ class TestTheNotesAreAskedForOnceAtStop(GateCase):
         machine without pytest installed. A fixture whose verdict depends on what is
         installed proves nothing either.
         """
-        from claude_bestpractice import sessions
+        from vibecode_bestway import sessions
 
         self.configure(test_command=[
             sys.executable, "-m", "unittest", "discover", "-s", "tests", "-p", "test_*.py",
@@ -930,7 +930,7 @@ class TestTheNotesAreAskedForOnceAtStop(GateCase):
         """The whole reason it is not a `block`. A blocked Stop is counted, and the fourth
         one files a permanent failed attempt and an UNVERIFIED finish against work that
         passed — which would make asking for notes more expensive than never asking."""
-        from claude_bestpractice import sessions, store
+        from vibecode_bestway import sessions, store
 
         self.a_long_verified_turn()
         proc = self.stop()
@@ -963,7 +963,7 @@ class TestTheNotesAreAskedForOnceAtStop(GateCase):
         """The ask ends the hook, so what `_allow` does was skipped: a turn refused twice and
         then fixed kept both blocks on the counter, and its lease stayed held against every
         sibling."""
-        from claude_bestpractice import sessions
+        from vibecode_bestway import sessions
 
         self.a_long_verified_turn()
         me = sid(self.repo, "s1")
@@ -989,7 +989,7 @@ class TestTheNotesAreAskedForOnceAtStop(GateCase):
         self.assertEqual("", self.asked(self.stop()))
 
     def test_a_session_that_wrote_its_dead_ends_down_is_left_alone(self):
-        from claude_bestpractice import attempts
+        from vibecode_bestway import attempts
 
         self.a_long_verified_turn()
         attempts.record(self.ctx(), title="the fast path", why="it deadlocked on the lease",
@@ -1019,7 +1019,7 @@ class TestTheNotesAreAskedForOnceAtStop(GateCase):
         self.start()
         self.claim_a_task("s1", "feature.py")
         self.write("feature.py", "x = 1\n")
-        from claude_bestpractice import sessions
+        from vibecode_bestway import sessions
 
         sessions.touch(self.ctx(), sid(self.repo, "s1"), tool_calls=99)
         self.a_red_suite()
@@ -1035,7 +1035,7 @@ class TestTheNotesAreAskedForOnceAtStop(GateCase):
 
     def test_every_command_it_names_is_one_that_exists(self):
         """The version of this demand that lived in the compaction hook spent the session's
-        one interruption on `claude-bp-attempt record` — not a subcommand, the verb is
+        one interruption on `vbw-attempt record` — not a subcommand, the verb is
         `add` — on `claim` to write a body it cannot write, and on a decision-drafts
         command (gone since 2.29.0), which gave a model no way to file anything at all.
 
@@ -1049,7 +1049,7 @@ class TestTheNotesAreAskedForOnceAtStop(GateCase):
         self.a_long_verified_turn()
         said = self.asked(self.stop())
 
-        named = set(re.findall(r"claude-bp-[a-z]+(?:\s+[a-z]+)?", said))
+        named = set(re.findall(r"vbw-[a-z]+(?:\s+[a-z]+)?", said))
         self.assertTrue(named, "the demand named no command at all")
         for phrase in sorted(named):
             cli, _, sub = phrase.partition(" ")
@@ -1167,7 +1167,7 @@ class TestPreTool(GateCase):
         The duplicate in the report was wired into three entry points and committed twice
         before anyone saw it, because nothing spoke while it was still one file (#103).
         """
-        from claude_bestpractice import plan
+        from vibecode_bestway import plan
 
         self.start()
         plan.add(self.ctx(), "a task the ledger already holds", done_when="stated", paths=["src/app.py"])
@@ -1228,7 +1228,7 @@ class TestPreTool(GateCase):
         self.start("beta")
         self.gate("pre-tool", self.edit_event("alpha", "src/shared.py"))
 
-        from claude_bestpractice import sessions
+        from vibecode_bestway import sessions
 
         self.assertEqual(sessions.leases_held_by(self.ctx(), sid(self.repo, "alpha")), ["src/shared.py"])
         self.stop("alpha")  # nothing changed, so the gate allows and releases
@@ -1240,7 +1240,7 @@ class TestPreTool(GateCase):
         merges — refusing there guarded a risk the worktree rule had already removed, and
         it cost a real session twenty minutes on a path whose holder had committed and
         moved on (#163). The overlap is still worth knowing, so both sides are told."""
-        from claude_bestpractice import inbox
+        from vibecode_bestway import inbox
 
         tree = self.add_worktree("sibling")
         self.start("alpha")
@@ -1263,7 +1263,7 @@ class TestPreTool(GateCase):
     def test_a_commit_ends_this_sessions_claims(self):
         """A committed file is not being edited, and holding it is a false statement about
         the world that costs a sibling the rest of the TTL."""
-        from claude_bestpractice import sessions
+        from vibecode_bestway import sessions
 
         self.start("alpha")
         self.start("beta")
@@ -1281,7 +1281,7 @@ class TestPreTool(GateCase):
 
     def test_dead_session_lease_does_not_block_forever(self):
         """One crashed session must not poison a path permanently."""
-        from claude_bestpractice import sessions
+        from vibecode_bestway import sessions
 
         ctx = self.ctx()
         sessions.register(
@@ -1314,7 +1314,7 @@ class TestPreTool(GateCase):
                 "tool_input": {"file_path": str(self.repo / "src" / "x.py"), "new_string": "y = 2"},
             },
         )
-        from claude_bestpractice import sessions
+        from vibecode_bestway import sessions
 
         self.assertIn("src/x.py", sessions.get(self.ctx(), sid(self.repo, "s1")).last_touched)
 
@@ -1392,7 +1392,7 @@ class TestEvidenceGate(GateCase):
         self.start()
         self.write("feature.py", "x = 1\n")
 
-        from claude_bestpractice import attempts, board, evidence, store
+        from vibecode_bestway import attempts, board, evidence, store
 
         codes = [self.stop().returncode for _ in range(evidence.MAX_CONSECUTIVE_BLOCKS + 1)]
         self.assertEqual(codes[: evidence.MAX_CONSECUTIVE_BLOCKS], [2] * evidence.MAX_CONSECUTIVE_BLOCKS)
@@ -1489,7 +1489,7 @@ class TestEvidenceGate(GateCase):
         self.commit("committed, and nothing to compare it against")
         git(["branch", "-m", "wip/no-trunk-here"], self.repo)
 
-        from claude_bestpractice import gitctx
+        from vibecode_bestway import gitctx
 
         self.assertEqual("", gitctx.trunk(self.ctx()).name,
                          "precondition: the trunk has to be genuinely undiscoverable")
@@ -1499,7 +1499,7 @@ class TestEvidenceGate(GateCase):
     def test_an_unanswered_question_holds_the_turn(self):
         """The same shape as an open pull request and an unlisted change: something a
         sibling is waiting on that the session can otherwise walk straight past."""
-        from claude_bestpractice import inbox
+        from vibecode_bestway import inbox
 
         self.start()
         self.claim_a_task("s1", "feature.py")
@@ -1511,10 +1511,10 @@ class TestEvidenceGate(GateCase):
         proc = self.stop()
         self.assertEqual(2, proc.returncode)
         self.assertIn("unanswered", proc.stderr)
-        self.assertIn("claude-bp answer", proc.stderr, "a refusal must name the way through")
+        self.assertIn("vbw answer", proc.stderr, "a refusal must name the way through")
 
     def test_answering_it_lets_the_turn_end(self):
-        from claude_bestpractice import inbox
+        from vibecode_bestway import inbox
 
         self.start()
         self.claim_a_task("s1", "feature.py")
@@ -1558,7 +1558,7 @@ class TestEvidenceGate(GateCase):
     def test_a_plain_fact_does_not_hold_the_turn(self):
         """Most of what this channel carries needs no reply, and a channel that stops a
         turn for every one of them is a channel the founder switches off."""
-        from claude_bestpractice import inbox
+        from vibecode_bestway import inbox
 
         self.start()
         self.claim_a_task("s1", "feature.py")
@@ -1576,7 +1576,7 @@ class TestEvidenceGate(GateCase):
         self.write("feature.py", "x = 1\n")
         task = plan.add(self.ctx(), "what this turn is doing", paths=["feature.py"], done_when="stated")
         claimed = subprocess.run(
-            [sys.executable, str(BIN / "claude-bp-plan"), "claim", task.id],
+            [sys.executable, str(BIN / "vbw-plan"), "claim", task.id],
             capture_output=True, text=True, cwd=str(self.repo), timeout=60,
             env={**os.environ, "CLAUDE_CODE_SESSION_ID": "s1"},
         )
@@ -1595,7 +1595,7 @@ class TestEvidenceGate(GateCase):
         self.configure(test_command=[sys.executable, "-c", "print('1 passed')"])
         self.assertEqual(self.stop().returncode, 0)
 
-        from claude_bestpractice import sessions
+        from vibecode_bestway import sessions
 
         rec = sessions.get(self.ctx(), sid(self.repo, "s1"))
         self.assertEqual(rec.tool_signatures.get("_consecutive_blocks"), 0)
@@ -1613,7 +1613,7 @@ class TestATreeLetGoStaysLetGo(GateCase):
         self.write("feature.py", "x = 1\n")
 
     def let_go(self) -> None:
-        from claude_bestpractice import evidence
+        from vibecode_bestway import evidence
 
         codes = [self.stop().returncode for _ in range(evidence.MAX_CONSECUTIVE_BLOCKS + 1)]
         self.assertEqual(0, codes[-1], "precondition: the ceiling let the tree go")
@@ -1627,7 +1627,7 @@ class TestATreeLetGoStaysLetGo(GateCase):
     def test_let_go_inside_one_turn_is_remembered_too(self):
         """The ceiling as it fires in the live loop: one message, every Stop after the first
         flagged `stop_hook_active`."""
-        from claude_bestpractice import evidence
+        from vibecode_bestway import evidence
 
         for attempt in range(evidence.MAX_CONSECUTIVE_BLOCKS + 1):
             last = self.stop(stop_hook_active=attempt > 0)
@@ -1642,7 +1642,7 @@ class TestATreeLetGoStaysLetGo(GateCase):
         self.assertEqual(before, self.ran())
 
     def test_it_is_filed_nowhere(self):
-        from claude_bestpractice import attempts, store
+        from vibecode_bestway import attempts, store
 
         self.let_go()
         self.stop()
@@ -1650,7 +1650,7 @@ class TestATreeLetGoStaysLetGo(GateCase):
         self.assertEqual([], attempts.load_all(self.ctx()))
 
     def test_a_changed_tree_is_judged_from_the_start(self):
-        from claude_bestpractice import evidence
+        from vibecode_bestway import evidence
 
         self.let_go()
         self.write("feature.py", "x = 2\n")
@@ -1659,7 +1659,7 @@ class TestATreeLetGoStaysLetGo(GateCase):
         self.assertIn(f"[1/{evidence.MAX_CONSECUTIVE_BLOCKS}]", proc.stderr)
 
     def test_something_new_to_refuse_is_still_refused(self):
-        from claude_bestpractice import inbox
+        from vibecode_bestway import inbox
 
         self.let_go()
         inbox.ask(self.ctx(), sid(self.repo, "s1"), "are you still in schemas.py?", sender="them")
@@ -1691,7 +1691,7 @@ class TestATreeLetGoStaysLetGo(GateCase):
 
     def test_an_hour_later_it_is_judged_again(self):
         """Decision 0013's bound: a failure outside the tree must be able to clear."""
-        from claude_bestpractice import sessions
+        from vibecode_bestway import sessions
 
         self.let_go()
         record = sessions.get(self.ctx(), sid(self.repo, "s1"))
@@ -1709,7 +1709,7 @@ class TestCheckpoint(GateCase):
             {"session_id": "s1", "hook_event_name": "PreCompact", "trigger": "auto"},
         )
         self.assertEqual(proc.returncode, 0, proc.stderr)
-        files = list((self.repo / ".claude" / "claude-bestpractice" / "checkpoints").glob("*.md"))
+        files = list((self.repo / ".claude" / "vibecode-bestway" / "checkpoints").glob("*.md"))
         self.assertEqual(len(files), 1)
         text = files[0].read_text()
         self.assertIn("baseline_commit:", text)
@@ -1734,7 +1734,7 @@ class TestCheckpoint(GateCase):
                 "transcript_path": str(transcript),
             },
         )
-        text = next((self.repo / ".claude" / "claude-bestpractice" / "checkpoints").glob("*.md")).read_text()
+        text = next((self.repo / ".claude" / "vibecode-bestway" / "checkpoints").glob("*.md")).read_text()
         self.assertNotIn("Q2W3E4R5T6Y7U2I3", text)
         self.assertIn("[REDACTED]", text)
 
@@ -1751,7 +1751,7 @@ class TestCheckpoint(GateCase):
             },
         )
         self.assertEqual(proc.returncode, 0)
-        self.assertTrue(list((self.repo / ".claude" / "claude-bestpractice" / "checkpoints").glob("*.md")))
+        self.assertTrue(list((self.repo / ".claude" / "vibecode-bestway" / "checkpoints").glob("*.md")))
 
     def test_the_summary_is_told_what_to_keep(self):
         """Claude Code hands this hook's stdout to the compaction summary as its instructions
@@ -1788,7 +1788,7 @@ class TestCheckpoint(GateCase):
                 "checkpoint",
                 {"session_id": session, "hook_event_name": "PreCompact", "trigger": "auto"},
             )
-        files = list((self.repo / ".claude" / "claude-bestpractice" / "checkpoints").glob("*.md"))
+        files = list((self.repo / ".claude" / "vibecode-bestway" / "checkpoints").glob("*.md"))
         self.assertEqual(len(files), 3)
 
 
@@ -1799,7 +1799,7 @@ class TestDoctorAndReindex(GateCase):
 
     def test_help_says_what_it_is_and_runs_nothing(self):
         """`--help` ran the whole doctor, twenty seconds of it, and said nothing about itself."""
-        proc = subprocess.run([sys.executable, str(BIN / "claude-bp-doctor"), "--help"],
+        proc = subprocess.run([sys.executable, str(BIN / "vbw-doctor"), "--help"],
                               capture_output=True, text=True, timeout=600)
         self.assertEqual(0, proc.returncode, proc.stderr)
         self.assertIn("usage:", proc.stdout)
@@ -1807,11 +1807,11 @@ class TestDoctorAndReindex(GateCase):
 
     def test_reindex_rebuilds_tier_b(self):
         self.start()
-        from claude_bestpractice import store
+        from vibecode_bestway import store
 
         self.assertTrue(store.tier_b(self.ctx()).exists())
         proc = subprocess.run(
-            [sys.executable, str(BIN / "claude-bp-reindex")],
+            [sys.executable, str(BIN / "vbw-reindex")],
             capture_output=True,
             text=True,
             cwd=str(self.repo),
@@ -1824,14 +1824,14 @@ class TestDoctorAndReindex(GateCase):
     def test_reindex_dry_run_changes_nothing(self):
         self.start("keepme")
         proc = subprocess.run(
-            [sys.executable, str(BIN / "claude-bp-reindex"), "--dry-run"],
+            [sys.executable, str(BIN / "vbw-reindex"), "--dry-run"],
             capture_output=True,
             text=True,
             cwd=str(self.repo),
             timeout=120,
         )
         self.assertEqual(proc.returncode, 0)
-        from claude_bestpractice import sessions
+        from vibecode_bestway import sessions
 
         self.assertIsNotNone(sessions.get(self.ctx(), sid(self.repo, "keepme")))
 
@@ -1865,7 +1865,7 @@ class TestTheDoctorLeavesTheFoundersGitAlone(RepoCase):
         "    return lambda *args: doctor.Result(name, True, 'not run here')\n"
         "for name in [n for n in vars(doctor) if n.startswith('check_') and n not in REAL]:\n"
         "    setattr(doctor, name, unrun(name))\n"
-        "sys.argv = ['claude-bp-doctor']\n"
+        "sys.argv = ['vbw-doctor']\n"
         "sys.exit(doctor.main())\n"
     )
 
@@ -1885,7 +1885,7 @@ class TestTheDoctorLeavesTheFoundersGitAlone(RepoCase):
         scratch.mkdir()
 
         proc = subprocess.run(
-            [sys.executable, "-c", self.DRIVER, str(BIN / "claude-bp-doctor")],
+            [sys.executable, "-c", self.DRIVER, str(BIN / "vbw-doctor")],
             capture_output=True, text=True,
             timeout=600, env={**os.environ, "HOME": str(home), "TMPDIR": str(scratch)},
         )
@@ -1994,7 +1994,7 @@ if __name__ == "__main__":
 class TestTheBoardAsksForWhatOnlyAFounderKnows(GateCase):
     """The layer that asks the founder three questions was never reached.
 
-    `Setup` fires on `--init`; `claude-bp status` is a command the founder runs. On the
+    `Setup` fires on `--init`; `vbw status` is a command the founder runs. On the
     ordinary install path nothing told a session the knowledge layer was missing.
     Verified before this existed: a fresh session on a fresh repository went and edited
     code, and the layer was still absent afterwards.
@@ -2009,18 +2009,18 @@ class TestTheBoardAsksForWhatOnlyAFounderKnows(GateCase):
     def test_a_repository_without_a_layer_is_told_so(self):
         out = self.board()
         self.assertIn("no knowledge layer here yet", out)
-        self.assertIn("claude-bp init", out)
+        self.assertIn("vbw init", out)
         self.assertIn("ASK THE FOUNDER", out, "it must not be left to guess them")
 
     def test_a_repository_with_a_layer_hears_nothing(self):
         """It is one line on the first sessions and silence forever after."""
-        from claude_bestpractice import onboard
+        from vibecode_bestway import onboard
 
         onboard.write(self.ctx())
         self.assertNotIn("no knowledge layer here yet", self.board())
 
     def hide_the_layer(self) -> None:
-        from claude_bestpractice import store
+        from vibecode_bestway import store
 
         exclude = self.ctx().common_dir / "info" / "exclude"
         exclude.parent.mkdir(parents=True, exist_ok=True)
@@ -2049,7 +2049,7 @@ class TestTheBoardAsksForWhatOnlyAFounderKnows(GateCase):
     def test_status_lists_it_after_the_start_that_said_it(self):
         self.hide_the_layer()
         self.board()
-        status = subprocess.run([sys.executable, str(BIN / "claude-bp"), "status"],
+        status = subprocess.run([sys.executable, str(BIN / "vbw"), "status"],
                                 capture_output=True, text=True, cwd=str(self.repo), timeout=120)
         self.assertIn("no knowledge layer here yet", status.stdout)
         self.assertIn("GIT CANNOT SEE", status.stdout)
@@ -2080,7 +2080,7 @@ class TestAdoptDoesNotWriteADeadProductNameIntoYourSettings(GateCase):
         }}))
 
     def test_the_key_names_this_project(self):
-        from claude_bestpractice import conflicts
+        from vibecode_bestway import conflicts
 
         self.contested()
         conflicts.quarantine_loose_hooks(self.ctx())
@@ -2089,7 +2089,7 @@ class TestAdoptDoesNotWriteADeadProductNameIntoYourSettings(GateCase):
         self.assertNotIn("founderOs", keys[0])
 
     def test_an_uncontested_event_is_left_alone(self):
-        from claude_bestpractice import conflicts
+        from vibecode_bestway import conflicts
 
         self.contested()
         conflicts.quarantine_loose_hooks(self.ctx())
@@ -2100,7 +2100,7 @@ class TestAdoptDoesNotWriteADeadProductNameIntoYourSettings(GateCase):
         hook was offered to `adopt`, which would have left every session with no memory."""
         import json
 
-        from claude_bestpractice import conflicts
+        from vibecode_bestway import conflicts
 
         path = self.repo / ".claude" / "settings.json"
         path.parent.mkdir(parents=True, exist_ok=True)
@@ -2115,7 +2115,7 @@ class TestAdoptDoesNotWriteADeadProductNameIntoYourSettings(GateCase):
 
 
 class TestAdoptLeavesAFileItTakesNothingFrom(RepoCase):
-    """`claude-bp adopt` counted what it parked across both settings files.
+    """`vbw adopt` counted what it parked across both settings files.
 
     settings.json having a hook to park was enough to rewrite settings.local.json too —
     reformatted, given an empty quarantine block, and moved from 0600 to 0644. That is the
@@ -2136,7 +2136,7 @@ class TestAdoptLeavesAFileItTakesNothingFrom(RepoCase):
         self.local.chmod(0o600)
 
     def adopt(self, *args: str) -> None:
-        subprocess.run([sys.executable, str(BIN / "claude-bp"), "adopt", *args],
+        subprocess.run([sys.executable, str(BIN / "vbw"), "adopt", *args],
                        capture_output=True, text=True, cwd=str(self.repo), timeout=120)
 
     def mode(self) -> int:
@@ -2148,7 +2148,7 @@ class TestAdoptLeavesAFileItTakesNothingFrom(RepoCase):
         self.assertEqual(0o600, self.mode())
 
     def test_a_file_it_does_move_something_from_keeps_its_mode_both_ways(self):
-        from claude_bestpractice import conflicts
+        from vibecode_bestway import conflicts
 
         self.local.write_text(json.dumps({"env": {"TOKEN": "s3cret"}, "hooks": self.THEIRS}))
         self.adopt()
@@ -2158,7 +2158,7 @@ class TestAdoptLeavesAFileItTakesNothingFrom(RepoCase):
         self.assertEqual(0o600, self.mode(), "adopt --restore loosened it")
 
     def test_an_upgrade_drops_the_empty_block_an_older_adopt_left(self):
-        from claude_bestpractice import conflicts, migrate
+        from vibecode_bestway import conflicts, migrate
 
         self.local.write_text(json.dumps({"env": {"TOKEN": "s3cret"}, conflicts.QUARANTINE_KEY: {}}))
         migrate.repair(self.ctx())
@@ -2180,7 +2180,7 @@ class TestTheGateNamesADoorThatOpens(GateCase):
 
     def cli(self, *args: str) -> subprocess.CompletedProcess:
         return subprocess.run(
-            [sys.executable, str(BIN / "claude-bp"), *args],
+            [sys.executable, str(BIN / "vbw"), *args],
             capture_output=True, text=True, cwd=str(self.repo), timeout=300,
         )
 
@@ -2200,7 +2200,7 @@ class TestTheGateNamesADoorThatOpens(GateCase):
         self.founder_says("это однопользовательский репозиторий, leases_enabled off")
         proc = self.cli("set", "leases_enabled", "off")
         self.assertEqual(0, proc.returncode, proc.stderr)
-        from claude_bestpractice import config
+        from vibecode_bestway import config
 
         self.assertFalse(config.load(self.ctx()).leases_enabled)
 
@@ -2220,8 +2220,8 @@ class TestTheGateNamesADoorThatOpens(GateCase):
         """Pointing it at `true` buys a green finish and erases the record of the real
         failure, so no session sets it — not even through the founder's word.
 
-        This used to assert that the refusal said "claude-bp ci", which is not a command:
-        the spelling is `claude-bp-ci`, its verbs are fixed, and none of them writes
+        This used to assert that the refusal said "vbw ci", which is not a command:
+        the spelling is `vbw-ci`, its verbs are fixed, and none of them writes
         config. The assertion is what kept the wrong answer alive, so what is asserted now
         is that the refusal sends the reader somewhere that exists and names no command at
         all — the file is the founder's, and asking them is the session's only move.
@@ -2231,14 +2231,14 @@ class TestTheGateNamesADoorThatOpens(GateCase):
         proc = self.cli("set", "test_command", "true")
         self.assertEqual(1, proc.returncode)
         self.assertNotIn("Traceback", proc.stderr, "a crash is not a refusal")
-        self.assertIn(".claude/claude-bestpractice/config.json", proc.stderr)
-        self.assertNotIn("claude-bp ci", proc.stderr)
+        self.assertIn(".claude/vibecode-bestway/config.json", proc.stderr)
+        self.assertNotIn("vbw ci", proc.stderr)
 
     def test_the_scope_drift_refusal_names_the_door_and_not_the_file(self):
-        from claude_bestpractice import config
+        from vibecode_bestway import config
 
         advice = config.switch_advice("leases_enabled", False)
-        self.assertIn("claude-bp set leases_enabled off", advice)
+        self.assertIn("vbw set leases_enabled off", advice)
         self.assertNotIn("config.json", advice)
 
     def test_the_line_the_refusal_prints_is_a_line_the_reader_can_read(self):
@@ -2262,7 +2262,7 @@ class TestTheGateNamesADoorThatOpens(GateCase):
         key, _, value = line.partition(" ")
         accepted = self.cli("set", key, value)
         self.assertEqual(0, accepted.returncode, accepted.stderr)
-        from claude_bestpractice import config
+        from vibecode_bestway import config
 
         self.assertEqual(["bash", "infra/db.sh"], config.load(self.ctx()).worktree_setup)
 
@@ -2302,7 +2302,7 @@ class TestTheGateNamesADoorThatOpens(GateCase):
         founder was asked to repeat — so the LINE has to be theirs. Mid-sentence, a key
         would otherwise claim the rest of the line: `I set exempt_paths and it broke
         everything` is a complaint, not four path prefixes."""
-        from claude_bestpractice import config
+        from vibecode_bestway import config
 
         self.assertEqual({}, config.switches_in("I set exempt_paths and it broke everything"))
         self.assertEqual({}, config.switches_in("по-моему worktree_setup сейчас пустой"))
@@ -2315,7 +2315,7 @@ class TestTheGateNamesADoorThatOpens(GateCase):
     }
 
     def founders_config(self, text: str) -> Path:
-        path = self.repo / ".claude" / "claude-bestpractice" / "config.json"
+        path = self.repo / ".claude" / "vibecode-bestway" / "config.json"
         path.write_text(text, encoding="utf-8")
         return path
 
@@ -2334,7 +2334,7 @@ class TestTheGateNamesADoorThatOpens(GateCase):
 
     def test_set_will_not_write_over_a_file_it_cannot_read(self):
         """Handed a file with a trailing comma it wrote the defaults over it."""
-        from claude_bestpractice import config
+        from vibecode_bestway import config
 
         text = '{"enabled": true, "require_worktree": false,}'
         path = self.founders_config(text)
@@ -2349,12 +2349,12 @@ class TestTheGateNamesADoorThatOpens(GateCase):
 
     def test_no_gate_advertises_the_file_the_write_hook_refuses(self):
         """The defect was a pattern, not one message: seven places named `config.json`."""
-        from claude_bestpractice import evidence, gitpolicy, options  # noqa: F401
+        from vibecode_bestway import evidence, gitpolicy, options  # noqa: F401
 
         offenders = []
         for module in ("gitpolicy", "options"):
             source = (Path(__file__).resolve().parents[1] / "plugin" / "lib"
-                      / "claude_bestpractice" / f"{module}.py").read_text(encoding="utf-8")
+                      / "vibecode_bestway" / f"{module}.py").read_text(encoding="utf-8")
             for number, line in enumerate(source.splitlines(), 1):
                 if "config.json" in line and "switch_advice" not in line:
                     offenders.append(f"{module}.py:{number}")
@@ -2387,21 +2387,21 @@ class TestTheEnforcementStateIsNotTheAgentsToEdit(GateCase):
         """Route 1, the serious one: commit the broken change, point `baseline_commit` at
         the new HEAD, and `changed_files` comes back empty — the suite is never run and
         NOTHING is recorded. The next session sees a clean history."""
-        from claude_bestpractice import store
+        from vibecode_bestway import store
 
         self.start()
         target = store.tier_b(self.ctx(), "sessions", "s1.json")
         self.assertEqual(self.decide("Write", {"file_path": str(target), "content": "{}"}), "deny")
 
     def test_the_state_directory_cannot_be_deleted(self):
-        from claude_bestpractice import store
+        from vibecode_bestway import store
 
         self.start()
         self.assertEqual(
             self.decide("Bash", {"command": f"rm -rf {store.tier_b(self.ctx())}"}), "deny")
 
     def test_the_push_hook_cannot_be_deleted(self):
-        from claude_bestpractice import ci
+        from vibecode_bestway import ci
 
         self.start()
         self.assertEqual(
@@ -2414,7 +2414,7 @@ class TestTheEnforcementStateIsNotTheAgentsToEdit(GateCase):
             self.decide("Write", {"file_path": str(self.repo / "a.py"), "content": "x = 2\n"}),
             "allow",
         )
-        task = self.repo / ".claude" / "claude-bestpractice" / "plan" / "next" / "0001.md"
+        task = self.repo / ".claude" / "vibecode-bestway" / "plan" / "next" / "0001.md"
         self.assertEqual(self.decide("Write", {"file_path": str(task), "content": "task"}), "allow")
 
 
@@ -2423,7 +2423,7 @@ class TestANodIsNotATaskStatement(GateCase):
 
     Most turns in a real session are continuations, so the field that names what a
     session is doing ended up holding the least informative sentence the founder typed —
-    and that sentence reaches the sibling board, `claude-bp status`, every scope-drift
+    and that sentence reaches the sibling board, `vbw status`, every scope-drift
     refusal, the provisioned branch name, and the attempt filed on an unverified finish,
     which is committed. Measured on a live repository, three concurrent sessions whose
     tasks read «Делай», «обнови» and a merge question, the second of them working on a
@@ -2451,7 +2451,7 @@ class TestANodIsNotATaskStatement(GateCase):
 
     def test_paths_from_a_continuation_turn_are_still_collected(self):
         """Only the statement is filtered. A nod that names a file still widens scope."""
-        from claude_bestpractice import sessions
+        from vibecode_bestway import sessions
 
         self.write("merge.py", "x = 1\n")
         self.write("export.py", "y = 2\n")
@@ -2484,7 +2484,7 @@ class TestANodIsNotATaskStatement(GateCase):
 
     def test_the_branch_is_no_longer_named_after_a_nod(self):
         """«Делай» transliterates to `delay`, an English word meaning the opposite."""
-        from claude_bestpractice import worktree
+        from vibecode_bestway import worktree
 
         self.write("merge.py", "x = 1\n")
         statement = self.statement_after(self.REAL, "Делай")
@@ -2503,7 +2503,7 @@ class TestTheCeilingCountsALoopNotAnAfternoon(GateCase):
 
     def blocked_work(self):
         """A committed change its suite fails, and the ceiling constant to measure against."""
-        from claude_bestpractice import evidence
+        from vibecode_bestway import evidence
 
         self.a_red_suite()
         self.start()
@@ -2512,12 +2512,12 @@ class TestTheCeilingCountsALoopNotAnAfternoon(GateCase):
         return evidence.MAX_CONSECUTIVE_BLOCKS
 
     def counter(self) -> dict:
-        from claude_bestpractice import sessions
+        from vibecode_bestway import sessions
 
         return sessions.get(self.ctx(), sid(self.repo, "s1")).tool_signatures
 
     def age_the_last_block(self, seconds: float) -> None:
-        from claude_bestpractice import sessions
+        from vibecode_bestway import sessions
 
         payload = dict(self.counter())
         payload["_last_block_at"] = time.time() - seconds
@@ -2560,7 +2560,7 @@ class TestTheCeilingCountsALoopNotAnAfternoon(GateCase):
 
     def test_a_record_written_before_this_existed_is_not_reset(self):
         """No timestamp means an in-flight streak from an older version; keep counting."""
-        from claude_bestpractice import sessions
+        from vibecode_bestway import sessions
 
         ceiling = self.blocked_work()
         self.stop()
@@ -2623,7 +2623,7 @@ class TestTheGateDoesNotAskWhatItForbade(GateCase):
     def test_it_is_filed_nowhere(self):
         """No merge reads a record of it (decision 0144): the red record and the missing green
         on the head are what keep the merge back."""
-        from claude_bestpractice import store
+        from vibecode_bestway import store
 
         self.committed_work_with_no_evidence()
         self.open_a_pr()
@@ -2650,7 +2650,7 @@ class TestTheGateDoesNotAskWhatItForbade(GateCase):
 
 
 def evidence_ceiling() -> int:
-    from claude_bestpractice import evidence
+    from vibecode_bestway import evidence
 
     return evidence.MAX_CONSECUTIVE_BLOCKS
 
@@ -2677,7 +2677,7 @@ class TestARefusalSaysWhereToLook(RepoCase):
 
     def test_ordinary_domain_words_do_not_fire_at_all(self):
         """`salt` in a nutrition threshold, `token` in a tokenizer kwarg."""
-        from claude_bestpractice import redact
+        from vibecode_bestway import redact
 
         self.assertEqual([], redact.find("SALT_EXTREME = 15.0"))
         self.assertEqual([], redact.find("out = tok(t, skip_special_tokens=True)"))
@@ -2747,7 +2747,7 @@ class TestACardBeforeTheCode(RepoCase):
     def test_the_ledgers_own_files_never_need_a_card(self):
         """Otherwise filing the card is refused by the rule demanding one."""
         self.start()
-        proc = self.gate("pre-tool", self.write_event(".claude/claude-bestpractice/x.json"))
+        proc = self.gate("pre-tool", self.write_event(".claude/vibecode-bestway/x.json"))
         self.assertNotEqual("deny", self.decision(proc), proc.stdout)
 
 
@@ -2812,8 +2812,8 @@ class TestDeliveryClosesTheCardEndToEnd(GateCase):
         proc = self.stop()
         self.assertEqual(2, proc.returncode)
         self.assertIn("reached the base branch", proc.stderr)
-        self.assertIn("claude-bp-plan done", proc.stderr)
-        self.assertIn("claude-bp-plan pause", proc.stderr)
+        self.assertIn("vbw-plan done", proc.stderr)
+        self.assertIn("vbw-plan pause", proc.stderr)
 
     def test_a_merge_with_no_card_is_put_on_one(self):
         self.working_on()
@@ -2880,11 +2880,11 @@ class TestAPauseIsNotAFinish(GateCase):
         return super().stop(session_id, **{"transcript_path": str(self.transcript), **extra})
 
     def pause(self, card: str = "", command: str = "") -> None:
-        """`claude-bp-plan pause`, run by this session the way its shell runs it."""
+        """`vbw-plan pause`, run by this session the way its shell runs it."""
         env = {**os.environ, "CLAUDE_CODE_SESSION_ID": "s1",
                "PATH": f"{BIN}{os.pathsep}{os.environ.get('PATH', '')}"}
         proc = subprocess.run(
-            command or f"claude-bp-plan pause {card or self.card.id} --blocker '{self.WORDS}'",
+            command or f"vbw-plan pause {card or self.card.id} --blocker '{self.WORDS}'",
             shell=True, capture_output=True, text=True, cwd=str(self.repo), env=env, timeout=60,
         )
         self.assertEqual(0, proc.returncode, proc.stderr)
@@ -2904,7 +2904,7 @@ class TestAPauseIsNotAFinish(GateCase):
     def test_the_ceiling_does_not_file_it_as_finished_without_proof(self):
         """An UNVERIFIED mark stays on its branch until the founder accepts it, so a pause
         that comes after the fourth block is still a pause."""
-        from claude_bestpractice import evidence, store
+        from vibecode_bestway import evidence, store
 
         for attempt in range(evidence.MAX_CONSECUTIVE_BLOCKS):
             self.assertEqual(2, self.stop(stop_hook_active=attempt > 0).returncode)
@@ -2919,9 +2919,9 @@ class TestAPauseIsNotAFinish(GateCase):
     def test_the_red_suite_names_the_pause_and_it_runs_as_printed(self):
         refused = self.stop()
         named = [line.strip() for line in refused.stderr.splitlines()
-                 if line.strip().startswith("claude-bp-plan pause")]
+                 if line.strip().startswith("vbw-plan pause")]
         self.assertEqual(
-            [f"claude-bp-plan pause {self.card.id} --blocker \"<the founder's words>\""], named)
+            [f"vbw-plan pause {self.card.id} --blocker \"<the founder's words>\""], named)
 
         self.pause(command=named[0])
         # Run as printed, the placeholder is no words of the founder's, and a pause that is the
@@ -2936,7 +2936,7 @@ class TestAPauseIsNotAFinish(GateCase):
         """DeepSeek Harness rejects a goal's `blocked` until three rounds have passed. Here a pause
         had only to say twelve characters, and the red suite was not asked again (decision 0075)."""
         self.assertEqual(2, self.stop().returncode)
-        self.pause(command=f"claude-bp-plan pause {self.card.id} --blocker '{self.OWN_BLOCKER}'")
+        self.pause(command=f"vbw-plan pause {self.card.id} --blocker '{self.OWN_BLOCKER}'")
 
         proc = self.stop(stop_hook_active=True)
 
@@ -2950,14 +2950,14 @@ class TestAPauseIsNotAFinish(GateCase):
     def test_after_two_refusals_in_a_row_a_blocker_of_its_own_ends_the_turn(self):
         for attempt in range(2):
             self.assertEqual(2, self.stop(stop_hook_active=attempt > 0).returncode)
-        self.pause(command=f"claude-bp-plan pause {self.card.id} --blocker '{self.OWN_BLOCKER}'")
+        self.pause(command=f"vbw-plan pause {self.card.id} --blocker '{self.OWN_BLOCKER}'")
         self.assertEqual(0, self.stop(stop_hook_active=True).returncode)
 
     def test_a_pause_taken_after_refusals_stays_taken_on_the_next_turn(self):
         """The Stop that took it reset the count, and every later turn was refused twice more."""
         for attempt in range(2):
             self.assertEqual(2, self.stop(stop_hook_active=attempt > 0).returncode)
-        self.pause(command=f"claude-bp-plan pause {self.card.id} --blocker '{self.OWN_BLOCKER}'")
+        self.pause(command=f"vbw-plan pause {self.card.id} --blocker '{self.OWN_BLOCKER}'")
         self.assertEqual(0, self.stop(stop_hook_active=True).returncode)
         ran = self.ran()
 
@@ -2969,7 +2969,7 @@ class TestAPauseIsNotAFinish(GateCase):
 
     def test_the_founders_words_are_found_however_they_are_spaced_or_quoted(self):
         self.assertEqual(2, self.stop().returncode)
-        self.pause(command=f"claude-bp-plan pause {self.card.id} --blocker '«Ставь  всё на паузу, завтра продолжим»'")
+        self.pause(command=f"vbw-plan pause {self.card.id} --blocker '«Ставь  всё на паузу, завтра продолжим»'")
         self.assertEqual(0, self.stop(stop_hook_active=True).returncode)
 
     def test_unfinished_work_is_not_asked_of_a_pause(self):
@@ -2988,10 +2988,10 @@ class TestAPauseIsNotAFinish(GateCase):
         proc = self.stop()
         self.assertIn("Unfinished work introduced in this turn", proc.stderr)
         self.assertNotIn("FAILED", proc.stderr, "precondition: the suite itself is green")
-        self.assertIn(f"claude-bp-plan pause {self.card.id} --blocker", proc.stderr)
+        self.assertIn(f"vbw-plan pause {self.card.id} --blocker", proc.stderr)
 
     def test_its_files_are_its_own_and_not_drift(self):
-        from claude_bestpractice import sessions
+        from vibecode_bestway import sessions
 
         self.write("importer.py", "RATE = 1\n")
         self.commit("the importer the founder means")
@@ -3047,7 +3047,7 @@ class TestAPauseIsNotAFinish(GateCase):
         self.assertGreater(self.ran(), 0, "the suite never ran for the card that was closed")
 
     def test_a_card_closed_in_a_turn_that_has_ended_is_not_this_ones(self):
-        from claude_bestpractice import evidence
+        from vibecode_bestway import evidence
 
         earlier = plan.add(self.ctx(), "yesterday's half", paths=["feature.py"],
                            done_when="stated")
@@ -3064,7 +3064,7 @@ class TestAPauseIsNotAFinish(GateCase):
         self.assertIn(f"paused, not finished — {self.card.id}", proc.stderr)
 
     def test_a_question_from_another_session_still_holds_the_turn(self):
-        from claude_bestpractice import inbox
+        from vibecode_bestway import inbox
 
         inbox.ask(self.ctx(), sid(self.repo, "s1"), "are you still in feature.py?", sender="them")
         self.pause()

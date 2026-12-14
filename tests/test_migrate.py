@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import os
 import subprocess
 import sys
 import contextlib
@@ -11,7 +12,7 @@ import unittest
 
 from helpers import BIN, RepoCase, a_session_created, git, gone_as_it_is_walked
 
-from claude_bestpractice import migrate, plan, store
+from vibecode_bestway import formerly, migrate, plan, store
 
 # When the pull requests these tests file were opened: within the thirty days an obligation
 # lasts, or the log keeps none of them.
@@ -45,7 +46,7 @@ class TestAHandoffIsRefusedUntilItIsOne(RepoCase):
 
     def plan(self, *args) -> subprocess.CompletedProcess:
         return subprocess.run(
-            [sys.executable, str(BIN / "claude-bp-plan"), *args],
+            [sys.executable, str(BIN / "vbw-plan"), *args],
             capture_output=True, text=True, cwd=str(self.repo), timeout=60,
         )
 
@@ -191,7 +192,7 @@ class TestTheWorkaroundIsTakenOver(RepoCase):
 
         task_id = migrate.adopt(self.ctx(), original)
 
-        kept = self.repo / ".claude/claude-bestpractice" / migrate.ADOPTED / f"{task_id}-TODO-ideas.md"
+        kept = self.repo / ".claude/vibecode-bestway" / migrate.ADOPTED / f"{task_id}-TODO-ideas.md"
         self.assertEqual(whole, kept.read_text(encoding="utf-8"))
         pointer = original.read_text(encoding="utf-8")
         self.assertIn(f"{migrate.ADOPTED}/{task_id}-TODO-ideas.md", pointer)
@@ -204,7 +205,7 @@ class TestTheWorkaroundIsTakenOver(RepoCase):
 
         task_id = migrate.adopt(self.ctx(), original)
 
-        kept = self.repo / ".claude/claude-bestpractice" / migrate.ADOPTED / f"{task_id}-{original.name}"
+        kept = self.repo / ".claude/vibecode-bestway" / migrate.ADOPTED / f"{task_id}-{original.name}"
         self.assertIn("Added after the commit.", kept.read_text(encoding="utf-8"))
 
     def test_a_committed_note_is_left_to_git(self):
@@ -213,7 +214,7 @@ class TestTheWorkaroundIsTakenOver(RepoCase):
 
         migrate.adopt(self.ctx(), original)
 
-        self.assertFalse((self.repo / ".claude/claude-bestpractice" / migrate.ADOPTED).exists())
+        self.assertFalse((self.repo / ".claude/vibecode-bestway" / migrate.ADOPTED).exists())
         self.assertIn("git history", original.read_text(encoding="utf-8"))
 
     def test_a_lowercase_name_is_an_ordinary_document(self):
@@ -318,8 +319,8 @@ class TestRepairsRunThemselvesAndRunOnce(RepoCase):
         script = (
             "import sys\n"
             f"sys.path.insert(0, {str(BIN.parent / 'lib')!r})\n"
-            "from claude_bestpractice import migrate\n"
-            "from claude_bestpractice.gitctx import resolve\n"
+            "from vibecode_bestway import migrate\n"
+            "from vibecode_bestway.gitctx import resolve\n"
             f"def step(ctx):\n    open({str(runs)!r}, 'a').write('ran\\n')\n    return ''\n"
             "migrate._REPAIRS = {'9999-counted': (1, step)}\n"
             f"migrate.repair(resolve({str(self.repo)!r}))\n")
@@ -386,7 +387,7 @@ class TestOldTreesMoveWhereEnteringNeverAsks(RepoCase):
     existing ones exactly where they were, so every entry into them still asked (#111)."""
 
     def legacy(self, name: str = "legacy"):
-        from claude_bestpractice import worktree
+        from vibecode_bestway import worktree
 
         sibling = self.repo.parent / f"{self.repo.name}-{name}"
         git(["worktree", "add", "-q", str(sibling), "-b", f"feat/{name}"], self.repo)
@@ -418,7 +419,7 @@ class TestOldTreesMoveWhereEnteringNeverAsks(RepoCase):
 
     def test_the_registry_points_at_the_new_place(self):
         """Or the next refusal sends the session back to a path that no longer exists."""
-        from claude_bestpractice import worktree
+        from vibecode_bestway import worktree
 
         self.legacy()
         migrate.repair(self.ctx())
@@ -429,7 +430,7 @@ class TestOldTreesMoveWhereEnteringNeverAsks(RepoCase):
     def test_a_tree_already_in_the_right_place_is_not_reported_as_moved(self):
         """Asserting only that it survives proves nothing — moving it onto itself would
         pass that too. What must be true is that the repair had nothing to say."""
-        from claude_bestpractice import hookio, worktree
+        from vibecode_bestway import hookio, worktree
 
         made = worktree.provision(self.ctx(), "a current task",
                                   hookio.compose_session_id("s1", str(self.repo)))
@@ -467,7 +468,7 @@ class TestOldTreesMoveWhereEnteringNeverAsks(RepoCase):
         the prompt it came to remove."""
         from unittest import mock
 
-        from claude_bestpractice import sessions
+        from vibecode_bestway import sessions
 
         sibling = self.legacy()
         with mock.patch.object(sessions, "live_sessions", side_effect=OSError("unreadable")):
@@ -477,7 +478,7 @@ class TestOldTreesMoveWhereEnteringNeverAsks(RepoCase):
     def test_a_tree_a_live_session_is_working_in_is_left_alone(self):
         """Moving a directory out from under a running session breaks it. Our own trees
         were only ever moved when nobody was in them; the same has to hold for theirs."""
-        from claude_bestpractice import sessions
+        from vibecode_bestway import sessions
 
         sibling = self.legacy()
         record = self.session_record("live-one")
@@ -668,7 +669,7 @@ class TestMigrationIsDelegatedAndThenCounted(RepoCase):
         brief = migrate.brief(self.ctx(), self.repo / "docs/TODO.md")
         self.assertIn("перемерить лимит MegaMarket", brief)
         self.assertNotIn("уже сделано", brief, "a finished item is not work to migrate")
-        self.assertIn("claude-bp-plan park", brief)
+        self.assertIn("vbw-plan park", brief)
         self.assertIn("adopt --check", brief)
         self.assertIn("--ignore", brief)
 
@@ -698,7 +699,7 @@ class TestMigrationIsDelegatedAndThenCounted(RepoCase):
         self.assertEqual(2, len(migrate.registries(self.ctx())))
 
         proc = subprocess.run(
-            [sys.executable, str(BIN / "claude-bp-plan"), "adopt", "--ignore",
+            [sys.executable, str(BIN / "vbw-plan"), "adopt", "--ignore",
              "docs/a.md,docs/b.md"],
             capture_output=True, text=True, cwd=str(self.repo), timeout=60,
         )
@@ -716,7 +717,7 @@ class TestMigrationIsDelegatedAndThenCounted(RepoCase):
 
     def adopt(self, *args, cwd=None):
         return subprocess.run(
-            [sys.executable, str(BIN / "claude-bp-plan"), "adopt", *args],
+            [sys.executable, str(BIN / "vbw-plan"), "adopt", *args],
             capture_output=True, text=True, cwd=str(cwd or self.repo), timeout=60,
         )
 
@@ -755,7 +756,7 @@ class TestMigrationIsDelegatedAndThenCounted(RepoCase):
         record = sibling / store.TIER_A_DIRNAME / migrate.IGNORED
         self.assertFalse(record.exists(), "the fixture proves nothing: the sibling has it too")
 
-        from claude_bestpractice.gitctx import resolve
+        from vibecode_bestway.gitctx import resolve
 
         self.assertEqual([], migrate.registries(resolve(sibling)))
 
@@ -805,7 +806,7 @@ class TestASecondLedgerIsRefusedWhileItIsStillOneFile(RepoCase):
         self.ledger()
         refusal = self.refusal("docs/TODO.md", self.REGISTRY)
         self.assertIn("second place to track work", refusal)
-        self.assertIn("claude-bp-plan add", refusal, "a refusal must name the way through")
+        self.assertIn("vbw-plan add", refusal, "a refusal must name the way through")
         self.assertIn("adopt --ignore", refusal, "and the way out")
 
     def test_an_empty_ledger_means_this_may_be_how_the_repo_starts(self):
@@ -859,7 +860,7 @@ class TestItNeverClaimsToHaveLookedEverywhere(RepoCase):
 
     def plan(self, *args) -> subprocess.CompletedProcess:
         return subprocess.run(
-            [sys.executable, str(BIN / "claude-bp-plan"), *args],
+            [sys.executable, str(BIN / "vbw-plan"), *args],
             capture_output=True, text=True, cwd=str(self.repo), timeout=60,
         )
 
@@ -965,7 +966,7 @@ class TestRenamesGitWasNeverToldAbout(RepoCase):
     def test_run_from_a_worktree_it_leaves_the_main_checkout_index_alone(self):
         """That index is the main checkout's sessions' to write, and they take every card
         out of it at start anyway (#254)."""
-        from claude_bestpractice.gitctx import resolve
+        from vibecode_bestway.gitctx import resolve
 
         self.stranded()
         tree = self.add_worktree("worker")
@@ -1002,7 +1003,7 @@ class TestCredentialsAFailingSuitePrintedAreScrubbed(RepoCase):
     SAID = "ConnectionError: could not reach postgres://billing:Pr0dS3cretPass99" "@db.prod.acme.io/b"
 
     def test_every_record_of_it_is_scrubbed_and_nothing_else_moves(self):
-        from claude_bestpractice import attempts, board, evidence
+        from vibecode_bestway import attempts, board, evidence
 
         ctx = self.ctx()
         store.write_json(store.tier_a(ctx, evidence.RED_SUITE_FILE),
@@ -1056,10 +1057,10 @@ class TestASecretTheOldRedactionMissedIsTakenOut(RepoCase):
             self.assertNotIn(secret, signal.read_text(encoding="utf-8"))
         self.assertNotIn("MIIEowIBAAKCAQEAu1SU1Lf", checkpoint.read_text(encoding="utf-8"))
         self.assertIn("redis-master", signal.read_text(encoding="utf-8"), "only the secret goes")
-        from claude_bestpractice import board
+        from vibecode_bestway import board
 
         self.assertIn("signal or checkpoint", " ".join(board.housekeeping(self.ctx())),
-                      "a repair that rewrites files says so, in `claude-bp status`")
+                      "a repair that rewrites files says so, in `vbw status`")
 
     def test_a_clean_file_is_not_touched(self):
         clean = self.write(".claude/signals/clean.md", "```text\nmessage: KeyError 'rate'\n```\n")
@@ -1067,3 +1068,30 @@ class TestASecretTheOldRedactionMissedIsTakenOut(RepoCase):
         self.assertFalse([line for line in migrate.repair(self.ctx()) if "0018" in line])
         self.assertEqual(before, clean.stat().st_mtime_ns)
 
+
+class TestWhatA3xChatWritesAfterTheMoveIsKept(RepoCase):
+    """A 3.x chat still running after a start moved Tier B writes on under the old folder: the next
+    start keeps the words it appended and the record it rewrote last, beside what is already moved."""
+
+    def test_its_words_are_appended_once_and_its_record_is_the_one_it_wrote_last(self):
+        ctx = self.ctx()
+        moved, left = ctx.common_dir / store.TIER_B_DIRNAME, ctx.common_dir / formerly.STATE_DIRNAME
+        words = moved / "verbatim" / "chat.jsonl"
+        words.parent.mkdir(parents=True, exist_ok=True)
+        words.write_text('{"said": "before the move"}\n', encoding="utf-8")
+        record = moved / "sessions" / "chat.json"
+        record.parent.mkdir(parents=True, exist_ok=True)
+        record.write_text('{"heartbeat": 1}', encoding="utf-8")
+        os.utime(record, (time.time() - 600, time.time() - 600))
+        (left / "verbatim").mkdir(parents=True)
+        (left / "verbatim" / "chat.jsonl").write_text('{"said": "before the move"}\n{"said": "after it"}\n',
+                                                     encoding="utf-8")
+        (left / "sessions").mkdir()
+        (left / "sessions" / "chat.json").write_text('{"heartbeat": 2}', encoding="utf-8")
+
+        migrate.follow_the_rename(ctx)
+
+        self.assertFalse(left.exists())
+        self.assertEqual(['{"said": "before the move"}', '{"said": "after it"}'],
+                         words.read_text(encoding="utf-8").splitlines())
+        self.assertEqual({"heartbeat": 2}, json.loads(record.read_text(encoding="utf-8")))

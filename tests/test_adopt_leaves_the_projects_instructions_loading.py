@@ -1,8 +1,8 @@
-"""Card 0132: `claude-bp adopt` offered to exclude the files Claude Code loads as instructions.
+"""Card 0132: `vbw adopt` offered to exclude the files Claude Code loads as instructions.
 
 `conflicts.competing_instructions` listed the project's AGENTS.md beside `.cursorrules` and
 `.windsurfrules` as a rival tool's file ("concatenated into every session; contradictions resolve
-arbitrarily", action "exclude"), and `claude-bp adopt` printed
+arbitrarily", action "exclude"), and `vbw adopt` printed
 `Add to ~/.claude/settings.json so these stop being concatenated: {"claudeMdExcludes": [".../AGENTS.md"]}`.
 `exclusion_settings` took every "instruction-file" conflict whatever its action, so a project's own
 CLAUDE.md over the trim line and the founder's ~/.claude/CLAUDE.md were offered the same way.
@@ -38,7 +38,7 @@ class AdoptCase(RepoCase):
         env = dict(os.environ)
         if home is not None:
             env.update(HOME=str(home), USERPROFILE=str(home))
-        proc = subprocess.run([sys.executable, str(BIN / "claude-bp"), "adopt", *args],
+        proc = subprocess.run([sys.executable, str(BIN / "vbw"), "adopt", *args],
                               capture_output=True, text=True, cwd=str(self.repo), env=env,
                               timeout=120, check=False)
         self.assertEqual(0, proc.returncode, proc.stdout + proc.stderr)
@@ -80,7 +80,7 @@ class TestAdoptLeavesAgentsMdLoading(AdoptCase):
         self.write("CLAUDE.md", rules_of(5536))
         self.write("AGENTS.md", rules_of(9922))
         self.write(".claude/settings.json",
-                   '{"enabledPlugins": {"claude-bestpractice@claude-bestpractice": false}}\n')
+                   '{"enabledPlugins": {"vibecode-bestway@vibecode-bestway": false}}\n')
         self.write(".claude/settings.local.json", '{"permissions": {"allow": ["Bash(git checkout *)"]}}\n')
         self.commit("instructions")
 
@@ -127,7 +127,7 @@ class TestNothingClaudeCodeLoadsIsMarkedExclude(RepoCase):
               ".claude/rules/testing.md")
 
     def test_no_file_claude_code_loads_is_marked_exclude(self):
-        from claude_bestpractice import conflicts
+        from vibecode_bestway import conflicts
 
         for rel in self.LOADED:
             self.write(rel, rules_of(9000))

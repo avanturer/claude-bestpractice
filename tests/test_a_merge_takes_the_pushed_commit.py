@@ -16,7 +16,7 @@ from __future__ import annotations
 from helpers import git
 from test_pullrequest import TranscriptCase
 
-from claude_bestpractice import evidence, mergecheck, store
+from vibecode_bestway import evidence, mergecheck, store
 
 MERGE = "gh pr merge 48 --admin --squash"
 
@@ -36,14 +36,14 @@ class MergeCase(TranscriptCase):
     STALE = ["there are uncommitted changes: src/next_feature.py"]
 
     def handed_off_as_2_12_left_it(self) -> None:
-        from claude_bestpractice import pullrequest
+        from vibecode_bestway import pullrequest
 
         self.pushed_and_green()
         record = pullrequest._records(self.ctx())["feat/x"]
         pullrequest.hand_off(self.ctx(), record, self.STALE, "s1")
 
     def listed(self) -> list:
-        from claude_bestpractice import pullrequest
+        from vibecode_bestway import pullrequest
 
         return pullrequest._records(self.ctx())["feat/x"].get("blockers")
 
@@ -200,7 +200,7 @@ class TestTheTreesASuitePassedOnAreKept(MergeCase):
         self.assertEqual("", mergecheck.head_of(self.ctx(), {}, "no/such-branch"))
 
     def test_a_scoped_suites_pass_keeps_the_repositorys_trees(self):
-        from claude_bestpractice import suites
+        from vibecode_bestway import suites
 
         self.write("src/app.py", "x = 1\n")
         self.commit("one")
@@ -217,7 +217,7 @@ class TestWhatTheStatusLineSaysIsJudgedAgain(MergeCase):
     for good: "blocked" over a pull request nothing stood in the way of any more."""
 
     def test_the_first_session_start_after_the_upgrade_judges_it_again(self):
-        from claude_bestpractice import migrate
+        from vibecode_bestway import migrate
 
         self.handed_off_as_2_12_left_it()
         self.assertEqual(self.STALE, self.listed(), "the fixture")
@@ -249,7 +249,7 @@ class TestASessionCaughtInTheLoopComesOutOfItAfterTheUpgrade(MergeCase):
     SessionStart says `resume`, and the repairs this version brings run there."""
 
     def test_the_resumed_chat_sees_it_ready_and_merges_it(self):
-        from claude_bestpractice import board, migrate
+        from vibecode_bestway import board, migrate
 
         self.handed_off_as_2_12_left_it()
         self.green_as_2_12_wrote_it()

@@ -1,7 +1,7 @@
 """A frozen test changed only as a linter changes it is frozen again after the code (card 0171).
 
 Issue #499: the planner ran ruff over a frozen test once the implementer's code made it pass, and
-one import line moved. `claude-bp freeze 0037 …` refused, "these pass or skip before any code is
+one import line moved. `vbw freeze 0037 …` refused, "these pass or skip before any code is
 written … `--refactor`", and `--refactor` refused, "changed since 8472f06a5b7e. Freeze before
 changing product code". The fixed file stayed off the freeze, and the merge then asked an
 `independent-reviewer` about a change that asserts nothing new.
@@ -22,8 +22,8 @@ import unittest
 from helpers import BIN, git
 from test_the_tests_are_frozen_before_the_code import FrozenCase
 
-from claude_bestpractice import freeze
-from claude_bestpractice.gitctx import resolve
+from vibecode_bestway import freeze
+from vibecode_bestway.gitctx import resolve
 
 TEST = "tests/test_new.py"
 OTHER = "tests/test_newer.py"
@@ -82,9 +82,9 @@ class ReFreezeCase(FrozenCase):
     """The card's acceptance tests frozen while they fail, then the code that makes them pass."""
 
     def cli(self, where, *args: str) -> subprocess.CompletedProcess:
-        """`claude-bp freeze` run in the tree `where`, by no session."""
+        """`vbw freeze` run in the tree `where`, by no session."""
         env = {key: value for key, value in os.environ.items() if key != "CLAUDE_CODE_SESSION_ID"}
-        return subprocess.run([sys.executable, str(BIN / "claude-bp"), "freeze", *args],
+        return subprocess.run([sys.executable, str(BIN / "vbw"), "freeze", *args],
                               cwd=str(where), capture_output=True, text=True, timeout=300, env=env)
 
     def blob(self, rel: str, where=None) -> str:

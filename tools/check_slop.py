@@ -41,7 +41,10 @@ from dataclasses import dataclass
 import _scope
 from check_docstrings import read_allowlist
 
-BUDGET_FILE = ".claude/claude-bestpractice/slop-budget.json"
+sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent.parent / "plugin" / "lib"))
+from vibecode_bestway import store  # noqa: E402
+
+BUDGET_NAME = "slop-budget.json"
 
 DEFAULT_BUDGETS = {
     "swallowed_exceptions": 0,
@@ -94,8 +97,13 @@ def repo_root() -> pathlib.Path:
 ROOT = repo_root()
 
 
+def budget_path() -> pathlib.Path:
+    """The budget file, in the Tier A folder this tree uses: 3.x's until `vbw move-here` moves it."""
+    return store.tier_a_at(ROOT, BUDGET_NAME)
+
+
 def load_budgets() -> dict[str, int]:
-    path = ROOT / BUDGET_FILE
+    path = budget_path()
     try:
         stored = json.loads(path.read_text(encoding="utf-8"))
     except (OSError, json.JSONDecodeError):
@@ -117,7 +125,7 @@ def save_budgets(counts: dict[str, int]) -> None:
     Zero-budget classes are exempt from seeding: swallowed exceptions and dead
     abstractions are defects, not debt, and they are never granted an allowance.
     """
-    path = ROOT / BUDGET_FILE
+    path = budget_path()
     first_run = not path.exists()
     current = load_budgets()
 

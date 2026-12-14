@@ -15,10 +15,10 @@ from unittest import mock
 
 from helpers import RepoCase, git, pin_full
 
-from claude_bestpractice import board, gitpolicy, store
-from claude_bestpractice.gitctx import resolve
+from vibecode_bestway import board, gitpolicy, store
+from vibecode_bestway.gitctx import resolve
 
-RULE = ".claude/claude-bestpractice/*"
+RULE = ".claude/vibecode-bestway/*"
 
 
 class GateCase(RepoCase):
@@ -110,7 +110,7 @@ class TestTheExemptionIsReadAsGitAndTheFileSystemReadIt(GateCase):
         """macOS and Windows fold case by default: `.git/HOOKS` is `.git/hooks` there."""
         common = self.ctx().common_dir
         for path in (common / "HOOKS" / "pre-commit",
-                     common / "Claude-BestPractice" / "worktrees" / "forged.json"):
+                     common / "Vibecode-Bestway" / "worktrees" / "forged.json"):
             with self.subTest(path=str(path)):
                 self.assertFalse(gitpolicy.in_git_dir(self.ctx(), path))
                 self.assertTrue(self.write_denied(path))

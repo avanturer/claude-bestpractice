@@ -1,6 +1,6 @@
 ---
 title: A gate switch is read by the reader a grant is read by, and only as a clause of its own
-paths: plugin/lib/claude_bestpractice/config.py, plugin/lib/claude_bestpractice/founder.py, plugin/bin/prompt-capture
+paths: plugin/lib/vibecode_bestway/config.py, plugin/lib/vibecode_bestway/founder.py, plugin/bin/prompt-capture
 date: 2026-11-30
 ---
 

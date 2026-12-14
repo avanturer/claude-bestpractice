@@ -15,7 +15,7 @@ import time
 
 from test_a_word_after_the_newer_verdict_counts import NewerVerdictCase
 
-from claude_bestpractice import pullrequest
+from vibecode_bestway import pullrequest
 
 THREE = "1. src/app.py:1 divides by zero on an empty cart.\n2. Overflows.\n3. Leaks.\n\nVERDICT: 3 blocking"
 

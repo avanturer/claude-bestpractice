@@ -24,8 +24,8 @@ import unittest
 from helpers import (BIN, RepoCase, a_transcript, git, reported, session_record_for, sid,
                      spawn_result, spawned)
 
-from claude_bestpractice import plan, pullrequest, sessions, subagents
-from claude_bestpractice.gitctx import resolve
+from vibecode_bestway import plan, pullrequest, sessions, subagents
+from vibecode_bestway.gitctx import resolve
 
 # The process the founder's session runs as. Under test the walk up the process tree finds
 # the test runner — or, inside a Claude Code session, that session's own CLI — so it is named
@@ -107,7 +107,7 @@ class MovedSession(RepoCase):
         import sys
 
         env = {**os.environ, "CLAUDE_CODE_SESSION_ID": session}
-        return subprocess.run([sys.executable, str(BIN / "claude-bp-plan"), *args],
+        return subprocess.run([sys.executable, str(BIN / "vbw-plan"), *args],
                               capture_output=True, text=True, cwd=str(cwd), env=env,
                               timeout=120)
 
@@ -535,7 +535,7 @@ class TestWithNoProcToNameTheProcess(MovedSession):
     def test_a_tree_worktree_create_made_is_still_never_the_reapers(self):
         """The harness id is recorded beside the session id, never in its place: the reaper
         keys on the session id, and these trees have never been its to remove."""
-        from claude_bestpractice import worktree
+        from vibecode_bestway import worktree
 
         made = self.a_tree_the_harness_asked_for()
         _path, body = worktree.record_for(self.ctx(), made)

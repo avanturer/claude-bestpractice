@@ -1,86 +1,22 @@
 #!/usr/bin/env python3
-"""What the plugin's hooks module asks of the library: one request on stdin, one answer out.
+"""A 3.x name of a command: `claude-bp` is `vbw` and `claude-bp-<x>` is `vbw-<x>` since 4.0.0.
 
-The hooks module (`hooks/bestpractice.ts`) runs inside Claude Code, where there is no Python,
-and asks here through `$.process.run` for what only this plugin's state can answer. The answer
-is JSON, `{}` when there is nothing to change; anything else the module gets back, a failure
-included, leaves the call as it was, so a fault here never costs a result.
-
-  roster    -> {"text": what each other session on the repository is doing} or {}
-  board     -> {"line": the founder's status line, "rows": the pane's lines} or {}
-  settings  -> {"enabled",
-                "subagent_min_model": the least tier a subagent runs on, "" for none,
-                "on_sonnet": the built-in agents run on Sonnet when the call names no model}
-
-Asked on the call it is about, never cached by the module, so `enabled off` and the
-`claude-bp set` switches hold from the next call on (decision 0016).
+Runs its namesake, with its arguments, stdin and exit code, so a line a committed doc or a running
+3.x chat still types keeps working for as long as a repair lives. Every alias is this file.
 """
 
-from __future__ import annotations
-
-import json
-import os
+import runpy
 import sys
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "lib"))
 
-# An old copy's command runs the newest installed copy's instead, so a chat started
-# before an update is gated by the version on disk (decision 0102).
-from claude_bestpractice import upgrade as _upgrade  # noqa: E402
+# The newest installed copy's alias runs instead, as every command of the plugin does.
+from vibecode_bestway import upgrade as _upgrade  # noqa: E402
 
 _upgrade.handover(Path(__file__))
 
-from claude_bestpractice import board, config  # noqa: E402
-from claude_bestpractice.gitctx import GitError, resolve  # noqa: E402
-
-
-def _repository(cwd: str):
-    """The repository `cwd` is in, or None outside every one."""
-    try:
-        return resolve(cwd or os.getcwd())
-    except (GitError, OSError):
-        return None
-
-
-def _settings(ctx) -> dict:
-    """Which of the module's behaviours the founder has left on here, and the subagent floor."""
-    cfg = config.load(ctx) if ctx is not None else config.Config()
-    on = ctx is None or config.enforcing(ctx)[0]
-    profile = config.profile(ctx) if ctx is not None else config.LITE
-    return {"enabled": bool(on),
-            "subagent_min_model": str(cfg.subagent_min_model or "") if on else "",
-            "on_sonnet": list(config.ON_SONNET[profile])}
-
-
-def _answer(asked: str, request: dict) -> dict:
-    """The answer to one request of the module's."""
-    cwd = str(request.get("cwd") or "")
-    ctx = _repository(cwd)
-    settings = _settings(ctx)
-    harness = str(request.get("session") or "")
-    if asked == "settings":
-        return settings
-    if not settings["enabled"]:
-        return {}
-    if asked == "roster" and ctx is not None:
-        text = board.roster(ctx, harness)
-        return {"text": text} if text else {}
-    if asked == "board" and ctx is not None:
-        return board.glance(ctx, harness)
-    return {}
-
-
-def main(argv: list[str]) -> int:
-    try:
-        request = json.loads(sys.stdin.read() or "{}")
-    except ValueError:
-        request = {}
-    asked = argv[1] if len(argv) > 1 else ""
-    answer = _answer(asked, request if isinstance(request, dict) else {})
-    sys.stdout.write(json.dumps(answer, ensure_ascii=False))
-    return 0
-
-
-if __name__ == "__main__":
-    sys.exit(main(sys.argv))
+here = Path(__file__).resolve()
+target = here.with_name("vbw" + here.name[len("claude-bp"):])
+sys.argv[0] = str(target)
+runpy.run_path(str(target), run_name="__main__")

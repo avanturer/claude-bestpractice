@@ -17,7 +17,7 @@ from unittest import mock
 
 from helpers import RepoCase
 
-from claude_bestpractice import config, evidence, store, witness
+from vibecode_bestway import config, evidence, store, witness
 
 AFFINITY = getattr(os, "sched_getaffinity", None)
 CPUS = len(AFFINITY(0)) if AFFINITY else 0

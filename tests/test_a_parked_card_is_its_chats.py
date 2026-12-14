@@ -1,6 +1,6 @@
 """A card the chat parks is the chat's own, as one it adds is (card 0164, review of card 0151).
 
-Card 0151 made `claude-bp-plan park` record the chat that parked it in `opened_by`, as `add` does:
+Card 0151 made `vbw-plan park` record the chat that parked it in `opened_by`, as `add` does:
 the gate hands a waiting card only to the chat that filed it, and a card with no filer to nobody.
 No test parked a card, so dropping that one argument broke nothing, and the chat's own parked card
 would then have taken none of its agents' writes.
@@ -11,7 +11,7 @@ from __future__ import annotations
 from helpers import sid
 from test_another_chats_waiting_card_is_not_taken import NEW_TEST, AnotherChatsCard
 
-from claude_bestpractice import plan
+from vibecode_bestway import plan
 
 NOTE = ("The facts card is half built: the reader is written, the renderer is not. Ruled out: "
         "keeping the facts in the brief, which the planner already tried and dropped.")

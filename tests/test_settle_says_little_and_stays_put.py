@@ -7,8 +7,8 @@ from unittest import mock
 
 from helpers import RepoCase, git
 
-from claude_bestpractice import defects, migrate, store, worktree
-from claude_bestpractice.gitctx import resolve
+from vibecode_bestway import defects, migrate, store, worktree
+from vibecode_bestway.gitctx import resolve
 
 
 class TestSettle(RepoCase):

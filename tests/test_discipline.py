@@ -13,7 +13,7 @@ class TestStubDetection(unittest.TestCase):
     def scan(self, name: str, source: str):
         import tempfile
 
-        from claude_bestpractice import discipline
+        from vibecode_bestway import discipline
 
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
@@ -137,7 +137,7 @@ class TestStubDetection(unittest.TestCase):
 class TestOnlyThisSessionsWork(RepoCase):
     def test_pre_existing_stubs_are_not_blamed_on_this_turn(self):
         """A check that always fires is one the agent learns to route around."""
-        from claude_bestpractice import discipline
+        from vibecode_bestway import discipline
 
         self.write("legacy.py", "def old():\n    pass\n")
         self.commit()
@@ -148,7 +148,7 @@ class TestOnlyThisSessionsWork(RepoCase):
         self.assertEqual(found, [], f"blamed a pre-existing stub: {[str(f) for f in found]}")
 
     def test_a_new_stub_beside_an_old_one_is_caught(self):
-        from claude_bestpractice import discipline
+        from vibecode_bestway import discipline
 
         self.write("legacy.py", "def old():\n    pass\n")
         self.commit()
@@ -160,7 +160,7 @@ class TestOnlyThisSessionsWork(RepoCase):
         self.assertIn("fresh", found[0].text)
 
     def test_a_brand_new_file_is_all_this_session_s_doing(self):
-        from claude_bestpractice import discipline
+        from vibecode_bestway import discipline
 
         self.write("new.py", "def f():\n    pass\n")
         found = discipline.introduced(self.ctx(), ["new.py"], self.ctx().head)
@@ -169,7 +169,7 @@ class TestOnlyThisSessionsWork(RepoCase):
     def test_a_stub_that_came_with_a_fast_forward_is_upstreams(self):
         """#255: measured against the baseline alone, a stub merged upstream and pulled into
         a file this session then edited was "introduced in this turn"."""
-        from claude_bestpractice import discipline
+        from vibecode_bestway import discipline
 
         self.write("legacy.py", "def old():\n    return 1\n")
         self.commit()
@@ -258,7 +258,7 @@ class TestAutonomyMode(RepoCase):
         self.assertIn("mode: pair", body)
 
     def test_an_unknown_mode_falls_back_and_complains(self):
-        from claude_bestpractice import config
+        from vibecode_bestway import config
 
         self.configure(autonomy="telepathy")
         cfg, complaints = config.load_checked(self.ctx())

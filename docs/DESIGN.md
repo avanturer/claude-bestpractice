@@ -113,7 +113,7 @@ name; the index is always loaded, and the independent reviewer's brief names eac
 `paths:` covers a changed file. Each carries a `## Rejected` block with at least one reasoned alternative —
 the only genuinely non-derivable content in a repository — and a `confirm:` predicate.
 
-Decision records are written by the session, never by the founder: `claude-bp-knowledge decision`
+Decision records are written by the session, never by the founder: `vbw-knowledge decision`
 numbers one from the clone's counter. Drafting them from the founder's corrections for a one-keystroke
 accept was built and cut in 2.29.0 (card 0104): 47 drafts waited on one clone and none was accepted.
 
@@ -143,7 +143,7 @@ instruction-load telemetry.
 
 ### 4.1 Substrate
 
-**Tier A — durable, one file per artifact**, at `<repo>/.claude/claude-bestpractice/<kind>/`. It is
+**Tier A — durable, one file per artifact**, at `<repo>/.claude/vibecode-bestway/<kind>/`. It is
 committed, except what `worktree.hide` keeps out of git in `.git/info/exclude`: the task ledger
 (`plan/`, decision 0018), the compaction checkpoints and the test reports. Lifecycle is
 encoded in the **directory** so a state transition is `git mv`. Filenames are collision-free by
@@ -155,7 +155,7 @@ layout produce five different filenames, five clean adds and five distinct ids. 
 against a single `tasks.json` produce five overlapping hunks in one JSON object and five identical
 `max(local)+1` ids.
 
-**Tier B — ephemeral coordination**, at `$(git rev-parse --git-common-dir)/claude-bestpractice/`. The only
+**Tier B — ephemeral coordination**, at `$(git rev-parse --git-common-dir)/vibecode-bestway/`. The only
 location that is shared by every worktree of one repository, invisible to git, survives branch
 switches, and dies with the clone. Holds the session registry, the lease table, the derived index,
 and the repomap cache keyed by **content hash, not mtime** — worktree creation and `git checkout`
@@ -177,7 +177,7 @@ other); Redis or Neo4j daemons (infrastructure the founder must operate, and bot
 - Leases carry owner pid, TTL and heartbeat. SessionStart reaps expired leases. Validity requires
   both that the pid is alive *and* that the worktree is still registered in
   `$GIT_COMMON_DIR/worktrees/*/gitdir`.
-- `claude-bp-reindex` drops and rebuilds Tier B, a tested, documented command. Tier B is derivable
+- `vbw-reindex` drops and rebuilds Tier B, a tested, documented command. Tier B is derivable
   from Tier A plus transcripts, except the records `store.CARRIED` names (the inbox, the founder's
   words, the repairs ledger, the numbering), which the purge keeps byte for byte; an `rm -rf` of the
   directory loses them.
@@ -359,7 +359,7 @@ heartbeat plus a human-facing display, for **zero context tokens**.
 Name sessions from `claude agents --json`, the supported way to read session state from outside a
 session: on 2.1.286 it returns `pid`, `cwd`, `kind`, `startedAt`, `sessionId`, `name` and `status` for
 every live session, in about a third of a second. It is asked once per session start and per
-`claude-bp status`, never per tool call, and `name` is what `SendMessage` takes — so every place the
+`vbw status`, never per tool call, and `name` is what `SendMessage` takes — so every place the
 plugin names a session puts that name beside the id (#253). A record whose process the answer lists
 under another id is a conversation left by `/clear` or `/resume`, and is reaped. **Never parse the
 transcript `.jsonl` for what anything else carries** — the format is internal and changes between

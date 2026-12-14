@@ -1,5 +1,5 @@
 {
-  "name": "claude-bestpractice",
+  "name": "vibecode-bestway",
   "description": "Memory, coordination and enforcement for building products with several Claude Code sessions at once.",
   "owner": {
     "name": "avanturer",
@@ -8,29 +8,30 @@
   "forceRemoveDeletedPlugins": true,
   "plugins": [
     {
-      "name": "bestpractice",
+      "name": "vibecode-bestway",
       "source": "./plugin",
       "description": "Enforcement, memory and parallel-session coordination for solo founders running several Claude Code sessions on one repository.",
-      "version": "3.8.5",
+      "version": "4.0.0",
       "category": "development",
       "author": { "name": "avanturer" },
-      "homepage": "https://github.com/avanturer/claude-bestpractice",
+      "homepage": "https://github.com/avanturer/vibecode-bestway",
       "license": "MIT",
       "keywords": ["memory", "hooks", "worktree", "verification", "parallel-sessions", "enforcement"]
     },
     {
       "name": "landing-not-slop",
       "source": "./extras/landing-not-slop",
-      "description": "A landing page or interface that does not read as machine-generated. Optional: install it where it is wanted, `/plugin install landing-not-slop@claude-bestpractice`.",
+      "description": "A landing page or interface that does not read as machine-generated. Optional: install it where it is wanted, `/plugin install landing-not-slop@vibecode-bestway`.",
       "version": "1.0.2",
       "category": "design",
       "author": { "name": "avanturer" },
-      "homepage": "https://github.com/avanturer/claude-bestpractice/tree/main/extras/landing-not-slop",
+      "homepage": "https://github.com/avanturer/vibecode-bestway/tree/main/extras/landing-not-slop",
       "license": "MIT",
       "keywords": ["design", "landing", "ui", "skills"]
     }
   ],
   "renames": {
-    "claude-bestpractice": "bestpractice"
+    "claude-bestpractice": "vibecode-bestway",
+    "bestpractice": "vibecode-bestway"
   }
 }

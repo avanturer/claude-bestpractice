@@ -15,7 +15,7 @@ import unittest
 
 from test_a_merge_is_judged_by_its_diff import DiffCase, verdict_in
 
-from claude_bestpractice import mergecheck, pullrequest
+from vibecode_bestway import mergecheck, pullrequest
 
 
 def lines(count: int) -> str:

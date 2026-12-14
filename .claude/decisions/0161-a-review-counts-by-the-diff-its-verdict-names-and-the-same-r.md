@@ -1,6 +1,6 @@
 ---
 title: A review counts by the diff its verdict names, and the same reviewer is continued
-paths: plugin/lib/claude_bestpractice/mergecheck.py,plugin/lib/claude_bestpractice/subagents.py,plugin/agents/independent-reviewer.md,plugin/bin/subagent-brief,plugin/bin/pr-opened
+paths: plugin/lib/vibecode_bestway/mergecheck.py,plugin/lib/vibecode_bestway/subagents.py,plugin/agents/independent-reviewer.md,plugin/bin/subagent-brief,plugin/bin/pr-opened
 date: 2026-12-01
 ---
 

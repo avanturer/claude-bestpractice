@@ -1,6 +1,6 @@
 ---
 title: A founder's message ends the gate's run of the suite
-paths: plugin/lib/claude_bestpractice/witness.py, plugin/lib/claude_bestpractice/founder.py, plugin/lib/claude_bestpractice/evidence.py, plugin/bin/evidence-gate
+paths: plugin/lib/vibecode_bestway/witness.py, plugin/lib/vibecode_bestway/founder.py, plugin/lib/vibecode_bestway/evidence.py, plugin/bin/evidence-gate
 date: 2026-10-17
 ---
 

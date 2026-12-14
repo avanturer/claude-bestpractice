@@ -17,7 +17,7 @@ import unittest
 
 from helpers import BIN, RepoCase
 
-from claude_bestpractice import board, verbatim
+from vibecode_bestway import board, verbatim
 
 
 class StartCase(RepoCase):
@@ -42,7 +42,7 @@ class TestHousekeepingGoesToTheStatus(StartCase):
     def test_the_status_prints_it(self):
         self.write("tests/test_x.py", "def test_x():\n    assert True\n")
         self.start()
-        status = subprocess.run([sys.executable, str(BIN / "claude-bp"), "status"],
+        status = subprocess.run([sys.executable, str(BIN / "vbw"), "status"],
                                 capture_output=True, text=True, cwd=str(self.repo), timeout=120)
         self.assertIn("HOUSEKEEPING", status.stdout)
         self.assertIn("before every push", status.stdout)
@@ -64,7 +64,7 @@ class TestWhatChangesTheWorkIsStillSaid(StartCase):
         self.assertIn("OTHER LIVE SESSIONS", self.start())
 
     def test_a_config_that_does_not_parse(self):
-        self.write(".claude/claude-bestpractice/config.json", "{not json")
+        self.write(".claude/vibecode-bestway/config.json", "{not json")
         self.assertIn("config:", self.start())
 
 

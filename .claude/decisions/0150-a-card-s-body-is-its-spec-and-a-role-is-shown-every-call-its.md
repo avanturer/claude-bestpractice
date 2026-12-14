@@ -1,6 +1,6 @@
 ---
 title: A card's body is its spec, and a role is shown every call its definition names
-paths: plugin/agents,plugin/bin/claude-bp-plan,plugin/bin/subagent-brief
+paths: plugin/agents,plugin/bin/vbw-plan,plugin/bin/subagent-brief
 date: 2026-11-30
 ---
 

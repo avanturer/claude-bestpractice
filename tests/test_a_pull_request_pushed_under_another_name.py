@@ -18,7 +18,7 @@ from unittest import mock
 from helpers import add_origin, git, stub_program
 from test_two_pull_requests_on_one_word import LINK, TwoPullRequestsCase
 
-from claude_bestpractice import board, migrate, pullrequest, store
+from vibecode_bestway import board, migrate, pullrequest, store
 
 LOCAL, HEAD = "tmp/assistant-all", "fix/diet-hidden-animals"
 

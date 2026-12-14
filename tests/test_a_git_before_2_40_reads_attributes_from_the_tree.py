@@ -11,7 +11,7 @@ from __future__ import annotations
 import unittest
 from unittest import mock
 
-from claude_bestpractice import mergecheck
+from vibecode_bestway import mergecheck
 
 SAID = {
     "git version 2.39.3 (Apple Git-146)": False,

@@ -1,6 +1,6 @@
 ---
 title: This clone's exclude file and its copies are no working tree's, and a .claude/ kept out of git is nobody's to open
-paths: plugin/lib/claude_bestpractice/gitpolicy.py, plugin/bin/pre-tool, plugin/lib/claude_bestpractice/board.py, plugin/lib/claude_bestpractice/store.py
+paths: plugin/lib/vibecode_bestway/gitpolicy.py, plugin/bin/pre-tool, plugin/lib/vibecode_bestway/board.py, plugin/lib/vibecode_bestway/store.py
 date: 2026-12-04
 ---
 

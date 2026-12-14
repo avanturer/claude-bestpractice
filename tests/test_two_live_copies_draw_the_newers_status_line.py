@@ -17,7 +17,7 @@ from pathlib import Path
 from helpers import BIN
 from test_the_status_line_survives_an_update import PAYLOAD, clean_env
 
-from claude_bestpractice import limits, upgrade
+from vibecode_bestway import limits, upgrade
 
 NEWER_SAYS = "drawn by 2.29.10"
 
@@ -26,7 +26,7 @@ class TwoLiveCopies(unittest.TestCase):
     def test_the_older_copy_the_glob_picks_hands_the_line_to_the_newer(self):
         with tempfile.TemporaryDirectory() as tmp:
             home = Path(tmp) / "Jane Doe"
-            plugin_dir = home / ".claude" / "plugins" / "cache" / "claude-bestpractice" / "bestpractice"
+            plugin_dir = home / ".claude" / "plugins" / "cache" / "vibecode-bestway" / "vibecode-bestway"
             for version in ("2.29.9", "2.29.10"):
                 shutil.copytree(BIN.parent, plugin_dir / version,
                                 ignore=shutil.ignore_patterns("__pycache__"))

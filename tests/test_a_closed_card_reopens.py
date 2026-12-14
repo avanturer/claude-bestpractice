@@ -1,7 +1,7 @@
 """A card closed by mistake goes back to the queue as the same card (#307).
 
-> `claude-bp-plan resume 1245` → `task 1245 is not paused`.
-> `claude-bp-plan claim 1245` → `task 1245 is already done`.
+> `vbw-plan resume 1245` → `task 1245 is not paused`.
+> `vbw-plan claim 1245` → `task 1245 is already done`.
 > A new task had to be filed for the rest of the work. The history now lives in two places, and
 > anything that pointed at the first task (notes, a scheduled reminder) had to be redone by hand.
 
@@ -20,7 +20,7 @@ import sys
 
 from helpers import BIN, RepoCase, add_origin, git, sid
 
-from claude_bestpractice import inbox, plan, sessions
+from vibecode_bestway import inbox, plan, sessions
 
 from test_gates import JUNIT_PASS, GateCase
 
@@ -45,7 +45,7 @@ def founder_env() -> dict[str, str]:
 
 class LedgerCase(RepoCase):
     def cli(self, *args: str, env: dict[str, str] | None = None) -> subprocess.CompletedProcess:
-        return subprocess.run([sys.executable, str(BIN / "claude-bp-plan"), *args],
+        return subprocess.run([sys.executable, str(BIN / "vbw-plan"), *args],
                               capture_output=True, text=True, cwd=str(self.repo),
                               env=env or founder_env(), timeout=60)
 
@@ -84,7 +84,7 @@ class TestNoStateIsADeadEnd(LedgerCase):
                     if proc.returncode == 0:
                         continue
                     named = [line.strip() for line in proc.stderr.splitlines()
-                             if line.startswith("  claude-bp-plan ")]
+                             if line.startswith("  vbw-plan ")]
                     self.assertTrue(named, f"a dead end: {proc.stderr!r}")
                     for line in named:
                         ran = subprocess.run(shlex.split(line), capture_output=True, text=True,
@@ -115,7 +115,7 @@ class TestAClosedCardReopens(LedgerCase):
 
         proc = self.cli("reopen", task.id)
         self.assertEqual(0, proc.returncode, proc.stderr)
-        self.assertIn(f"claude-bp-plan claim {task.id}", proc.stdout)
+        self.assertIn(f"vbw-plan claim {task.id}", proc.stdout)
 
         back = plan.find(self.ctx(), task.id)
         self.assertEqual((plan.NEXT, task.title), (back.state, back.title))
@@ -205,7 +205,7 @@ class TestTheUpgradeTakesAPausesBlockerOffWhatLeftThePause(LedgerCase):
     """Repair 0047: cards an older `claim` carried out of `paused` still say WAITING ON."""
 
     def test_only_a_paused_card_keeps_what_it_waits_on(self):
-        from claude_bestpractice import migrate
+        from vibecode_bestway import migrate
 
         ctx = self.ctx()
         waiting = self.card_in(plan.PAUSED)
@@ -232,7 +232,7 @@ class TestAWithdrawnCardIsFoundAndReopened(LedgerCase):
         proc = self.cli("claim", task.id)
         self.assertEqual(1, proc.returncode)
         self.assertIn("was withdrawn", proc.stderr)
-        self.assertIn(f"  claude-bp-plan reopen {task.id}", proc.stderr)
+        self.assertIn(f"  vbw-plan reopen {task.id}", proc.stderr)
         self.assertIn("was withdrawn", self.cli("show", task.id).stderr)
 
     def test_reopened_it_stands_in_the_queue_and_nowhere_else(self):
@@ -248,7 +248,7 @@ class TestEveryCopyMoves(RepoCase):
     any tree would close the reopened card again on the next read."""
 
     def test_reopened_from_one_tree_it_is_reopened_in_all_of_them(self):
-        from claude_bestpractice.gitctx import resolve
+        from vibecode_bestway.gitctx import resolve
 
         task = plan.add(self.ctx(), "починить импортер", paths=["src/app.py"], done_when="stated")
         self.commit("file the task")
@@ -335,9 +335,9 @@ class TestTheTurnThatReopensItKeepsItOpen(GateCase):
     card reopened and claimed, and the turn ended before the rest of the work began."""
 
     def plan_cli(self, *args: str) -> subprocess.CompletedProcess:
-        """`claude-bp-plan`, run by session s1 the way its shell runs it."""
+        """`vbw-plan`, run by session s1 the way its shell runs it."""
         env = {**founder_env(), "CLAUDE_CODE_SESSION_ID": "s1"}
-        return subprocess.run(["claude-bp-plan", *args], capture_output=True, text=True,
+        return subprocess.run(["vbw-plan", *args], capture_output=True, text=True,
                               cwd=str(self.repo), env=env, timeout=60)
 
     def test_neither_closed_again_nor_demanded_closed(self):

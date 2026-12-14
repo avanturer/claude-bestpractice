@@ -18,9 +18,9 @@ from pathlib import Path
 
 import helpers  # noqa: F401  (puts the plugin's library on the path)
 
-from claude_bestpractice.hostos import remove_tree
+from vibecode_bestway.hostos import remove_tree
 
-SOURCES = ["plugin/bin/pre-tool", "plugin/lib/claude_bestpractice", "tools/replay.py",
+SOURCES = ["plugin/bin/pre-tool", "plugin/lib/vibecode_bestway", "tools/replay.py",
            "tools/replay-accepted.json"]
 ROOT = Path(__file__).resolve().parent.parent
 
@@ -42,7 +42,7 @@ def clone_with_gates(test: unittest.TestCase, gate: str) -> Path:
     (repo / "tools").mkdir()
     (repo / "tools" / "replay.py").write_text((ROOT / "tools" / "replay.py").read_text())
     (repo / "tools" / "replay-accepted.json").write_text("{}\n")
-    lib = repo / "plugin" / "lib" / "claude_bestpractice"
+    lib = repo / "plugin" / "lib" / "vibecode_bestway"
     lib.mkdir(parents=True)
     (lib / "__init__.py").write_text("")
     (lib / "redact.py").write_text("def find(text, path=None):\n    return []\n\n\n"

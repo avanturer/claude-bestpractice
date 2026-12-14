@@ -17,7 +17,7 @@ from helpers import BIN, RepoCase, git
 import test_a_pass_is_written_by_the_run_that_watched_it as card
 from test_a_pass_is_written_by_the_run_that_watched_it import GREEN, PushGateCase
 
-CLI = BIN / "claude-bp-ci"
+CLI = BIN / "vbw-ci"
 
 
 class TestAnOldHookIsRewrittenByItsOwnPush(RepoCase):
@@ -31,7 +31,7 @@ class TestAnOldHookIsRewrittenByItsOwnPush(RepoCase):
 
     def an_old_hook(self):
         """A hook of ours stamped with an older version, reporting its pass as hooks did then."""
-        from claude_bestpractice import ci
+        from vibecode_bestway import ci
 
         path = ci.hook_path(self.ctx())
         path.parent.mkdir(parents=True, exist_ok=True)
@@ -52,7 +52,7 @@ class TestAnOldHookIsRewrittenByItsOwnPush(RepoCase):
                               cwd=str(self.repo), timeout=180)
 
     def test_its_push_goes_out_and_leaves_the_current_hook_behind(self):
-        from claude_bestpractice import __version__, ci, evidence
+        from vibecode_bestway import __version__, ci, evidence
 
         path = self.an_old_hook()
         before = path.stat().st_ino
@@ -70,7 +70,7 @@ class TestAnOldHookIsRewrittenByItsOwnPush(RepoCase):
         self.assertEqual(["make", "check"], (evidence.last_green(self.ctx()) or {}).get("command"))
 
     def test_a_current_hook_and_a_strangers_are_left_as_they_are(self):
-        from claude_bestpractice import ci
+        from vibecode_bestway import ci
 
         self.assertEqual(0, subprocess.run([sys.executable, str(CLI), "local"], cwd=str(self.repo),
                                            capture_output=True, timeout=60).returncode)
@@ -95,7 +95,7 @@ class TestTheHooksRunTakesNoCommand(RepoCase):
 
     def test_a_command_named_to_it_is_not_what_it_runs(self):
         """A pass of `true` would answer for the merge: the hook's run runs the push's check."""
-        from claude_bestpractice import evidence
+        from vibecode_bestway import evidence
 
         self.write("Makefile", "check:\n\t@echo red-check; exit 1\n")
         self.commit("a red check")
@@ -117,7 +117,7 @@ class TestAClaudeCodeAboveTheCommandIsEnough(PushGateCase):
         card.TestASessionCannotSwitchThePushGateOff.test_no_spelling_switches_it_off_without_the_founders_word)
 
     def under_claude_code(self) -> dict:
-        from claude_bestpractice import claude_process
+        from vibecode_bestway import claude_process
 
         env = card.TestASessionCannotSwitchThePushGateOff.under_claude_code(self)
         for name in ("CLAUDECODE", claude_process.PID_ENV):
@@ -134,7 +134,7 @@ class TestAPushIsJudgedByItsCheckWhenItsRecordCannotLand(PushGateCase):
     never refused because the bookkeeping did not land, nor let out because it did not."""
 
     def records_refused(self) -> None:
-        from claude_bestpractice import evidence, store
+        from vibecode_bestway import evidence, store
 
         for name in (evidence.GREEN_DIR, evidence.RUN_FILE):
             where = store.tier_b(self.ctx(), name)
@@ -143,7 +143,7 @@ class TestAPushIsJudgedByItsCheckWhenItsRecordCannotLand(PushGateCase):
             self.addCleanup(where.chmod, 0o755)
 
     def test_a_passing_push_goes_out_and_says_its_record_did_not_land(self):
-        from claude_bestpractice import evidence
+        from vibecode_bestway import evidence
 
         self.the_check(GREEN)
         self.records_refused()
@@ -165,8 +165,8 @@ class TestAPushIsJudgedByItsCheckWhenItsRecordCannotLand(PushGateCase):
         self.assertIn("did not land", out)
 
     def test_the_run_a_session_asks_for_fails_when_its_record_cannot_land(self):
-        """`claude-bp-ci run` exists for its record: one that did not land is no success."""
-        from claude_bestpractice import evidence
+        """`vbw-ci run` exists for its record: one that did not land is no success."""
+        from vibecode_bestway import evidence
 
         self.the_check(GREEN)
         self.records_refused()

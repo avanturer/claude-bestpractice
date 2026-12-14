@@ -1,6 +1,6 @@
 ---
 title: A gate's refusal is the session's to resolve, never the founder's to hear first
-paths: plugin/bin/pre-tool, plugin/bin/evidence-gate, plugin/lib/claude_bestpractice/defects.py
+paths: plugin/bin/pre-tool, plugin/bin/evidence-gate, plugin/lib/vibecode_bestway/defects.py
 date: 2026-09-19
 ---
 

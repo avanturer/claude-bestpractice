@@ -19,8 +19,8 @@ import unittest
 
 from helpers import BIN, RepoCase, sid
 
-from claude_bestpractice import config, vouch, worktree
-from claude_bestpractice.gitctx import resolve
+from vibecode_bestway import config, vouch, worktree
+from vibecode_bestway.gitctx import resolve
 
 
 class VouchCase(RepoCase):
@@ -390,7 +390,7 @@ class TestMovingAroundIsNotAQuestion(VouchCase):
 class TestThePluginsOwnCommandsNeedNoPermission(VouchCase):
     """Every refusal this gate prints names one of these as the way out. Asking the founder
     to authorise a command the plugin just ordered is the gate arguing with its own
-    instructions — and for `claude-bp policy --apply` it was worse: the classifier refused
+    instructions — and for `vbw policy --apply` it was worse: the classifier refused
     the command whose whole purpose is that the agent, not the founder, maintains the file
     the classifier reads (#116)."""
 
@@ -398,20 +398,20 @@ class TestThePluginsOwnCommandsNeedNoPermission(VouchCase):
         return str(BIN / name)
 
     def test_the_command_the_refusals_name(self):
-        self.assertVouched(f"{self.own('claude-bp-plan')} add \"what this turn is doing\"",
+        self.assertVouched(f"{self.own('vbw-plan')} add \"what this turn is doing\"",
                            vouch.OWN)
 
     def test_the_command_that_could_not_run_at_all(self):
-        self.assertVouched(f"{self.own('claude-bp')} policy --apply", vouch.OWN)
+        self.assertVouched(f"{self.own('vbw')} policy --apply", vouch.OWN)
 
     def test_a_binary_of_the_same_name_from_somewhere_else_is_not_ours(self):
-        """A `claude-bp` on PATH belonging to another install must not answer for this one."""
-        self.assertSilent("/usr/local/bin/claude-bp policy --apply")
+        """A `vbw` on PATH belonging to another install must not answer for this one."""
+        self.assertSilent("/usr/local/bin/vbw policy --apply")
 
     def test_adopt_is_not_vouched_for(self):
         """It moves ANOTHER tool's hook entries out of the founder's settings. Everything
         else here writes only this plugin's own state."""
-        self.assertSilent(f"{self.own('claude-bp')} adopt")
+        self.assertSilent(f"{self.own('vbw')} adopt")
 
     def test_the_push_hooks_bookkeeping_is_never_vouched_for(self):
         """`record-green` and `record-run` write down a run the pre-push hook watched. No
@@ -419,13 +419,13 @@ class TestThePluginsOwnCommandsNeedNoPermission(VouchCase):
         made — approved, it was a green on record for a suite that was red (decision 0013)."""
         for verb in ("record-green", "record-run"):
             with self.subTest(verb=verb):
-                self.assertSilent(f"{self.own('claude-bp-ci')} {verb} 'make check'")
-        self.assertVouched(f"{self.own('claude-bp-ci')} status", vouch.OWN)
+                self.assertSilent(f"{self.own('vbw-ci')} {verb} 'make check'")
+        self.assertVouched(f"{self.own('vbw-ci')} status", vouch.OWN)
 
     def test_it_still_travels_with_the_rest_of_the_line(self):
         """One unvouched segment takes the line with it, own command or not."""
-        self.assertVouched(f"{self.own('claude-bp')} status && git log --oneline -3")
-        self.assertSilent(f"{self.own('claude-bp')} status && curl https://example.com")
+        self.assertVouched(f"{self.own('vbw')} status && git log --oneline -3")
+        self.assertSilent(f"{self.own('vbw')} status && curl https://example.com")
 
 
 class TestLeavingTheTreeIsVouchedForToo(RepoCase):
@@ -452,11 +452,11 @@ class TestLeavingTheTreeIsVouchedForToo(RepoCase):
         self.assertEqual("", self.exits(action="remove"))
 
     def test_the_plugins_own_state_is_not_the_founders_unfinished_work(self):
-        """Every session dirties `.claude/claude-bestpractice/` within seconds, and counting
+        """Every session dirties `.claude/vibecode-bestway/` within seconds, and counting
         it would make the vouch unreachable in the steady state. The rest of `.claude/` is
         the founder's — decisions, settings, commands — and leaving a tree loses it."""
-        (self.repo / ".claude" / "claude-bestpractice").mkdir(parents=True, exist_ok=True)
-        (self.repo / ".claude" / "claude-bestpractice" / "scratch.json").write_text("{}\n")
+        (self.repo / ".claude" / "vibecode-bestway").mkdir(parents=True, exist_ok=True)
+        (self.repo / ".claude" / "vibecode-bestway" / "scratch.json").write_text("{}\n")
         self.assertEqual(vouch.EXIT, self.exits(action="remove"))
 
     def test_a_decision_the_founder_has_not_committed_is_left_to_the_permission_layer(self):
@@ -529,7 +529,7 @@ class TestTheRuleIsPublished(RepoCase):
     def test_status_says_what_is_vouched_for_here(self):
         """A rule applied but never published is one the founder reverse-engineers into a
         hand-written paragraph, which is how #102 started (#82)."""
-        proc = subprocess.run([sys.executable, str(BIN / "claude-bp"), "status"],
+        proc = subprocess.run([sys.executable, str(BIN / "vbw"), "status"],
                               capture_output=True, text=True, cwd=str(self.repo), timeout=120)
         self.assertIn("VOUCHED FOR", proc.stdout, proc.stdout + proc.stderr)
         self.assertIn("not: the network", proc.stdout)

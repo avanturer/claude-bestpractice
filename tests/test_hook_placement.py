@@ -17,7 +17,7 @@ from unittest import mock
 
 from helpers import BIN, RepoCase, git, make_repo
 
-CLI = BIN / "claude-bp-ci"
+CLI = BIN / "vbw-ci"
 
 
 class HookCase(RepoCase):
@@ -39,7 +39,7 @@ class HookCase(RepoCase):
 
     def ours(self, path: Path) -> bool:
         """Whether a hook of this plugin's sits at `path`, read the way anyone would read it."""
-        from claude_bestpractice import ci
+        from vibecode_bestway import ci
 
         return path.is_file() and ci.MARKER in path.read_text()
 
@@ -55,7 +55,7 @@ class HookCase(RepoCase):
 class TestAHooksDirectoryEveryRepositoryReads(HookCase):
     """A GLOBAL core.hooksPath was honoured as if it were this repository's own.
 
-    `claude-bp-ci local` — and `init`, setup, every session start, and the doctor the
+    `vbw-ci local` — and `init`, setup, every session start, and the doctor the
     installer runs — wrote a hook with THIS repository's suite baked in into the one
     directory git runs hooks from for every repository on the machine, moving the founder's
     own hook aside. The next push from an unrelated Node repository ran `python3 -m pytest`
@@ -98,7 +98,7 @@ class TestAHooksDirectoryEveryRepositoryReads(HookCase):
     def test_the_way_out_it_names_is_one_that_works(self):
         """Decision 0020: the refusal leaves commands that run here, and running them arms
         this repository's gate without touching anybody else's hooks."""
-        from claude_bestpractice import ci
+        from vibecode_bestway import ci
 
         said = self.cli("local").stdout
         own = next(line.strip() for line in said.splitlines()
@@ -118,7 +118,7 @@ class TestAHooksDirectoryEveryRepositoryReads(HookCase):
         """What an older version left behind: ours in the shared directory, theirs beside
         it. Taken out on the next session start — with no opt-out recorded, because nobody
         declined the gate; it was only ever in the wrong place."""
-        from claude_bestpractice import ci
+        from vibecode_bestway import ci
 
         self.theirs.replace(self.shared / ci.DISPLACED_NAME)
         self.theirs.write_text(ci.hook_body(self.ctx()))
@@ -131,7 +131,7 @@ class TestATildeIsTheHomeDirectory(HookCase):
     """`core.hooksPath=~/.githooks` was read without expanding the tilde.
 
     The hook went into a directory literally named `~` inside the repository: git never
-    ran it, `claude-bp-ci status` called the gate ON, `git status` listed `?? ~/`, and a red
+    ran it, `vbw-ci status` called the gate ON, `git status` listed `?? ~/`, and a red
     `make check` pushed.
     """
 
@@ -140,7 +140,7 @@ class TestATildeIsTheHomeDirectory(HookCase):
         git(["config", "core.hooksPath", "~/.githooks"], self.repo)
 
     def test_the_hook_goes_where_git_runs_it(self):
-        from claude_bestpractice import ci
+        from vibecode_bestway import ci
 
         self.cli("local")
         self.assertTrue((self.home / ".githooks" / ci.HOOK_NAME).is_file())
@@ -154,7 +154,7 @@ class TestATildeIsTheHomeDirectory(HookCase):
         self.assertNotEqual(0, self.push(self.repo).returncode, "a red check was pushed")
 
     def test_an_upgrade_removes_the_hook_the_old_reader_left_in_the_tree(self):
-        from claude_bestpractice import ci
+        from vibecode_bestway import ci
 
         stray = self.repo / "~" / ".githooks" / ci.HOOK_NAME
         stray.parent.mkdir(parents=True)
@@ -163,7 +163,7 @@ class TestATildeIsTheHomeDirectory(HookCase):
         self.assertFalse((self.repo / "~").exists())
 
     def test_a_file_of_the_founders_there_is_left_alone(self):
-        from claude_bestpractice import migrate
+        from vibecode_bestway import migrate
 
         theirs = self.repo / "~" / ".githooks" / "pre-push"
         theirs.parent.mkdir(parents=True)
@@ -192,14 +192,14 @@ class TestAGitThatCannotSayWhereASettingCameFrom(HookCase):
         self.addCleanup(patcher.stop)
 
     def test_this_repositorys_own_hooks_directory_is_still_honoured(self):
-        from claude_bestpractice import ci
+        from vibecode_bestway import ci
 
         git(["config", "core.hooksPath", ".husky/_"], self.repo)
         self.assertEqual(self.repo / ".husky" / "_", ci.hooks_dir(self.ctx()))
         self.assertEqual("", ci.shared_hooks(self.ctx()))
 
     def test_one_every_repository_reads_is_still_not_written_in(self):
-        from claude_bestpractice import ci
+        from vibecode_bestway import ci
 
         (self.home / ".gitconfig").write_text(f"[core]\n\thooksPath = {self.home / 'hooks'}\n")
         self.assertEqual("global", ci.shared_hooks(self.ctx()))
@@ -219,7 +219,7 @@ class TestSessionsThatArmTheGateTogether(HookCase):
 
     def setUp(self) -> None:
         super().setUp()
-        from claude_bestpractice import ci
+        from vibecode_bestway import ci
 
         self.hook = ci.hook_path(self.ctx())
         self.chained = self.hook.parent / ci.DISPLACED_NAME
@@ -231,13 +231,13 @@ class TestSessionsThatArmTheGateTogether(HookCase):
 
     def a_session_that_looked_too_early(self) -> tuple:
         """The second session, acting on a look taken before the first one wrote."""
-        from claude_bestpractice import ci
+        from vibecode_bestway import ci
 
         with mock.patch.object(ci, "installed", return_value=False):
             return ci.install(self.ctx())
 
     def test_the_founders_hook_survives_a_session_that_looked_too_early(self):
-        from claude_bestpractice import ci
+        from vibecode_bestway import ci
 
         self.founders_hook()
         ci.install(self.ctx())
@@ -247,7 +247,7 @@ class TestSessionsThatArmTheGateTogether(HookCase):
 
     def test_our_hook_is_never_the_one_moved_aside(self):
         """With no hook of the founder's at all, the same race chained ours to ours."""
-        from claude_bestpractice import ci
+        from vibecode_bestway import ci
 
         ci.install(self.ctx())
         self.a_session_that_looked_too_early()
@@ -256,7 +256,7 @@ class TestSessionsThatArmTheGateTogether(HookCase):
     def test_a_hook_of_ours_chained_as_theirs_is_never_run(self):
         """What that race left in repositories that ran it: the hook no longer runs a chained
         copy of itself. The copy here only leaves a mark, so that failing this cannot fork."""
-        from claude_bestpractice import ci
+        from vibecode_bestway import ci
 
         ci.install(self.ctx())
         ran = self.tmp / "chained-copy-ran"
@@ -267,7 +267,7 @@ class TestSessionsThatArmTheGateTogether(HookCase):
         self.assertFalse(ran.exists(), "the hook ran a copy of itself")
 
     def test_an_upgrade_removes_that_copy_and_removal_never_restores_it(self):
-        from claude_bestpractice import ci
+        from vibecode_bestway import ci
 
         ci.install(self.ctx())
         self.chained.write_text(self.hook.read_text())
@@ -281,7 +281,7 @@ class TestSessionsThatArmTheGateTogether(HookCase):
     def test_two_different_hooks_of_theirs_are_both_kept(self):
         """Chaining the one at the path would overwrite the one already chained. Neither is
         this plugin's to lose, so nothing is installed and the note says which to remove."""
-        from claude_bestpractice import ci
+        from vibecode_bestway import ci
 
         self.founders_hook()
         self.chained.write_text("#!/bin/sh\necho AN-OLDER-HOOK\n")
@@ -289,11 +289,11 @@ class TestSessionsThatArmTheGateTogether(HookCase):
         self.assertFalse(changed)
         self.assertEqual(self.FOUNDERS, self.hook.read_text())
         self.assertIn("AN-OLDER-HOOK", self.chained.read_text())
-        self.assertIn("claude-bp-ci local", note)
+        self.assertIn("vbw-ci local", note)
 
     def test_a_hook_their_tool_rewrote_is_chained_as_before(self):
         """husky and lefthook rewrite the hook they own: the same hook, already chained."""
-        from claude_bestpractice import ci
+        from vibecode_bestway import ci
 
         self.founders_hook()
         self.chained.write_text(self.FOUNDERS)
@@ -310,7 +310,7 @@ class TestADisabledHookStaysDisabled(HookCase):
     """
 
     def disabled_hook(self) -> Path:
-        from claude_bestpractice import ci
+        from vibecode_bestway import ci
 
         path = ci.hook_path(self.ctx())
         path.parent.mkdir(parents=True, exist_ok=True)
@@ -319,7 +319,7 @@ class TestADisabledHookStaysDisabled(HookCase):
         return path
 
     def test_a_hook_git_was_ignoring_is_still_ignored(self):
-        from claude_bestpractice import ci
+        from vibecode_bestway import ci
 
         self.disabled_hook()
         ci.install(self.ctx())
@@ -328,7 +328,7 @@ class TestADisabledHookStaysDisabled(HookCase):
         self.assertNotIn("OLD-DEPLOY-HOOK", pushed.stdout + pushed.stderr)
 
     def test_off_puts_it_back_as_it_was(self):
-        from claude_bestpractice import ci
+        from vibecode_bestway import ci
 
         path = self.disabled_hook()
         ci.install(self.ctx())
@@ -337,7 +337,7 @@ class TestADisabledHookStaysDisabled(HookCase):
         self.assertEqual(0o644, path.stat().st_mode & 0o777)
 
     def test_the_script_a_symlinked_hook_points_at_keeps_its_mode(self):
-        from claude_bestpractice import ci
+        from vibecode_bestway import ci
 
         script = self.write("scripts/prepush.sh", "#!/bin/sh\necho mine\n")
         script.chmod(0o644)

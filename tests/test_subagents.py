@@ -17,7 +17,7 @@ from pathlib import Path
 from helpers import (BIN, RepoCase, a_transcript, harness_matches, reported, sid, spawn_result,
                      spawned)
 
-from claude_bestpractice import hostos, sessions, subagents
+from vibecode_bestway import hostos, sessions, subagents
 
 
 class SpawnCase(RepoCase):
@@ -91,7 +91,7 @@ class HowASpawnStandsIsReadOffTheTranscript(unittest.TestCase):
     """The shapes Claude Code 2.1.322 wrote for a spawn and its end (#316, #318)."""
 
     def setUp(self):
-        self.where = Path(tempfile.mkdtemp(prefix="claude-bestpractice-spawns-"))
+        self.where = Path(tempfile.mkdtemp(prefix="vibecode-bestway-spawns-"))
         self.addCleanup(hostos.remove_tree, self.where)
         self.now = time.time()
 
@@ -149,7 +149,7 @@ class WhatASpawnCameBackWithIsReadOffTheTranscript(unittest.TestCase):
     """The reviewer's verdict, wherever the harness wrote it (#426): a foreground spawn's in its
     call's result, a background one's in the notification queued when it ended."""
 
-    REVIEWER = "bestpractice:independent-reviewer"
+    REVIEWER = "vibecode-bestway:independent-reviewer"
 
     def setUp(self) -> None:
         scratch = tempfile.TemporaryDirectory()
@@ -201,7 +201,7 @@ class TheFoundersDefaultsSayWhatIsEnforced(unittest.TestCase):
             encoding="utf-8")
         section = text.split("## Delegating to a subagent", 1)[1].split("\n## ", 1)[0]
         self.assertNotIn("**[enforced]**", section.splitlines()[0])
-        planner = next(line for line in section.splitlines() if "bestpractice:planner" in line)
+        planner = next(line for line in section.splitlines() if "vibecode-bestway:planner" in line)
         self.assertIn("[advisory]", planner)
 
 
@@ -249,7 +249,7 @@ class TheAgentIsToldItsCard(SpawnCase):
         self.start()
         card = self.claim_a_task("s1", ",".join(f"src/module_{n}/a_long_file_name.py"
                                                 for n in range(20)))
-        self.assertIn(f"claude-bp-plan show {card.id}", self.brief())
+        self.assertIn(f"vbw-plan show {card.id}", self.brief())
 
     def test_a_session_that_holds_no_card_hands_none(self):
         self.start()

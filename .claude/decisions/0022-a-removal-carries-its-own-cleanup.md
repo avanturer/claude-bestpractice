@@ -1,6 +1,6 @@
 ---
 title: A removal carries its own cleanup, and happens where the session survives it
-paths: plugin/lib/claude_bestpractice/worktree.py, plugin/bin/pre-tool, plugin/lib/claude_bestpractice/migrate.py
+paths: plugin/lib/vibecode_bestway/worktree.py, plugin/bin/pre-tool, plugin/lib/vibecode_bestway/migrate.py
 date: 2026-09-21
 ---
 

@@ -34,7 +34,7 @@ class TestAPushedCommitThatIsNotHead(PushCheckCase):
         self.assertEqual(0, self.cli("run").returncode, "precondition: HEAD is green")
         pushed = self.push_other_from_main()
         self.assertNotEqual(0, pushed.returncode, "an unchecked commit went out on HEAD's green")
-        self.assertIn("claude-bp-ci run", pushed.stderr, "the refusal names no command that checks it")
+        self.assertIn("vbw-ci run", pushed.stderr, "the refusal names no command that checks it")
         self.assertEqual(["check"], self.counted(), "the check ran on a tree the push does not carry")
 
     def test_with_a_green_of_its_tree_it_goes_without_running_the_check_here(self):

@@ -40,7 +40,7 @@ def the_one(*words: str) -> str:
 
 class TestTheDefaultsRouteEachDelegation(unittest.TestCase):
     def test_web_researcher_is_not_sent_to_read_code_and_general_purpose_is_not_called_opus(self):
-        researcher = the_one("bestpractice:web-researcher")
+        researcher = the_one("vibecode-bestway:web-researcher")
         self.assertNotIn("on Opus", researcher)
         self.assertNotIn("competitor survey", researcher)
         self.assertIn("`gh`", researcher)
@@ -64,8 +64,8 @@ class TestTheDefaultsRouteEachDelegation(unittest.TestCase):
         self.assertIn(".then", rule)
 
     def test_the_reviewer_line_names_the_command_that_prints_the_diff_id(self):
-        rule = the_one("bestpractice:independent-reviewer` (Opus")
-        self.assertIn("claude-bp diff-id", rule)
+        rule = the_one("vibecode-bestway:independent-reviewer` (Opus")
+        self.assertIn("vbw diff-id", rule)
         self.assertIn("commit sha", rule)
 
 

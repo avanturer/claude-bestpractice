@@ -1,6 +1,6 @@
 ---
 title: One plugin serves Claude Code and Codex
-paths: plugin/lib/claude_bestpractice/hookio.py, plugin/hooks/*.json, plugin/.c*-plugin/plugin.json
+paths: plugin/lib/vibecode_bestway/hookio.py, plugin/hooks/*.json, plugin/.c*-plugin/plugin.json
 date: 2026-12-13
 ---
 

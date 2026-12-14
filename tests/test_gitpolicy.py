@@ -18,8 +18,8 @@ from pathlib import Path
 
 from helpers import BIN, RepoCase, add_origin, git, make_repo, sid
 
-from claude_bestpractice.gitctx import worktree_paths
-from claude_bestpractice import hostos
+from vibecode_bestway.gitctx import worktree_paths
+from vibecode_bestway import hostos
 
 
 def _verdict(proc) -> tuple[str, str]:
@@ -51,7 +51,7 @@ class PolicyCase(RepoCase):
     relax_git_policy = False
 
     def ctx(self, root=None):
-        from claude_bestpractice.gitctx import resolve
+        from vibecode_bestway.gitctx import resolve
 
         return resolve(root or self.repo)
 
@@ -98,7 +98,7 @@ class PolicyCase(RepoCase):
             cwd=str(self.repo), capture_output=True, timeout=120, check=True,
         )
         if occupant:
-            from claude_bestpractice import sessions
+            from vibecode_bestway import sessions
 
             from helpers import session_record_for
 
@@ -282,7 +282,7 @@ class TestTheRuleIsAboutTheTargetNotTheSession(PolicyCase):
         #224 the removal is performed by the gate from the main checkout and the call is
         denied as already done — because running it in the shell deletes the directory that
         shell is standing in, and the session can then run no git at all."""
-        from claude_bestpractice import worktree
+        from vibecode_bestway import worktree
 
         made = worktree.provision(self.ctx(), "abandoned", sid(self.repo, "s1"))
         proc = self.run_hook(
@@ -339,7 +339,7 @@ class TestTheRuleIsAboutTheTargetNotTheSession(PolicyCase):
         destination and was refused as a write to the state it only copies, and so was
         `cp -t /tmp/x <state>`: a founder's audit copying the plugin's logs out to read them."""
         mine = self.worktree("feat/mine")
-        state = self.repo / ".git" / "claude-bestpractice"
+        state = self.repo / ".git" / "vibecode-bestway"
         for command in (f'W=$(mktemp -d); cp -a {state}/a.jsonl {state}/verbatim "$W/copy/"',
                         f"cp -a -t /tmp/copy {state}/a.jsonl {state}/verbatim",
                         f"cp --target-directory=/tmp/copy {state}/a.jsonl"):
@@ -641,10 +641,10 @@ class TestTheScannerFollowsTheShellIntoEverySegment(PolicyCase):
     def test_an_absolute_write_is_still_read_where_it_points(self):
         """The `cd` tracking must not swallow the case it was added for."""
         self.assertIn(
-            str(self.repo / ".claude" / "claude-bestpractice" / "config.json"),
+            str(self.repo / ".claude" / "vibecode-bestway" / "config.json"),
             write_targets(
                 "cd /tmp && python3 -c \"open('"
-                + str(self.repo / '.claude' / 'claude-bestpractice' / 'config.json')
+                + str(self.repo / '.claude' / 'vibecode-bestway' / 'config.json')
                 + "','w')\"",
                 self.repo,
             ),
@@ -748,7 +748,7 @@ class TestGitItselfReachesIntoOtherTrees(PolicyCase):
     def provisioned_for_another(self) -> Path:
         """A tree this plugin provisioned for a live sibling: inside the main checkout, under
         `.claude/worktrees/`, which `.git/info/exclude` hides there."""
-        from claude_bestpractice import sessions, worktree
+        from vibecode_bestway import sessions, worktree
 
         from helpers import session_record_for
 
@@ -1010,25 +1010,25 @@ class TestTreesTheSweepCannotClearAreNamed(PolicyCase):
     either (#123)."""
 
     def provisioned(self, session: str, task: str):
-        from claude_bestpractice import hookio, worktree
+        from vibecode_bestway import hookio, worktree
 
         return worktree.provision(self.ctx(), task, hookio.compose_session_id(session, str(self.repo)))
 
     def test_a_tree_holding_uncommitted_work_is_named(self):
-        from claude_bestpractice import worktree
+        from vibecode_bestway import worktree
 
         tree = self.provisioned("dead", "a task nobody finished")
         (tree / "wip.py").write_text("x = 1\n", encoding="utf-8")
         self.assertEqual([str(tree)], worktree.stranded(self.ctx()))
 
     def test_a_clean_tree_is_not_named_because_the_sweep_takes_it(self):
-        from claude_bestpractice import worktree
+        from vibecode_bestway import worktree
 
         self.provisioned("dead", "a task where nothing happened")
         self.assertEqual([], worktree.stranded(self.ctx()))
 
     def test_a_tree_somebody_is_standing_in_is_not_named(self):
-        from claude_bestpractice import hookio, sessions, worktree
+        from vibecode_bestway import hookio, sessions, worktree
 
         tree = self.provisioned("alive", "a task in progress")
         (tree / "wip.py").write_text("x = 1\n", encoding="utf-8")
@@ -1054,27 +1054,27 @@ class TestWorktreeNamesAndCleanup(PolicyCase):
         directory AND a Cyrillic branch. Git takes both, and then the branch reaches the
         remote on the first push, `git worktree list` prints it octal-escaped, and macOS
         normalises the directory name differently from Linux."""
-        from claude_bestpractice import worktree
+        from vibecode_bestway import worktree
 
         for text in ("почини парсер штрихкодов", "🚀🎉", "日本語のみ", "ok fine"):
             self.assertTrue(worktree.slugify(text).isascii(), text)
 
     def test_cyrillic_is_transliterated_rather_than_dropped(self):
         """A branch called `work` says nothing, and this founder writes Russian prompts."""
-        from claude_bestpractice import worktree
+        from vibecode_bestway import worktree
 
         self.assertEqual(
             worktree.slugify("почини парсер штрихкодов"), "pochini-parser-shtrikhkodov"
         )
 
     def test_a_script_with_no_transliteration_falls_back(self):
-        from claude_bestpractice import worktree
+        from vibecode_bestway import worktree
 
         self.assertEqual(worktree.slugify("日本語のみ"), "work")
         self.assertEqual(worktree.slugify(""), "work")
 
     def test_hostile_input_cannot_escape_the_name(self):
-        from claude_bestpractice import worktree
+        from vibecode_bestway import worktree
 
         self.assertEqual(worktree.slugify("../../../../tmp/pwned"), "tmp-pwned")
         self.assertEqual(worktree.slugify(".git/config"), "git-config")
@@ -1082,7 +1082,7 @@ class TestWorktreeNamesAndCleanup(PolicyCase):
 
     def test_the_provisioned_branch_is_named_for_the_work(self):
         """Its type is the commits', not a word of the instruction (decision 0136)."""
-        from claude_bestpractice import worktree
+        from vibecode_bestway import worktree
 
         worktree.provision(self.ctx(), "почини парсер", "s1")
         branches = git(["branch", "--format=%(refname:short)"], self.repo)
@@ -1096,7 +1096,7 @@ class TestWorktreeNamesAndCleanup(PolicyCase):
         so the second would have been sent into the first one's tree BY THE GATE. Reported
         as a naming nit; it is the silent overwrite, arrived at from the other side.
         """
-        from claude_bestpractice import worktree
+        from vibecode_bestway import worktree
 
         self.assertNotEqual(worktree.session_slug("", "A"), worktree.session_slug("", "B"))
         self.assertNotEqual(
@@ -1105,7 +1105,7 @@ class TestWorktreeNamesAndCleanup(PolicyCase):
         )
 
     def test_the_same_session_keeps_its_tree(self):
-        from claude_bestpractice import worktree
+        from vibecode_bestway import worktree
 
         self.assertEqual(worktree.session_slug("add csv", "A"), worktree.session_slug("add csv", "A"))
 
@@ -1113,7 +1113,7 @@ class TestWorktreeNamesAndCleanup(PolicyCase):
         """One per task phrasing, left behind even when the refusal was the only thing that
         ever happened — nine on one repository in a single run. The plugin made them
         unasked, so removing them is the plugin's job too."""
-        from claude_bestpractice import worktree
+        from vibecode_bestway import worktree
 
         ctx = self.ctx()
         made = worktree.provision(ctx, "abandoned work", "dead-session")
@@ -1127,7 +1127,7 @@ class TestWorktreeNamesAndCleanup(PolicyCase):
     def test_a_tree_holding_work_is_never_reaped(self):
         """Built out of commands that refuse — `git worktree remove` without `--force` and
         `git branch -d` — so the safety is git's, not a condition of ours."""
-        from claude_bestpractice import worktree
+        from vibecode_bestway import worktree
 
         ctx = self.ctx()
         made = worktree.provision(ctx, "real work", "dead-session")
@@ -1140,7 +1140,7 @@ class TestWorktreeNamesAndCleanup(PolicyCase):
         """`git worktree remove` refuses a modified or untracked file and says nothing about a
         detached HEAD: its commits are on no branch, so the clean tree over them went, and
         they with it, under a line saying nothing committed was gone."""
-        from claude_bestpractice import worktree
+        from vibecode_bestway import worktree
 
         ctx = self.ctx()
         made = worktree.provision(ctx, "detached work", "dead-session")
@@ -1155,7 +1155,7 @@ class TestWorktreeNamesAndCleanup(PolicyCase):
         self.assertEqual(commit, git(["rev-parse", "HEAD"], made).strip())
 
     def test_a_detached_tree_standing_on_the_trunk_is_reaped_as_before(self):
-        from claude_bestpractice import worktree
+        from vibecode_bestway import worktree
 
         ctx = self.ctx()
         made = worktree.provision(ctx, "detached nothing", "dead-session")
@@ -1164,7 +1164,7 @@ class TestWorktreeNamesAndCleanup(PolicyCase):
         self.assertEqual(worktree.reap_unused(ctx, live=set()), [str(made)])
 
     def test_a_live_session_keeps_its_tree(self):
-        from claude_bestpractice import worktree
+        from vibecode_bestway import worktree
 
         ctx = self.ctx()
         made = worktree.provision(ctx, "in progress", "alive")
@@ -1179,7 +1179,7 @@ class TestWorktreeNamesAndCleanup(PolicyCase):
         To someone returning to a tree they had committed in, a directory that is simply
         gone reads as lost work.
         """
-        from claude_bestpractice import worktree
+        from vibecode_bestway import worktree
 
         worktree.provision(self.ctx(), "abandoned", "dead-session")
         self.run_hook(
@@ -1207,7 +1207,7 @@ class TestWorktreeNamesAndCleanup(PolicyCase):
 
     def test_it_never_touches_a_tree_it_did_not_make(self):
         """A worktree the founder created by hand is not this plugin's to remove."""
-        from claude_bestpractice import worktree
+        from vibecode_bestway import worktree
 
         theirs = self.worktree("feat/by-hand")
         self.assertEqual(worktree.reap_unused(self.ctx(), live=set()), [])
@@ -1292,7 +1292,7 @@ class TestTheCommandARefusalNamesRunsAsWritten(PolicyCase):
 
 
     def test_the_paths_it_says_to_stage_are_the_paths(self):
-        from claude_bestpractice import sessions
+        from vibecode_bestway import sessions
 
         from helpers import session_record_for
 
@@ -1312,8 +1312,8 @@ class TestTheCommandARefusalNamesRunsAsWritten(PolicyCase):
         self.assertEqual(["git", "add", "--", "src/my module.py"], words)
 
     def test_the_commands_around_removing_its_own_tree_run(self):
-        from claude_bestpractice import worktree
-        from claude_bestpractice.gitctx import resolve
+        from vibecode_bestway import worktree
+        from vibecode_bestway.gitctx import resolve
 
         spaced = make_repo(self.tmp / "final space ü", "app")
 
@@ -1381,7 +1381,7 @@ class TestAdoptability(PolicyCase):
 class TestTrunkDetection(PolicyCase):
     def test_it_asks_the_repository_rather_than_guessing(self):
         """A default branch not called `main` is ordinary; guessing refuses real work."""
-        from claude_bestpractice import gitctx
+        from vibecode_bestway import gitctx
 
         git(["switch", "-qc", "delivery"], self.repo)
         git(["branch", "-M", "main", "old-main"], self.repo)
@@ -1392,8 +1392,8 @@ class TestTrunkDetection(PolicyCase):
         import tempfile
         from pathlib import Path
 
-        from claude_bestpractice import gitpolicy
-        from claude_bestpractice.gitctx import resolve
+        from vibecode_bestway import gitpolicy
+        from vibecode_bestway.gitctx import resolve
 
         with tempfile.TemporaryDirectory() as tmp:
             fresh = Path(tmp) / "fresh"
@@ -1449,7 +1449,7 @@ class TestConflictMarkers(PolicyCase):
         self.assertIn("conflict marker", proc.stdout)
 
     def test_ordinary_content_with_equals_signs_is_fine(self):
-        from claude_bestpractice import gitpolicy
+        from vibecode_bestway import gitpolicy
 
         self.assertEqual(gitpolicy.conflict_complaint("x = 1\nsep = '=' * 40\n"), "")
 
@@ -1500,7 +1500,7 @@ class TestTheGateDoesNotRefuseTheTreeItHandedOver(PolicyCase):
         exempts the gate's own bookkeeping — so from there no write into it ever needed a
         card, while the same write with the hook in the tree did. Now the card is claimed for
         it (decision 0145), and the tree's own bookkeeping still needs none."""
-        from claude_bestpractice import plan
+        from vibecode_bestway import plan
 
         self.decision()
         handed = self.provisioned()
@@ -1508,7 +1508,7 @@ class TestTheGateDoesNotRefuseTheTreeItHandedOver(PolicyCase):
             "session_id": "s1", "hook_event_name": "UserPromptSubmit",
             "prompt": "Add the payment module and cover it with tests",
         })
-        self.assertNotEqual("deny", self.write_into(handed, ".claude/claude-bestpractice/notes.md")[0])
+        self.assertNotEqual("deny", self.write_into(handed, ".claude/vibecode-bestway/notes.md")[0])
         self.assertEqual([], [card for card in plan.load_all(self.ctx()) if card.state == plan.DOING],
                          "the tree's own bookkeeping lost its exemption")
         decision, reason = self.write_into(handed)
@@ -1523,9 +1523,9 @@ class TestTheGateDoesNotRefuseTheTreeItHandedOver(PolicyCase):
 
         gate = gate_module("pre-tool")
         for rel in (".claude/settings.json", ".claude/skills/x/SKILL.md", ".claude/notes.md",
-                    ".claude/claude-bestpractice-x/y.md", ".claude/claude-bestpractice.md"):
+                    ".claude/vibecode-bestway-x/y.md", ".claude/vibecode-bestway.md"):
             self.assertFalse(gate._bookkeeping(rel), rel)
-        for rel in (".claude/claude-bestpractice/tasks/x.md", ".claude/claude-bestpractice"):
+        for rel in (".claude/vibecode-bestway/tasks/x.md", ".claude/vibecode-bestway"):
             self.assertTrue(gate._bookkeeping(rel), rel)
 
 
@@ -1772,7 +1772,7 @@ class TestTheRuleArrivesBeforeTheRefusal(PolicyCase):
     def test_one_session_gets_one_tree_however_the_task_changes(self):
         """The name is derived from the task statement, and that is re-captured on every
         substantive message — so each new instruction bought another tree and branch."""
-        from claude_bestpractice import worktree
+        from vibecode_bestway import worktree
 
         ctx = self.ctx()
         first = worktree.provision(ctx, "fix the importer", "s1")
@@ -1781,7 +1781,7 @@ class TestTheRuleArrivesBeforeTheRefusal(PolicyCase):
 
     def test_two_sessions_still_get_two_trees(self):
         """Sharing one is the failure the whole rule exists to prevent."""
-        from claude_bestpractice import worktree
+        from vibecode_bestway import worktree
 
         ctx = self.ctx()
         self.assertNotEqual(
@@ -1814,7 +1814,7 @@ class TestASessionDoesNotBlockItself(PolicyCase):
 
     def standing(self, tree, raw_id: str, pid: int) -> None:
         """One record, as `session-start` writes it: this harness id, in this tree."""
-        from claude_bestpractice import sessions
+        from vibecode_bestway import sessions
 
         from helpers import session_record_for
 
@@ -1854,7 +1854,7 @@ class TestAnUnreadableRegistryIsSomebody(PolicyCase):
     def test_the_tree_is_still_somebody_elses(self):
         from unittest import mock
 
-        from claude_bestpractice import gitpolicy, sessions
+        from vibecode_bestway import gitpolicy, sessions
 
         tree = self.worktree("feat/nobody-known", occupant="").resolve()
         with mock.patch.object(sessions, "live_sessions", side_effect=OSError("unreadable")):
@@ -1885,7 +1885,7 @@ class TestTheStandingInstructionNamesTheTree(RepoCase):
         return body
 
     def test_the_line_carries_the_tree_this_session_already_has(self):
-        from claude_bestpractice import hookio, worktree
+        from vibecode_bestway import hookio, worktree
 
         made = worktree.provision(self.ctx(), "work", hookio.compose_session_id("s1", str(self.repo)))
         self.assertIsNotNone(made, "nothing to name if provisioning failed")
@@ -1909,7 +1909,7 @@ class TestTheStandingInstructionNamesTheTree(RepoCase):
         # so putting it there would be testing the migration, not this rule — and the
         # first version of this test failed for exactly that reason, with the hook's cwd
         # deleted out from under it.
-        from claude_bestpractice import worktree as wt
+        from vibecode_bestway import worktree as wt
 
         home = wt.home_of(self.ctx())
         home.mkdir(parents=True, exist_ok=True)
@@ -1943,7 +1943,7 @@ class TestTheGateFurnishesItsTreeLikeTheHook(PolicyCase):
         self.configure(worktree_setup=[sys.executable, "-c", code])
 
     def test_it_gets_the_main_checkout_s_env_on_a_database_of_its_own(self):
-        from claude_bestpractice import worktree
+        from vibecode_bestway import worktree
 
         self.write(".env", "DATABASE_URL=postgres://u:p@localhost:5432/shop_dev\nSTRIPE_KEY=sk_1\n")
 
@@ -2019,7 +2019,7 @@ class TestWhatWorktreeincludeNamesReachesTheTree(RepoCase):
     def test_the_gate_s_tree_gets_it_too(self):
         import time
 
-        from claude_bestpractice import worktree
+        from vibecode_bestway import worktree
 
         tree = worktree.provision(self.ctx(), "the next thing", "s1")
 
@@ -2029,7 +2029,7 @@ class TestWhatWorktreeincludeNamesReachesTheTree(RepoCase):
         self.assert_carried(tree)
 
     def test_a_file_the_tree_already_has_is_left_as_it_is(self):
-        from claude_bestpractice import worktree
+        from vibecode_bestway import worktree
 
         tree = self.add_worktree("feat/own-config")
         (tree / ".env.local").write_text("MINE=1\n", encoding="utf-8")
@@ -2054,8 +2054,8 @@ class TestABareCloneKeepsItsTreesBesideIt(RepoCase):
         self.home = (self.tmp / ".claude" / "worktrees").resolve()
 
     def test_a_new_tree_is_made_beside_the_repository(self):
-        from claude_bestpractice import worktree
-        from claude_bestpractice.gitctx import resolve
+        from vibecode_bestway import worktree
+        from vibecode_bestway.gitctx import resolve
 
         made = worktree.provision(resolve(self.main), "the work", "s1")
 
@@ -2065,8 +2065,8 @@ class TestABareCloneKeepsItsTreesBesideIt(RepoCase):
     def test_one_made_inside_it_before_is_moved_out_on_upgrade(self):
         """Every change ships its repair: the move-to-the-home step runs again, once, in a
         clone that ran its earlier revision."""
-        from claude_bestpractice import migrate, store
-        from claude_bestpractice.gitctx import resolve
+        from vibecode_bestway import migrate, store
+        from vibecode_bestway.gitctx import resolve
 
         ctx = resolve(self.main)
         inside = self.bare / ".claude" / "worktrees" / "old-work"
@@ -2103,7 +2103,7 @@ class TestANewTreeStartsFromTheTrunk(RepoCase):
         git(["fetch", "-q", "origin"], self.repo)
 
     def test_the_gate_s_tree_has_what_the_trunk_has(self):
-        from claude_bestpractice import worktree
+        from vibecode_bestway import worktree
 
         tree = worktree.provision(self.ctx(), "the next thing", "s1")
 
@@ -2119,7 +2119,7 @@ class TestANewTreeStartsFromTheTrunk(RepoCase):
         self.assertTrue((Path(made.stdout.strip()) / "fix.py").is_file(), made.stderr)
 
     def test_head_is_kept_where_the_founder_chose_it(self):
-        from claude_bestpractice import worktree
+        from vibecode_bestway import worktree
 
         self.write(".claude/settings.local.json", json.dumps({"worktree": {"baseRef": "head"}}))
 
@@ -2129,7 +2129,7 @@ class TestANewTreeStartsFromTheTrunk(RepoCase):
 
     def test_work_the_trunk_does_not_have_is_not_cut_away(self):
         """What `"fresh"` costs, and not paid here: a HEAD carrying commits the trunk lacks."""
-        from claude_bestpractice import worktree
+        from vibecode_bestway import worktree
 
         self.write("unpushed.py", "mine = True\n")
         self.commit("not pushed yet")
@@ -2221,7 +2221,7 @@ class TestOneDatabasePerSession(RepoCase):
             return None
 
     def live_sibling(self, tree: Path, session: str) -> None:
-        from claude_bestpractice import sessions
+        from vibecode_bestway import sessions
 
         record = self.session_record(session)
         record.worktree = str(tree)
@@ -2283,8 +2283,8 @@ class TestOneDatabasePerSession(RepoCase):
         """The tree that produced #182: made with plain `git worktree add`, so it never
         reached the hook that derives a name and was born reading the main checkout's
         `.env`. Nothing failed loudly — the suite there failed for the neighbours."""
-        from claude_bestpractice import board, worktree
-        from claude_bestpractice.gitctx import resolve
+        from vibecode_bestway import board, worktree
+        from vibecode_bestway.gitctx import resolve
 
         other = self.add_worktree("sibling")
         self.env(self.repo, "postgres://localhost/fuddy")
@@ -2292,7 +2292,7 @@ class TestOneDatabasePerSession(RepoCase):
 
         said = worktree.unisolated_database_line(resolve(other))
         self.assertIn("fuddy", said)
-        self.assertIn("claude-bp database", said)
+        self.assertIn("vbw database", said)
         self.assertIn(said, board._alerts(resolve(other)),
                       "the line exists and no board carries it")
         self.assertEqual("", worktree.unisolated_database_line(self.ctx()),
@@ -2303,14 +2303,14 @@ class TestOneDatabasePerSession(RepoCase):
         self.env(self.repo, "postgres://localhost/fuddy")
         self.env(other, "postgres://localhost/fuddy_sibling")
 
-        from claude_bestpractice import worktree
-        from claude_bestpractice.gitctx import resolve
+        from vibecode_bestway import worktree
+        from vibecode_bestway.gitctx import resolve
 
         self.assertEqual("", worktree.unisolated_database_line(resolve(other)))
 
     def test_a_worktree_is_born_with_its_own_database(self):
         """The derived name reaches the tree. Computed isolation is not isolation."""
-        from claude_bestpractice import worktree
+        from vibecode_bestway import worktree
 
         self.env(self.repo, "postgres://user:pw@localhost:5432/fuddy")
         made = self.run_hook("worktree-create", {
@@ -2326,8 +2326,8 @@ class TestOneDatabasePerSession(RepoCase):
     def test_two_sessions_given_one_instruction_get_two_databases(self):
         """Cut at the length Postgres keeps, a long repository name took the per-session
         hash with it, and two trees derived one database between them."""
-        from claude_bestpractice import worktree
-        from claude_bestpractice.gitctx import resolve
+        from vibecode_bestway import worktree
+        from vibecode_bestway.gitctx import resolve
 
         from helpers import make_repo
 
@@ -2362,7 +2362,7 @@ class TestOneDatabasePerSession(RepoCase):
     def test_a_query_that_carries_a_path_keeps_it(self):
         """`?sslrootcert=/etc/ssl/ca.pem` is how managed Postgres is reached; splitting on
         the URL's last slash renamed the certificate instead of the database."""
-        from claude_bestpractice import worktree
+        from vibecode_bestway import worktree
 
         url = "postgres://u:p" "@db.example.com:5432/shop?sslmode=verify-full&sslrootcert=/etc/ssl/ca.pem"
         self.assertEqual(
@@ -2380,7 +2380,7 @@ class TestOneDatabasePerSession(RepoCase):
         """
         import os
 
-        home = Path(tempfile.mkdtemp(prefix="claude-bestpractice-psql-"))
+        home = Path(tempfile.mkdtemp(prefix="vibecode-bestway-psql-"))
         self.addCleanup(hostos.remove_tree, home)
         log = home / "asked.txt"
         script = home / "psql"
@@ -2405,7 +2405,7 @@ class TestOneDatabasePerSession(RepoCase):
         """Connecting to a database that is not there fails — and so does a server that is
         down, an address that is wrong and a password that has changed. `pg_database`
         answers the question that was actually asked."""
-        from claude_bestpractice import worktree
+        from vibecode_bestway import worktree
 
         log = self.psql_that_answers("1")
         self.assertIs(True, worktree.database_present(
@@ -2421,7 +2421,7 @@ class TestOneDatabasePerSession(RepoCase):
         """None is not a synonym for False: no `psql`, a scheme we do not know, a server
         asleep — every one means nothing was learned, and calling it "missing" would put a
         false alarm on the board of every repository that does not use Postgres."""
-        from claude_bestpractice import worktree
+        from vibecode_bestway import worktree
 
         self.psql_that_answers("", 1)
         self.assertIsNone(worktree.database_present("postgres://localhost:5432/fuddy"))
@@ -2430,7 +2430,7 @@ class TestOneDatabasePerSession(RepoCase):
     def test_a_tree_born_without_its_database_says_so_on_its_first_board(self):
         """Otherwise every command in it fails with `database "..." does not exist`, which
         reads as a broken project rather than a setup step nobody ran (#167)."""
-        from claude_bestpractice import board, worktree
+        from vibecode_bestway import board, worktree
 
         self.env(self.repo, "postgres://localhost:5432/fuddy")
         self.psql_that_answers("")
@@ -2439,17 +2439,17 @@ class TestOneDatabasePerSession(RepoCase):
             "cwd": str(self.repo), "branch": "feat/scoring",
         }).stdout.strip())
 
-        from claude_bestpractice.gitctx import resolve
+        from vibecode_bestway.gitctx import resolve
 
         line = worktree.missing_database_line(resolve(made))
-        self.assertIn("claude-bp database", line)
+        self.assertIn("vbw database", line)
         self.assertEqual("", worktree.missing_database_line(self.ctx()),
                          "the main checkout was told about a tree's database")
         self.assertIn(line, board._alerts(resolve(made)))
 
     def test_a_tree_whose_database_is_there_says_nothing(self):
-        from claude_bestpractice import worktree
-        from claude_bestpractice.gitctx import resolve
+        from vibecode_bestway import worktree
+        from vibecode_bestway.gitctx import resolve
 
         self.env(self.repo, "postgres://localhost:5432/fuddy")
         self.psql_that_answers("1")
@@ -2463,8 +2463,8 @@ class TestOneDatabasePerSession(RepoCase):
     def test_the_command_creates_it_and_the_board_goes_quiet(self):
         """The one place this plugin issues DDL, and it happens because the founder ran
         it or put it in `worktree_setup` — never because a hook inferred that it should."""
-        from claude_bestpractice import worktree
-        from claude_bestpractice.gitctx import resolve
+        from vibecode_bestway import worktree
+        from vibecode_bestway.gitctx import resolve
 
         self.env(self.repo, "postgres://localhost:5432/fuddy")
         log = self.psql_that_answers("")
@@ -2474,7 +2474,7 @@ class TestOneDatabasePerSession(RepoCase):
         }).stdout.strip())
         self.assertNotEqual("", worktree.missing_database_line(resolve(made)))
 
-        done = subprocess.run([sys.executable, str(BIN / "claude-bp"), "database"],
+        done = subprocess.run([sys.executable, str(BIN / "vbw"), "database"],
                               capture_output=True, text=True, cwd=str(made), timeout=300)
         self.assertEqual(0, done.returncode, done.stderr)
         self.assertIn("create database", log.read_text(encoding="utf-8").lower())
@@ -2488,9 +2488,9 @@ class TestOneDatabasePerSession(RepoCase):
         """
         import os
 
-        from claude_bestpractice import worktree
+        from vibecode_bestway import worktree
 
-        empty = Path(tempfile.mkdtemp(prefix="claude-bestpractice-nopsql-"))
+        empty = Path(tempfile.mkdtemp(prefix="vibecode-bestway-nopsql-"))
         self.addCleanup(hostos.remove_tree, empty)
         was = os.environ["PATH"]
         os.environ["PATH"] = str(empty)
@@ -2506,7 +2506,7 @@ class TestOneDatabasePerSession(RepoCase):
     def test_nothing_is_created_for_a_scheme_this_plugin_does_not_know(self):
         """Deferring to `worktree_setup` on an unrecognised scheme is the whole reason it
         exists. Acting on `postgresql://` is not a hardcode; guessing at the rest is."""
-        from claude_bestpractice import worktree
+        from vibecode_bestway import worktree
 
         done, said = worktree.create_database("mysql://localhost:3306/fuddy")
         self.assertFalse(done)
@@ -2515,7 +2515,7 @@ class TestOneDatabasePerSession(RepoCase):
     def test_the_founders_other_keys_survive(self):
         """The file is theirs: it carries hosts and secrets a worktree needs as much as
         the main checkout does."""
-        from claude_bestpractice import worktree
+        from vibecode_bestway import worktree
 
         (self.repo / ".env").write_text(
             "STRIPE_KEY=sk_test_abc\nDATABASE_URL=postgres://localhost/fuddy\nSENTRY=on\n",
@@ -2539,7 +2539,7 @@ class TestWorkDoneThroughGitAlone(PolicyCase):
     """
 
     def test_the_verbs_that_rewrite_the_tree_or_the_history(self):
-        from claude_bestpractice import gitpolicy
+        from vibecode_bestway import gitpolicy
 
         for command, verb in (
             ("git merge feat/theirs", "merge"),
@@ -2552,7 +2552,7 @@ class TestWorkDoneThroughGitAlone(PolicyCase):
             self.assertEqual(verb, gitpolicy.changes_the_repository(self.ctx(), command), command)
 
     def test_reconnaissance_is_not_work(self):
-        from claude_bestpractice import gitpolicy
+        from vibecode_bestway import gitpolicy
 
         for command in ("git status", "git log --merges", "git diff main",
                         "git show HEAD", "git commit -m 'x'", "git apply --check p.patch"):
@@ -2561,7 +2561,7 @@ class TestWorkDoneThroughGitAlone(PolicyCase):
     def test_reading_about_a_merge_is_not_merging(self):
         """#76, one gate over: `echo` of the invocation and a grep for it in documentation
         were both refused as the thing they name."""
-        from claude_bestpractice import gitpolicy
+        from vibecode_bestway import gitpolicy
 
         for command in ('echo "git merge main"', "grep -rn 'git rebase' docs/",
                         "cat notes/git-revert.md"):
@@ -2570,7 +2570,7 @@ class TestWorkDoneThroughGitAlone(PolicyCase):
     def test_finishing_one_already_in_flight_is_not_starting_work(self):
         """Refusing these would strand a session in a conflicted tree it is then not
         allowed to leave, which is the wedge every rule in this file is written against."""
-        from claude_bestpractice import gitpolicy
+        from vibecode_bestway import gitpolicy
 
         for command in ("git merge --abort", "git rebase --continue", "git am --skip",
                         "git cherry-pick --quit"):
@@ -2579,7 +2579,7 @@ class TestWorkDoneThroughGitAlone(PolicyCase):
     def test_a_global_option_does_not_hide_the_subcommand(self):
         """`shellcmd.runs` compares the words straight after the program, so
         `git -C ../other merge main` read as a call to a subcommand named `-C`."""
-        from claude_bestpractice import gitpolicy
+        from vibecode_bestway import gitpolicy
 
         for command, verb in (("git -C ../other merge feat/theirs", "merge"),
                               ("git -c user.name=x revert HEAD", "revert"),
@@ -2587,7 +2587,7 @@ class TestWorkDoneThroughGitAlone(PolicyCase):
             self.assertEqual(verb, gitpolicy.changes_the_repository(self.ctx(), command), command)
 
     def test_it_is_found_after_another_command_on_the_same_line(self):
-        from claude_bestpractice import gitpolicy
+        from vibecode_bestway import gitpolicy
 
         self.assertEqual("merge", gitpolicy.changes_the_repository(
             self.ctx(), "git fetch && git merge feat/theirs"))
@@ -2595,7 +2595,7 @@ class TestWorkDoneThroughGitAlone(PolicyCase):
     def test_taking_the_base_branch_in_is_maintenance_rather_than_work(self):
         """The step this plugin's own pull-request flow ORDERS. A gate that refuses the
         command satisfying it is the trap every rule in this file is written against."""
-        from claude_bestpractice import gitpolicy
+        from vibecode_bestway import gitpolicy
 
         add_origin(self.repo, self.tmp)
         git(["switch", "-qc", "feat/x"], self.repo)
@@ -2604,7 +2604,7 @@ class TestWorkDoneThroughGitAlone(PolicyCase):
             self.assertEqual("", gitpolicy.changes_the_repository(self.ctx(), command), command)
 
     def test_somebody_elses_branch_arriving_is_still_work(self):
-        from claude_bestpractice import gitpolicy
+        from vibecode_bestway import gitpolicy
 
         self.assertEqual("merge", gitpolicy.changes_the_repository(
             self.ctx(), "git merge --no-ff feat/x"))

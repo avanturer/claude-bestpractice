@@ -1,6 +1,6 @@
 ---
 title: A scoped rule is in the conversation before the act it governs
-paths: plugin/lib/claude_bestpractice/rulescope.py, plugin/bin/pre-tool, plugin/bin/checkpoint, plugin/hooks/bestpractice.ts, plugin/bin/claude-bp-mod
+paths: plugin/lib/vibecode_bestway/rulescope.py, plugin/bin/pre-tool, plugin/bin/checkpoint, plugin/hooks/vibecode-bestway.ts, plugin/bin/vbw-mod
 date: 2026-11-23
 ---
 

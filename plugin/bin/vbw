@@ -1,0 +1,1241 @@
+#!/usr/bin/env python3
+"""One command to see everything: what is known, in flight, planned and enforced.
+
+The transparency the founder asked for — "like in a big company, visible and
+sequential" — is this view. It reads only committed files and the shared coordination
+directory, so it is correct from any worktree and needs nothing running.
+"""
+
+from __future__ import annotations
+
+import argparse
+import json
+import os
+import shlex
+import subprocess
+import sys
+from pathlib import Path
+
+BIN = Path(__file__).resolve().parent
+sys.path.insert(0, str(BIN.parent / "lib"))
+
+# An old copy's command runs the newest installed copy's instead, so a chat started
+# before an update is gated by the version on disk (decision 0102).
+from vibecode_bestway import upgrade as _upgrade  # noqa: E402
+from vibecode_bestway import hostos  # noqa: E402
+
+_upgrade.handover(Path(__file__))
+
+from vibecode_bestway import __version__, board, ci, conflicts, defects, delivery, hookio, knowledge, onboard, pullrequest  # noqa: E402
+from vibecode_bestway import config, globalsettings, inbox, plan, policy, provenance, rulescope, selfupdate, sessions, spend, startup, store, upgrade, vouch  # noqa: E402
+from vibecode_bestway.gitctx import GitError, resolve, resolve_for_cli  # noqa: E402
+
+BOLD = "\033[1m" if sys.stdout.isatty() else ""
+DIM = "\033[2m" if sys.stdout.isatty() else ""
+OFF = "\033[0m" if sys.stdout.isatty() else ""
+
+
+
+
+def heading(text: str) -> None:
+    print(f"\n{BOLD}{text}{OFF}")
+
+
+def cmd_status(ctx) -> int:
+    counts = plan.summary(ctx)
+    # Asked of Claude Code once: each session by the name it answers to, once, at the tree it
+    # works in, and none whose process has moved to another conversation (#253).
+    running = sessions.running()
+    sessions.learn_names(ctx, running)
+    everyone = sessions.live_sessions(ctx)
+    # Run inside a chat, its own agents' trees are said as theirs, never as rows of sessions
+    # of their own under the chat's name (decision 0129).
+    me = sessions.get(ctx, hookio.current_session_id(str(ctx.worktree_root)))
+    agents = board.this_chats_agents(ctx, me, everyone) if me else []
+    live = sessions.one_per_session([rec for rec in everyone if rec not in agents])
+    items = board.open_items(ctx)
+    prov = provenance.summarize(items)
+    layer = knowledge.load(ctx)
+    problems = knowledge.validate(ctx)
+    gaps = onboard.unanswered(ctx)
+
+    print(f"{BOLD}vibecode-bestway {__version__}{OFF}  {ctx.repo_name} @ {ctx.branch}")
+
+    # Only when the running copy is not the installed one. `claude plugin update` says
+    # "Restart to apply changes" once and is never heard from again, so a session can run
+    # superseded code indefinitely with nothing anywhere saying so.
+    bad = upgrade.known_bad()
+    if bad:
+        print(f"  {bad}")
+
+    # The board's own line, so the two never name different remedies, and a newer copy in the
+    # CLI's cache is named for a checkout install as the board names it (PR #369).
+    stale = upgrade.stale_line().strip()
+    if stale:
+        print(f"  {stale}")
+    # What the plugin's own update last did on this machine (decision 0102).
+    print(f"{DIM}{selfupdate.summary()}{OFF}")
+
+    # Before everything the config decides. A file that does not parse was read as no config
+    # at all — `enabled: false` included — and this is where the founder looks.
+    _cfg, complaints = config.load_checked(ctx)
+    if complaints:
+        heading("CONFIG")
+        for complaint in complaints:
+            print(f"  {complaint}")
+        print(f"  {DIM}{config.config_path(ctx)} — yours to edit; sessions are refused it{OFF}")
+
+    heading("CHECKS")
+    for line in ci.status_lines(ctx):
+        print(f"  {line}" if line else "")
+
+    # Published, not merely applied (#82). A rule the founder can only discover by watching
+    # which prompts stop appearing is one they will reverse-engineer into a hand-written
+    # paragraph — which is exactly what they did, and what #102 was about.
+    heading("VOUCHED FOR — allowed without a permission prompt")
+    for line in vouch.surface(ctx, config.load(ctx).test_command):
+        print(f"  {line}")
+
+    heading("SESSIONS")
+    if live:
+        for rec in live:
+            held = sessions.leases_held_by(ctx, rec.session_id)
+            print(f"  {sessions.as_seen_by(me, rec):<28} {rec.branch:<20} {Path(rec.worktree).name}")
+            task = board.doing(ctx, rec)
+            if task:
+                print(f"      task: {task[:100]}")
+            if held:
+                print(f"      holds: {', '.join(held[:4])}")
+    else:
+        print("  none live")
+    if agents:
+        print(f"  this chat's agents in: {', '.join(sorted({Path(a.worktree).name for a in agents}))}")
+
+    # A status line that lists a merged pull request as waiting is the surface teaching the
+    # founder to stop reading it. Settled before anything here is listed, the board's items
+    # included, for the branch this checkout is on — the only one whose content this tree can
+    # speak for (#205).
+    pullrequest.reconcile(ctx, ctx.branch)
+
+    # The board leaves these off first when it is over its budget, and names this as where
+    # they are read (decision 0115). Asked for this branch's, as the board asks: the newest of
+    # every branch, kept to this one's after, were all about other branches and listed none.
+    mine = [item for item in board.open_items(ctx, branch=ctx.branch)
+            if item.get("provenance") == provenance.FRESH]
+    if mine:
+        heading(f"OPEN ITEMS on {ctx.branch}")
+        for item in mine:
+            print(f"  [{str(item.get('id', ''))[:8]}] {str(item.get('text', ''))[:200]}")
+
+    # The repository's housekeeping, never injected into a session (card 0101): what the last
+    # session start here found, and the trees nobody is in and a session's scratch TODO file,
+    # worked out now (decision 0182). Each under its own heading (card 0161): read under one, a
+    # notice true when the last start ran looked as current as one true now.
+    kept, ago = board.saved_housekeeping(ctx)
+    if kept:
+        heading(f"HOUSEKEEPING — saved by the last session start{f', {ago}' if ago else ''}")
+        for note in kept:
+            print(f"  {note}")
+    worked_out = board.live_housekeeping(ctx)
+    if worked_out:
+        heading("HOUSEKEEPING — worked out now")
+        for note in worked_out:
+            print(f"  {note}")
+
+    # What only the founder can settle. A session start says it once (#427); this says it
+    # for as long as it holds, because this is where the founder looks.
+    todo = board.founders_todo(ctx)
+    if todo:
+        heading(board.FOUNDERS_TODO)
+        for note in todo.values():
+            print(f"  {note}")
+
+    # Never injected into a session — a defect in the tooling is not the agent's problem
+    # to read about mid-task. It appears here, where the founder is already looking.
+    captured = defects.line(ctx)
+    if captured:
+        heading("PLUGIN")
+        print(f"  {captured}")
+
+    # What stands in the way of this branch's handed-off pull request now, not what its hand-off
+    # found: the merge gate judges it as it stands.
+    pullrequest.refresh_blockers(ctx, ctx.branch)
+    waiting = pullrequest.outstanding(ctx)
+    if waiting:
+        heading("PULL REQUESTS")
+        # One another open pull request carries is to be closed, not merged (#501).
+        folded = pullrequest.superseded(ctx, waiting)
+        for row in waiting:
+            named = f"#{row['number']}" if row.get("number") else row.get("branch", "")
+            reasons = row.get("blockers") or []
+            state = f"BLOCKED — {reasons[0][:90]}" if reasons else "ready to merge"
+            if row.get("branch") in folded:
+                state = pullrequest.superseded_state(row, folded[str(row["branch"])])
+            print(f"  {named:<24} {state}{pullrequest.opened_by(ctx, row)}")
+            for line in pullrequest.collisions(ctx, pullrequest.local_branch(row)):
+                print(f"      {line}")
+
+    heading("PLAN")
+    print(f"  {counts['doing']} in flight · {counts['next']} next · {counts['done']} done")
+    for task in plan.load_all(ctx, plan.DOING):
+        owner = f"[{sessions.called(ctx, task.owner)}]" if task.owner else "[unclaimed]"
+        print(f"    doing  {task.id}  {plan.shorten(task.title, 70)} {owner}")
+    for task in plan.load_all(ctx, plan.NEXT)[:5]:
+        print(f"    next   {task.id}  {plan.shorten(task.title, 70)}")
+
+    heading("KNOWLEDGE")
+    print(
+        f"  {len(layer.entities)} entities · {len(knowledge.decision_files(ctx))} decisions · "
+        f"{layer.total_bytes}/{knowledge.LAYER_MAX_BYTES} bytes"
+    )
+    # The founder's own instruction files, which this plugin sat beside and never counted.
+    # They are loaded into every turn of every session by the same harness, on the same
+    # always-on basis this plugin holds itself to 400 tokens for (#112).
+    theirs = knowledge.existing_rules(ctx)
+    if theirs:
+        for line in _instruction_cost(ctx, theirs):
+            print(f"  {line}")
+    for stale in knowledge.stale_rules(ctx):
+        print(f"  out of date: {stale}")
+    if gaps:
+        for gap in gaps:
+            print(f"  {DIM}unanswered: {gap}{OFF}")
+    # Only about a layer that EXISTS. "product.md: missing" printed under a repository
+    # with nine instruction files of its own is the same false emptiness as the board line
+    # this replaced: nothing is broken, and what is here was never looked at (#112).
+    for problem in (problems[:5] if onboard.present(ctx) else []):
+        print(f"  problem: {problem}")
+
+    heading("MEMORY HEALTH")
+    stale = prov.get(provenance.SUSPECT, 0) + prov.get(provenance.GONE, 0)
+    print(f"  {prov.get(provenance.FRESH, 0)} live claim(s), {stale} stale and suppressed")
+    print(f"  {DIM}{board.health_line(ctx, len(live), 0)}{OFF}")
+    # What the cross-session channel has actually carried on this clone. Printed only
+    # when it has carried something, and printed at all because the question "is this
+    # worth its undocumented socket frame" deserves a number rather than an opinion.
+    moved = inbox.carried(ctx)
+    if moved["queued"]:
+        print(f"  channel: {moved['delivered']}/{moved['queued']} fact(s) delivered, "
+              f"{moved['answered']}/{moved['asks']} question(s) answered")
+
+    found = conflicts.detect(ctx)
+    if found:
+        heading("CONFLICTS")
+        for conflict in found[:6]:
+            print(f"  {conflict}")
+        print(f"  {DIM}`vbw adopt` neutralises what can be neutralised{OFF}")
+
+    heading("NEXT ACTION")
+    if found and any(c.action == "quarantine" for c in found):
+        print("  Another tool contests an event we own: `vbw adopt`")
+    elif gaps:
+        print("  Answer the placeholders in .claude/rules/product.md — nothing else derives them.")
+    elif onboard.shape(ctx) == onboard.ANOTHER:
+        # A layer IS here, in a different shape, in the same directory. Naming `init` here
+        # tells the founder to start what they finished months ago, and would stand a
+        # second layer up beside the one they maintain (#112).
+        print("  Read the instruction files already here before adding rules of your own;")
+        print("  `vbw init` would build a SECOND layer beside them — the founder's call.")
+    elif not onboard.present(ctx):
+        # "Repair the knowledge layer" was the first thing a fresh install printed, about
+        # a layer that had never been built. Nothing was broken; nothing was there. It
+        # also named a third command, so one condition produced `vbw-knowledge
+        # init` on one line and `vbw-knowledge validate` on the next, and the
+        # README's own `vbw init` on neither.
+        print("  Build the knowledge layer from this repository: `vbw init`")
+    elif problems:
+        print("  Repair the knowledge layer: `vbw-knowledge validate`")
+    elif counts["doing"] == 0 and counts["next"] > 0:
+        print("  Claim a task: `vbw-plan claim <id>`")
+    else:
+        print("  Nothing blocking. `vbw-doctor` proves the gates still fire.")
+    print()
+    return 0
+
+
+def cmd_rules(ctx, since: str, accept_dropped: bool, probe: bool, only: str) -> int:
+    """What the instruction layer costs, what is wrong with how it is scoped, and with `--since`
+    whether every line it had then is still somewhere (decision 0114). Exit 1 on a problem, a
+    line in no file any more (unless `--accept-dropped`), or a line moved away from its heading.
+    `--probe` asks real headless sessions whether each scoped rule loads."""
+    if since and not rulescope.resolves(ctx, since):
+        print(f"vbw rules: `{since}` names no commit here, so nothing can be compared "
+              "against it. `git rev-parse HEAD` before the change gives the one to pass.",
+              file=sys.stderr)
+        return 2
+    for title, said in startup.report(ctx):
+        heading(title)
+        for line in said:
+            print(f"  {line}")
+    total, files = rulescope.cost(ctx)
+    heading(f"LOADED INTO EVERY TURN: ~{rulescope.tokens(total):,} tokens, {total / 1024:.0f} KB")
+    for name, size in files:
+        print(f"  ~{rulescope.tokens(size):>6,}  {name}")
+    overflow = rulescope.memory_overflow(ctx)
+    if overflow:
+        print(f"  {overflow}")
+    large = rulescope.over_budget(ctx)
+    if large:
+        heading(f"PAST {rulescope.SCOPE_RULES_AT:,} TOKENS: THE LARGEST SECTIONS OF THE LARGEST FILES")
+        for name, size, parts in large:
+            print(f"  {name}, ~{rulescope.tokens(size):,} tokens:")
+            for title, part in parts[:6]:
+                print(f"    ~{rulescope.tokens(part):>5,}  {title}")
+        print("  The founder's `/vibecode-bestway:scope-rules` moves a section only some files "
+              "need beside them, every line kept, and a reference read only while doing one "
+              "kind of work into a skill.")
+    scoped = [rule for rule in rulescope.rules(ctx) if rule.paths]
+    heading(f"SCOPED: {len(scoped)} rule(s)")
+    for rule in scoped:
+        print(f"  {rule.shown}  ({', '.join(rule.paths)})")
+    failed = False
+    doubled = rulescope.duplicate_servers(ctx)
+    heading("MCP SERVERS CONNECTED MORE THAN ONCE")
+    for said in doubled or ["none"]:
+        print(f"  {said}")
+    found = rulescope.problems(ctx)
+    heading("PROBLEMS")
+    for problem in found or ["none"]:
+        print(f"  {problem}")
+    failed = failed or bool(found)
+    if since:
+        moves = rulescope.compare(ctx, since)
+        heading(f"SINCE {since}: LINES IN NO INSTRUCTION FILE NOW ({len(moves.dropped)})")
+        for name, line in moves.dropped:
+            print(f"  {name}: {line}")
+        heading(f"NOW LOADED ONLY BESIDE FILES OR AS A SKILL ({len(moves.scope_changed)}); "
+                "⚑ reads as meant for every session")
+        for was, now, line, everywhere in moves.scope_changed:
+            print(f"  {'⚑ ' if everywhere else ''}{was} -> {now}: {line}")
+        heading(f"MOVED AWAY FROM THEIR HEADING ({len(moves.lost_heading)})")
+        for was, now, line in moves.lost_heading:
+            print(f"  {was} -> {now}: {line}")
+        failed = failed or bool(moves.lost_heading) or (bool(moves.dropped) and not accept_dropped)
+    if probe:
+        heading("LIVE: A HEADLESS SESSION READS ONE FILE PER RULE")
+        for shown, target, verdict in rulescope.probe(ctx, only):
+            print(f"  {verdict:>10}  {shown}" + (f"  (read {target})" if target else ""))
+            failed = failed or verdict != "loaded"
+    return 1 if failed else 0
+
+
+def cmd_init(ctx, force: bool) -> int:
+    written = onboard.write(ctx, force=force)
+    print(f"{BOLD}vbw init{OFF}  {ctx.worktree_root}")
+    if written:
+        # "derived from your code" over a file reading "No types were central enough to
+        # derive automatically" is a small untruth, and small untruths in this output are
+        # how a founder stops reading it. Say which files carry an answer and which
+        # carry a question.
+        empty = onboard.awaiting_you(ctx, written)
+        derived = [rel for rel in written if rel not in empty]
+        if derived:
+            print("\nderived from your code:")
+            for rel in derived:
+                print(f"  {rel}")
+        if empty:
+            print("\ncreated, but nothing could be derived — they say what they need:")
+            for rel in empty:
+                print(f"  {rel}")
+    elif not force:
+        print("\nknowledge layer already present (--force regenerates what you have not answered)")
+    # Said, because `--force` reads as "all of it": what it left alone is what holds answers.
+    kept = [rel for rel in onboard.LAYER
+            if force and rel not in written and hostos.exists(ctx.worktree_root / rel)]
+    if kept:
+        print("\nkept, because they carry your answers — delete one and run this again to "
+              "start it over:")
+        for rel in kept:
+            print(f"  {rel}")
+
+    # `ensure`, which honours an `off`; `install` clears it, because asking for the hook by
+    # name is consent. Asking for a knowledge layer is not asking for the push gate back, and
+    # the README promises that its removal sticks.
+    changed, note = ci.ensure(ctx)
+    if changed:
+        print("\nthe pre-push hook was updated to this version" if note == "refreshed"
+              else f"\nchecks now run before every push: {note}")
+    elif ci.declined(ctx):
+        print("\nthe pre-push hook stays off, as it was switched off here "
+              "(`vbw-ci local` puts it back)")
+
+    gaps = onboard.unanswered(ctx)
+    if gaps:
+        print("\nwaiting on you — these cannot be derived and must not be invented:")
+        for gap in gaps:
+            print(f"  {gap}")
+    print("\nThen: `vbw status`")
+    return 0
+
+
+def cmd_doctor() -> int:
+    host = [hookio.HOST_FLAG] if hookio.codex() else []
+    return subprocess.run([sys.executable, str(BIN / "vbw-doctor"), *host]).returncode
+
+
+def cmd_adopt(ctx, dry_run: bool, restore: bool) -> int:
+    """Take over the events we own from whatever else is contesting them.
+
+    Contradictory instruction is the failure this exists to prevent, and the harness
+    resolves a contradiction by picking one arbitrarily. Quarantine, never delete:
+    another tool's configuration may be load-bearing for something unrelated, and a
+    plugin that silently removes it is one that gets uninstalled in anger.
+    """
+    if restore:
+        count = conflicts.restore_quarantined(ctx)
+        print(f"restored {count} quarantined hook entr{'y' if count == 1 else 'ies'}")
+        return 0
+
+    found = conflicts.detect(ctx)
+    print(conflicts.render(found))
+    if not found:
+        return 0
+
+    if dry_run:
+        print("\ndry run: nothing changed")
+        return 0
+
+    moved, backups = conflicts.quarantine_loose_hooks(ctx)
+    if moved:
+        print(f"\nquarantined {moved} contesting hook entr{'y' if moved == 1 else 'ies'}")
+        for backup in backups:
+            print(f"  backup: {backup}")
+        print("  undo with `vbw adopt --restore`")
+
+    excludes = conflicts.exclusion_settings(found)
+    if excludes:
+        print("\nAdd to ~/.claude/settings.json so these stop being concatenated:")
+        print("  " + json.dumps(excludes))
+
+    plugins = [c for c in found if c.kind == "competing-plugin"]
+    if plugins:
+        print("\nA plugin cannot disable another plugin — no such field exists. Run:")
+        for conflict in plugins:
+            print(f"  claude plugin disable {conflict.where}")
+    return 0
+
+
+def _instruction_cost(ctx, theirs: list) -> list[str]:
+    """What the founder's instruction layer costs on every turn: the project's files, the
+    founder's own rules (`~/.claude/rules/`, loaded in every project) and the part of
+    MEMORY.md Claude Code loads, largest first; and what loads only beside its files.
+
+    Tokens from bytes, at the rate measured on the founder's mixed Russian and English rules
+    (`rulescope.BYTES_PER_TOKEN`): a character count read Cyrillic as half its cost."""
+    total, files = rulescope.cost(ctx)
+    largest = ", ".join(f"{name} {size / 1024:.0f} KB" for name, size in files[:3])
+    lines = [f"{len(files)} instruction file(s) load into every turn: "
+             f"~{rulescope.tokens(total):,} tokens, {total / 1024:.0f} KB"
+             + (f" (largest: {largest})" if largest else "")]
+    scoped = [path for path in theirs if knowledge.path_scoped(path)]
+    if scoped:
+        size = f"{sum(path.stat().st_size for path in scoped) / 1024:.0f}"
+        lines.append(f"{len(scoped)} more, {size} KB, load only beside the files their "
+                     "`paths:` name")
+    overflow = rulescope.memory_overflow(ctx)
+    if overflow:
+        lines.append(overflow)
+    lines += rulescope.duplicate_servers(ctx)
+    measured = startup.status_line(ctx)
+    if measured:
+        lines.append(measured)
+    if rulescope.tokens(total) > rulescope.SCOPE_RULES_AT:
+        lines.append("`vbw rules` names what each rule costs and what is wrong with the "
+                     "scoping; the founder's `/vibecode-bestway:scope-rules` moves what only some "
+                     "files need to load beside them, every line kept")
+    return lines
+
+
+def cmd_sweep(ctx, salvage: str = "") -> int:
+    """Remove the trees nobody is in whose work is in the trunk, as the board names them, then this
+    repository's finished background sessions by `claude rm`, one line each (card 0217).
+
+    The trees are other tools' — Claude Code's own for its agents, a session's `git worktree
+    add` — so no session start removes them (decision 0019). Asked for, they go the way the
+    plugin's own do: no `--force`, and a branch only on proof its work is in the trunk.
+
+    `--salvage <dir>` first moves what a merged tree alone holds of its ignored files to
+    `<dir>/<tree>/`, so the tree goes too (card 0187). Offered, never done unasked: decision
+    0039 keeps a tree over data the plugin cannot tell from a cache, and the founder naming the
+    place is the asking. Outside every working tree, where no removal reaches it.
+    """
+    from vibecode_bestway import worktree
+
+    into = Path(salvage).expanduser().absolute() if salvage else None
+    inside = worktree.tree_holding(ctx, into) if into else None
+    if inside is not None:
+        print(f"--salvage {into} is in the working tree {inside}: name a directory outside every "
+              "working tree, which no removal takes and no commit picks up.", file=sys.stderr)
+        return 2
+    salvaged: list = []
+    deleted: list = []
+    went_with: list[str] = []
+    removed, kept, left = worktree.sweep_named(ctx, salvage=into, salvaged=salvaged,
+                                               deleted=deleted, notes=went_with)
+    for path, target, moved in salvaged:
+        print(f"moved {', '.join(moved)} from {path} to {target}")
+    for path in removed:
+        print(f"removed {path}")
+    for branch, sha in deleted:
+        print(f"deleted the branch {branch} at {sha[:12]}, its work being in the trunk; "
+              f"`git branch {branch} {sha[:12]}` puts it back")
+    # What went with the trees besides their branches, and a database left on the server (#513).
+    for note in went_with:
+        print(f"with them: {note}")
+    for branch in kept:
+        print(f"kept the branch {branch}: it carries work the trunk does not have")
+    for path, why in left:
+        print(f"kept {path}: {why}")
+    # This repository's finished background sessions, whenever a start last asked (card 0217).
+    from vibecode_bestway import background
+
+    sessions_said = background.sweep_lines(ctx)
+    for line in sessions_said:
+        print(line)
+    if not removed and not left and not sessions_said:
+        print("nothing to remove: every tree is in use, holds work, or was touched lately")
+    if into is None and any(why.startswith(worktree.HOLDS_IGNORED) for _path, why in left):
+        print("\nAsk the founder first: `vbw sweep --salvage <dir>` moves the ignored files "
+              "named above into <dir>/<tree>/, a directory outside every working tree, writing "
+              "over nothing, and removes those trees once their branch is in the trunk.")
+    return 0
+
+
+def cmd_settings(action: str) -> int:
+    """The founder's global defaults the plugin holds (decision 0117): `show` them, `apply` them
+    now, or `rollback` every one to what the first apply found, after which none is applied —
+    the last on the founder's word alone, spent on use, as `vbw set` is (decision 0006).
+    Run from anywhere: only the rollback reads a repository, for the word its chats keep."""
+    if action == "rollback":
+        try:
+            ctx = resolve()
+        except GitError:
+            ctx = None
+        if ctx is None or config.asked_for(ctx, config.GLOBAL_DEFAULTS) != "off":
+            print("the founder has not asked for global_defaults off.", file=sys.stderr)
+            print("  Ask them, and one line back is enough: `global_defaults off`. A rollback "
+                  "stops every apply after it, so it is theirs to say.", file=sys.stderr)
+            return 1
+        # The word is spent on a file put back, or on nothing held to put back: spent before the
+        # rollback ran, it was gone while every held value stayed written.
+        result = globalsettings.rollback()
+        for path, why in result.not_restored:
+            print(f"not restored: {path}: {why}; what it held is kept for the next rollback.",
+                  file=sys.stderr)
+        if result.not_restored and not result.restored:
+            print("  The founder's `global_defaults off` still stands: run this again once the "
+                  "file is fixed.", file=sys.stderr)
+            return 1
+        config.clear_switch(ctx, config.GLOBAL_DEFAULTS)
+        print("restored: " + (", ".join(result.restored) if result.restored
+                              else "nothing the plugin had written"))
+        return 0
+    if action == "apply":
+        print(globalsettings.line(globalsettings.apply(project=Path.cwd())).strip() or "nothing due")
+        return 0
+    for key, value in globalsettings.OWNED.items():
+        print(f"{key} = {json.dumps(value)}")
+    return 0
+
+
+def cmd_codex(action: str, origin: str) -> int:
+    """The plugin in Codex: `install` adds and trusts it, its agent roles and its held
+    settings, `remove` undoes all of it, `status` says what is there. Run from anywhere: run
+    inside a repository, that repository is trusted as a Codex project too."""
+    from vibecode_bestway import codexinstall, worktree
+
+    if action == "status":
+        print("\n".join(codexinstall.status()))
+        return 0
+    if action == "remove":
+        done = codexinstall.remove()
+    else:
+        try:
+            ctx = resolve()
+            repos = list(dict.fromkeys([ctx.worktree_root, worktree.main_checkout(ctx)]))
+        except GitError:
+            repos = []
+        done = codexinstall.run(repos, origin=origin or None, explicit=True)
+    print("\n".join(done["said"]))
+    return 0 if done["ok"] else 1
+
+
+def cmd_diff_id(ctx) -> int:
+    """The id of this tree's diff, read as the merge gate reads it (`mergecheck.patch_of` at HEAD
+    against what its pull request merges into): the id a reviewer's `VERDICT: <n> blocking on
+    <id>` names. A reviewer named a commit sha, the gate refused its verdict, and no command
+    printed the id (card 0137). Run in another tree than the one a reviewer was started in, it
+    records that tree's diff, so a verdict naming the id counts for that tree's branch (card 0168)."""
+    from vibecode_bestway import mergecheck
+
+    patch = mergecheck.patch_of(ctx, mergecheck._record_here(ctx), "HEAD")
+    if not patch:
+        print("no diff: this tree's HEAD changes nothing against the branch it merges into",
+              file=sys.stderr)
+        return 1
+    # The id it prints is one a verdict may name, in whichever tree it was run (card 0168).
+    mergecheck.note_the_diff(ctx, patch)
+    print(patch[:8])
+    return 0
+
+
+def cmd_diff_since(ctx, head: str, trunk: str) -> int:
+    """What changed from `head`, the commit an earlier review read, to HEAD, in the files the
+    pull request changes at either, measured from `trunk`: the command a delta reviewer's brief
+    hands it (`mergecheck._delta_command`), one plain line where git's own was refused (card 0209)."""
+    from vibecode_bestway import mergecheck
+
+    paths = mergecheck.diff_since_paths(ctx, head, trunk)
+    if paths is None:
+        print(f"git cannot diff {trunk}...{head} or {trunk}...HEAD here: is each a commit this clone "
+              "has?", file=sys.stderr)
+        return 1
+    for argv in mergecheck.diff_since_calls(head, paths):
+        code = subprocess.run(argv, cwd=str(ctx.worktree_root), check=False).returncode
+        if code:
+            return code
+    return 0
+
+
+def cmd_spend(ctx, days: float, everywhere: bool = False) -> int:
+    """What this repository's sessions spent, or with `--all` every project's on the machine,
+    and what a ceiling on the context would have left of it. Read off the transcripts on this
+    machine; nothing is changed and nothing gates on it."""
+    print(spend.render(spend.measure(spend.transcripts(ctx, days, everywhere=everywhere)),
+                       spend.ceiling_in_effect(ctx)))
+    return 0
+
+
+def cmd_verify(ctx) -> int:
+    """Make, now, the run that clears this tree's red record, where this plugin watches it; with
+    no red record, rerun the branch's last run that failed with nothing passed since (the
+    pre-push hook's, `evidence.failed_run`, #459). 0 when neither stands here afterwards, 1 while
+    a red record of this branch or that failed run does. Where it cleared this branch's red record,
+    the status is the record's: an UNVERIFIED pass clears the record and writes no green, and the
+    failed run it leaves is the red run's own, not one to answer again.
+
+    Only a run the plugin makes is evidence, and the only such runs were a Stop's and a push's:
+    the merge was refused over the gate's own `pytest` in `backend/`, the session ran `pytest`,
+    `pytest -n auto` and `make test` there, 10969 passed each time, and the record stood (#287).
+
+    The status is the record's, not the run's: a pass that clears nothing leaves the merge
+    refused, and `vbw verify && gh pr merge` must not walk into that refusal. Nor stop
+    short of a merge nothing refuses: a record another branch left in this tree does not stand
+    in this branch's way (#290).
+    """
+    from vibecode_bestway import evidence
+
+    _stop_the_run_with_this_process()
+    had_red = bool(evidence.red_problem(ctx, ctx.branch))
+    named, verdict, cleared = evidence.verify_now(ctx)
+    if verdict is None:
+        print(f"vbw verify: nothing was run — {named}")
+    else:
+        passed = verdict.ok and not verdict.unverified
+        state = "passed" if passed else "UNVERIFIED" if verdict.ok else "FAILED"
+        print(f"vbw verify: ran {named}, where this plugin watched it — {state}")
+        for line in verdict.reason.strip().splitlines():
+            print(f"  {line}")
+        if cleared:
+            print("the red record is cleared: a merge no longer stops on it" if had_red
+                  else "the failed run is answered: a merge no longer stops on it")
+        elif passed and evidence.red_problem(ctx, ctx.branch):
+            print("  its pass cleared nothing: a pass clears the record only by running at least "
+                  "the tests the red run did")
+    # A failed run the pre-push hook recorded is no red record, and refuses a merge all the same
+    # (`delivery.ready`): 0 over it would walk `verify && gh pr merge` into that refusal (#459).
+    # Only where verify answered that run: where it cleared this branch's red record, the status
+    # is the record's, as an UNVERIFIED pass clears the record and writes no green.
+    standing = evidence.red_problem(ctx, ctx.branch) or (
+        evidence.unproven(ctx) if not had_red and evidence.failed_run(ctx) else "")
+    if standing:
+        print(f"still on record: {standing}")
+        return 1
+    return 0
+
+
+def cmd_freeze(ctx, args) -> int:
+    """Freeze a card's acceptance tests in this tree before the code, or show every card's freeze
+    here. A change to them after waits at the merge for a reviewer's verdict (decision 0165)."""
+    from vibecode_bestway import freeze
+
+    if args.card:
+        code, lines = freeze.freeze(ctx, args.card, args.tests, args.refactor,
+                                    hookio.current_session_id(os.getcwd()))
+    else:
+        code, lines = freeze.show(ctx, hookio.current_session_id(os.getcwd()))
+    print("\n".join(lines), file=sys.stdout if code == 0 else sys.stderr)
+    return code
+
+
+def _stop_the_run_with_this_process() -> None:
+    """End a suite this command started when the command itself is ended.
+
+    The suite runs in a session of its own (`witness.run_bounded`), so that what it starts dies
+    with it; and so a `SIGTERM` or `SIGHUP` that ended this process, from whatever ended it,
+    would leave the suite running against the database with nothing waiting on it. Raised as an
+    interrupt, the signal unwinds through the run, which kills its whole group on the way out.
+    """
+    import signal
+
+    def interrupted(_signum, _frame):
+        raise KeyboardInterrupt
+
+    for name in ("SIGTERM", "SIGHUP"):
+        if hasattr(signal, name):
+            signal.signal(getattr(signal, name), interrupted)
+
+
+def cmd_set(ctx, key: str, value: str) -> int:
+    """Change a gate switch, with the founder's own word as the key.
+
+    Every gate in this plugin named `config.json` as the way to turn it off, and every one
+    of those files is refused to the session being enforced — so the remedy the founder was
+    read out loud was one the assistant then said it could not perform (#108).
+
+    Both halves have to hold. A door the session cannot open at all leaves them editing
+    JSON by hand in the middle of unrelated work, from a chat that may not even be on
+    their machine. A door it can open alone is a gate that switches itself off the fourth
+    time it blocks something.
+    """
+    if key in config.EVIDENCE_KEYS:
+        # Not "some other command owns it". Nothing does, and saying otherwise sent the
+        # reader looking for a command that has never existed — the #108 shape again, in
+        # the one place its fix did not reach.
+        print(f"{key} decides whether a finish is verifiable, so no session sets it — "
+              "including this one, which is usually run from inside one.", file=sys.stderr)
+        print("  It is detected from the project. Where detection is wrong or absent, "
+              ".claude/vibecode-bestway/config.json is yours to edit directly: that "
+              "file is refused to sessions, which is what makes it the founder's.",
+              file=sys.stderr)
+        return 1
+
+    coerced, complaint = config.coerce(key, value)
+    if complaint:
+        print(complaint, file=sys.stderr)
+        if "unknown key" in complaint:
+            print("  settable: " + ", ".join(
+                sorted(k for k in config._EXPECTED if k not in config.EVIDENCE_KEYS)),
+                file=sys.stderr)
+        return 1
+
+    asked = config.asked_for(ctx, key)
+    if asked is None or config.coerce(key, asked)[0] != coerced:
+        spelled = config.spell(coerced)
+        print(f"the founder has not asked for {key} {spelled}.", file=sys.stderr)
+        print(f"  Ask them, and one line back is enough: `{key} {spelled}`.", file=sys.stderr)
+        print("  This is a gate switch. A session that has just been blocked is exactly "
+              "who would reach for it, which is why it is not this session's to turn.",
+              file=sys.stderr)
+        return 1
+
+    try:
+        written = config.set_key(ctx, key, coerced)
+    except ValueError as unreadable:
+        # The founder's word stays unspent: the write never happened, and fixing the file
+        # should not cost them a second message to say the same thing.
+        print(f"{unreadable} — nothing was written, because `set` changes one key in that "
+              "file and will not write over one it cannot read.", file=sys.stderr)
+        print(f"  It is the founder's to fix by hand: {config.config_path(ctx)}", file=sys.stderr)
+        return 1
+    config.clear_switch(ctx, key)
+    print(f"{key} = {coerced!r}")
+    print(f"  written to {written}, on the founder's word")
+    return 0
+
+
+def cmd_profile(ctx, name: str) -> int:
+    """Show the clone's profile, or switch it to `name` (decision 0197).
+
+    One Tier B file and nothing else: config.json, the cards, the trees and the pull requests stay
+    as they are, so switching back finds them where they were. From a terminal the founder types in
+    it needs no word. Under Claude Code, where the plugin is on, the founder's own line `profile
+    lite` or `profile full` is the key, spent by the switch it allowed, as `vbw set` spends
+    a switch's: lite takes the Stop gate off, which is the session's to want and the founder's to
+    give. "Under Claude Code" is `claude_process.under_claude_code`, the test `vbw-ci off`
+    makes (decision 0184): a line that strips `CLAUDECODE`, builds the name at run time or runs a
+    script file is still below the CLI. Where the plugin is off, nothing is enforced, so nothing
+    is asked for.
+    """
+    from vibecode_bestway import claude_process
+
+    if not name:
+        print(f"profile: {config.profile(ctx)}")
+        return 0
+    if claude_process.under_claude_code() and config.enforcing(ctx)[0] \
+            and config.asked_for(ctx, config.PROFILE) != name:
+        print(f"the founder has not asked for profile {name}.", file=sys.stderr)
+        print(f"  Ask them, and one line back is enough: `profile {name}`.", file=sys.stderr)
+        print("  The profile decides which gates run, so it is the founder's to switch, not this "
+              "session's.", file=sys.stderr)
+        return 1
+    store.write_json(store.tier_b(ctx, config.PROFILE_FILE), {config.PROFILE: name})
+    config.clear_switch(ctx, config.PROFILE)
+    print(f"profile: {name}")
+    if name == config.LITE:
+        left = sorted((row for row in pullrequest._records(ctx).values()
+                       if row.get("state") == pullrequest.OPEN),
+                      key=lambda row: str(row.get("branch") or ""))
+        for row in left:
+            number = f"#{row['number']}" if row.get("number") else "(no number yet)"
+            print(f"  {number} {row.get('branch') or ''}: no merge gate under lite; merging it is "
+                  "the founder's")
+        print("  lite: no worktree for the main session, no checks or demands at the Stop, no merge "
+              "gate. Cards, the planner, frozen tests and agent trees stay. `vbw profile "
+              "full` brings the rest back.")
+    return 0
+
+
+def cmd_statusline(install: bool) -> int:
+    """Show, or wire in, the one route by which this session learns its own limits.
+
+    Claude Code hands the account's five-hour and weekly usage to exactly one consumer —
+    the `statusLine` command, on stdin. Hooks never see it, there is no `usage` subcommand
+    and nothing on disk holds it. So the status line is not decoration here: it is the
+    bridge, and without it the board simply says nothing.
+
+    It touches `~/.claude/settings.json` and no repository, so it runs from anywhere.
+    """
+    from vibecode_bestway import limits
+
+    # Run through a shell, as a hook is: quoted, and naming no version directory, which the
+    # next update's cleanup deletes (issue #492).
+    command = limits.command(BIN / limits.SCRIPT)
+    heading("STATUS LINE")
+    current = limits.installed()
+    if not install:
+        print(f"  configured: {current or '(none)'}")
+        print(f"  this plugin's: {command}")
+        print("  `vbw statusline --install` wires it in when nothing else is there")
+        return 0
+
+    ok, found = limits.install(command)
+    if not ok and not found:
+        from vibecode_bestway import policy
+
+        print(f"  {policy.settings_path()} is not valid JSON, so nothing was written to it.")
+        print("  Fix the file (Claude Code names the error at its next start), then run this again.")
+        return 1
+    if not ok:
+        print(f"  a status line is already configured: {found}")
+        print("  Left alone — it is your display, not this plugin's state.")
+        print(f"  To carry the limits too, have it also run: {command}")
+        return 0
+    print(f"  installed: {found}")
+    print("  Restart Claude Code, and the board will start reporting what the account has left.")
+    return 0
+
+
+def cmd_prune() -> int:
+    """Drop this plugin's own policy blocks for repositories that are no longer on disk.
+
+    A question about this machine's settings file, never about the repository the command
+    happens to be run from — so it is not refused for being run from outside one.
+    """
+    dropped = policy.prune()
+    heading("AUTO-MODE POLICY")
+    print(f"  settings: {policy.settings_path()}")
+    if not dropped:
+        print("  no blocks name a repository that is gone")
+    for path in dropped:
+        print(f"  dropped the block for {path} — not on disk")
+    return 0
+
+
+def cmd_policy(ctx, write: bool) -> int:
+    """Keep the derivable half of the auto-mode policy current, without the founder.
+
+    Two layers answer "may this proceed unattended" — the classifier from prose in the
+    founder's settings, this plugin from state it computes — and the founder was the only
+    thing joining them, retyping one half into the other mid-session (#113).
+
+    Safe for an agent to run because the content is derived from the repository rather than
+    from anything the agent says: running this cannot widen what may proceed. Grants are
+    not written here at all.
+    """
+    cfg = config.load(ctx)
+    found = policy.apply(ctx, cfg.test_command) if write else policy.delta(ctx, cfg.test_command)
+
+    heading("AUTO-MODE POLICY")
+    print(f"  settings: {policy.settings_path()}")
+    if found.unreadable:
+        print("  not valid JSON, so nothing was written to it — fix the file (Claude Code names")
+        print("  the error at its next start), then run this again.")
+        return 1 if write else 0
+    if found.in_sync:
+        print("  facts about this repository are current")
+    for entry in found.add:
+        print(f"  {'wrote' if write else 'would write'}: {entry[:150]}")
+    for entry in found.remove:
+        print(f"  {'dropped' if write else 'would drop'} (no longer true): {entry[:150]}")
+    if not write and not found.in_sync:
+        print("  `vbw policy --apply` writes them")
+
+    if found.vanished:
+        print(f"  {len(found.vanished)} block(s) name a repository that is gone — "
+              "`vbw policy --prune` drops them")
+
+    if found.dead:
+        heading("HAND-WRITTEN RULES THAT NO LONGER DO ANYTHING")
+        for entry in found.dead:
+            print(f"  {entry}")
+        print(f"  {DIM}Yours to delete. This never edits a rule it did not write — one that is "
+              f"redundant here may be why something works in another repository.{OFF}")
+    return 0
+
+
+def cmd_answer(ctx, ask_id: str, text: str) -> int:
+    """Answer a question a sibling put to this session, and send the answer back.
+
+    A command rather than a hook, because answering is a judgement: only the session that
+    holds the file knows whether it is done with it. The gate makes the answer
+    unavoidable; it cannot make it true.
+    """
+    from vibecode_bestway import hookio, inbox
+
+    me = hookio.compose_session_id(os.environ.get("CLAUDE_CODE_SESSION_ID", ""), str(ctx.worktree_root))
+    heading("ANSWER")
+    if inbox.answer(ctx, me, ask_id, text):
+        print(f"  answered {ask_id} — it no longer holds this turn")
+        return 0
+    open_now = inbox.open_asks(ctx, me)
+    print(f"  no open question here with id {ask_id}")
+    for note in open_now:
+        print(f"  open: {str(note.get('key') or '')[:12]}  {note.get('text')}")
+    if not open_now:
+        print("  nothing is waiting on this session")
+    return 1
+
+
+def cmd_database(ctx) -> int:
+    """Make sure this tree's database exists. The one place this plugin issues DDL.
+
+    Isolation was only half real: the derived name reached the tree as `DATABASE_URL`,
+    and creating the database it named was left to every project to write for itself —
+    the same four steps each time, three of which are the same in every Postgres
+    repository and two of which this plugin already performs to rewrite the DSN (#167).
+
+    It is a COMMAND rather than something the worktree hook does on its own. Creating a
+    database is the only thing in this path that touches a server rather than a file, and
+    a plugin that does that because it inferred that it should is one that will one day
+    infer it about production. `worktree_setup vbw database` makes it automatic —
+    and that line is the founder's, which is the whole difference.
+    """
+    from vibecode_bestway import config, worktree
+
+    if not config.load(ctx).isolate_databases:
+        print("isolate_databases is off, so this tree shares the main checkout's database.",
+              file=sys.stderr)
+        return 1
+
+    url = worktree.database_of(ctx.worktree_root)
+    if not url:
+        print(f"no Postgres URL in {', '.join(worktree.DOTENV)} of {ctx.worktree_root}, so there "
+              "is nothing to create.", file=sys.stderr)
+        return 1
+
+    done, said = worktree.create_database(url)
+
+    # The project's own way, when this machine has no `psql`. The refusal already named
+    # `worktree_setup` — "let the project do it, which is what worktree_setup is for" —
+    # and then did not use the line the founder had already written, so a repository whose
+    # backend talks to Postgres through `psycopg` was told to install a client it does not
+    # need, by the one command the isolation gate sends you to (#216).
+    setup = config.load(ctx).worktree_setup
+    if not done and setup and not worktree.has_client():
+        if worktree.run_setup(ctx.worktree_root, list(setup)):
+            done, said = True, f"created by this project's own `worktree_setup`: {' '.join(setup)}"
+        else:
+            said = (f"{said}. `worktree_setup` ({' '.join(setup)}) was run instead and "
+                    "did not succeed either")
+
+    print(said if done else f"could not: {said}", file=sys.stdout if done else sys.stderr)
+    if done:
+        worktree.note_database(ctx, ctx.worktree_root, url)
+    return 0 if done else 1
+
+
+def cmd_database_orphans(ctx, python: str = "") -> int:
+    """List the databases on the server that no tree here names: those this clone recorded, each
+    with the statement that drops it (#513), then those only named like this clone's, with none —
+    a second clone in a directory of the same name on the same server names its live trees'
+    databases exactly so. Lists, never drops: decision 0022 drops only the name the plugin derived
+    for a tree it is removing, and these trees are gone. Where there is no `psql`, the query that
+    lists them is given for the project's own driver, with the names this clone recorded. With
+    `--python`, the listing goes through that interpreter's `psycopg` or `psycopg2`, and the
+    command naming the main checkout's virtualenv that has one is given where there is no `psql`
+    (#521)."""
+    import shlex
+
+    from vibecode_bestway import worktree
+
+    found = worktree.orphaned_databases(ctx, python=python)
+    if found.why:
+        print(f"could not list them: {found.why}.", file=sys.stderr)
+        driver = "" if python else worktree.python_with_a_driver(ctx)
+        if found.query and driver:
+            print("  This lists them through the project's own driver, with the drop command for "
+                  f"each:\n    vbw database --orphans --python {shlex.quote(driver)}",
+                  file=sys.stderr)
+        if found.query:
+            print("  Through the driver `worktree_setup` makes databases with, connected to the "
+                  "server the main checkout's database is on, this lists the databases named like "
+                  f"this clone's trees':\n    {found.query}", file=sys.stderr)
+            if found.recorded:
+                print("  Of what it lists, only these were made for trees of this clone, each "
+                      "dropped with the statement beside it; any other may be another clone's:",
+                      file=sys.stderr)
+                for name in found.recorded:
+                    print(f"    {worktree.drop_statement(name)};", file=sys.stderr)
+        return 1
+    if not found.ours:
+        print("no database on the server was made for a tree of this clone that is gone.")
+    else:
+        print(f"{len(found.ours)} database(s) on the server were made for trees of this clone "
+              "that are gone, and no tree here names them. Nothing drops them on its own; each "
+              "is dropped, connected to the server's `postgres` database, with:")
+        for name in found.ours:
+            print(f"  {worktree.drop_statement(name)};")
+        print("A server still connected to one refuses its drop: stop what holds it first.")
+    if found.unrecorded:
+        print(f"{len(found.unrecorded)} more named like this clone's, but no record here: may be "
+              "another clone's — check before dropping:")
+        for name in found.unrecorded:
+            print(f"  {name}")
+    return 0
+
+
+def cmd_carry(ctx) -> int:
+    """Move the records the main checkout holds and no commit has into this worktree, staged
+    (card 0155, decision 0181). In the main checkout itself nothing it commits reaches `origin`."""
+    from vibecode_bestway import migrate, store
+
+    try:
+        done = migrate.carry(ctx)
+    except ValueError:
+        print("vbw carry moves the main checkout's records into a worktree, where they reach "
+              "a commit: run it in a worktree of yours, not the main checkout. Nothing was moved.",
+              file=sys.stderr)
+        return 1
+    except store.LockTimeout:
+        print("another session is carrying the main checkout's records now: run it again in a "
+              "moment. Nothing was moved.", file=sys.stderr)
+        return 1
+    print("\n".join(migrate.carry_report(done)))
+    return 0
+
+
+def cmd_take(ctx, branch: str) -> int:
+    """Bring an agent's branch, whose tree started on this tree's uncommitted work, back into this
+    tree's files: only its own commits, uncommitted (`worktree.take`)."""
+    from vibecode_bestway import worktree
+
+    code, said = worktree.take(ctx, branch)
+    print(said, file=sys.stdout if code == 0 else sys.stderr)
+    return code
+
+
+def cmd_safetynet(ctx) -> int:
+    """Each safety-net piece: whether it applies here, whether `make ci` has it, its card. Files
+    nothing: a session start does that (decisions 0122, 0143)."""
+    from vibecode_bestway import safetynet
+
+    print("\n".join(safetynet.report(ctx)))
+    return 0
+
+
+def cmd_move_here(ctx) -> int:
+    """Move this tree's state folder and project settings from the 3.x names, staged
+    (`movehere.move`)."""
+    from vibecode_bestway import movehere
+
+    code, said = movehere.move(ctx)
+    print(said, file=sys.stdout if code == 0 else sys.stderr)
+    return code
+
+
+def _in_the_repository(args, ctx) -> int:
+    """The commands that act on the repository they run in, `status` when none is named."""
+    if args.command == "move-here":
+        return cmd_move_here(ctx)
+    if args.command == "init":
+        return cmd_init(ctx, args.force)
+    if args.command == "sweep":
+        return cmd_sweep(ctx, args.salvage)
+    if args.command == "spend":
+        return cmd_spend(ctx, args.days, args.everywhere)
+    if args.command == "verify":
+        return cmd_verify(ctx)
+    if args.command == "freeze":
+        return cmd_freeze(ctx, args)
+    if args.command == "adopt":
+        return cmd_adopt(ctx, args.dry_run, args.restore)
+    if args.command == "answer":
+        return cmd_answer(ctx, args.id, args.text)
+    if args.command == "database":
+        return cmd_database_orphans(ctx, args.python) if args.orphans else cmd_database(ctx)
+    if args.command == "safetynet":
+        return cmd_safetynet(ctx)
+    if args.command == "carry":
+        return cmd_carry(ctx)
+    if args.command == "take":
+        return cmd_take(ctx, args.branch)
+    if args.command == "diff-id":
+        return cmd_diff_id(ctx)
+    if args.command == "diff-since":
+        return cmd_diff_since(ctx, args.head, args.trunk)
+    if args.command == "rules":
+        return cmd_rules(ctx, args.since, args.accept_dropped, args.probe, args.rule)
+    if args.command == "set":
+        return cmd_set(ctx, args.key, args.value)
+    if args.command == "profile":
+        return cmd_profile(ctx, args.name)
+    if args.command == "policy":
+        return cmd_policy(ctx, args.apply)
+    return cmd_status(ctx)
+
+
+def _on_this_machine(args) -> int | None:
+    """The commands about this machine rather than a repository, each run from anywhere; None for any
+    other. The doctor builds throwaway repositories of its own; the status line, the prune and the
+    global defaults touch only the settings in the home directory (decision 0117: run from a project
+    folder that was not yet a repository, `vbw settings` was refused and none was applied); Codex and
+    the move off the old marketplace touch only the machine's own installs."""
+    if args.command == "doctor":
+        return cmd_doctor()
+    if args.command == "statusline":
+        return cmd_statusline(args.install)
+    if args.command == "policy" and args.prune:
+        return cmd_prune()
+    if args.command == "settings":
+        return cmd_settings(args.action)
+    if args.command == "codex":
+        return cmd_codex(args.action, args.source)
+    if args.command == "move-install":
+        from vibecode_bestway import moveinstall
+
+        return moveinstall.run(args.dry_run, args.force, args.source)
+    return None
+
+
+def main() -> int:
+    parser = argparse.ArgumentParser(prog="vbw", description="vibecode-bestway control plane")
+    # The version the founder is actually running, from the one place that holds it.
+    # `vbw-plan --version` printed nothing and exited 2, so a bug report
+    # against this plugin could not state which version it was against (#210).
+    parser.add_argument("--version", action="version", version=__version__)
+    sub = parser.add_subparsers(dest="command")
+    sub.add_parser("status", help="what is known, in flight, planned and enforced (default)")
+    init = sub.add_parser("init", help="derive the knowledge layer from this repository")
+    init.add_argument("--force", action="store_true")
+    sub.add_parser("doctor", help="prove every gate still fires")
+    adopt = sub.add_parser("adopt", help="take over events another tool is contesting")
+    adopt.add_argument("--dry-run", action="store_true", help="report without changing anything")
+    adopt.add_argument("--restore", action="store_true", help="undo a previous adopt")
+    swept = sub.add_parser(
+        "sweep", help="remove the trees nobody is in whose work is already in the trunk, and "
+                      "this repository's finished background sessions by `claude rm`")
+    swept.add_argument("--salvage", default="", metavar="DIR",
+                       help="first move what a merged tree alone holds of its ignored files to "
+                            "DIR/<tree>/, outside every working tree, so it goes too")
+    sub.add_parser(
+        "verify", help="run, now and where this plugin watches it, the run that clears this "
+                       "tree's red suite record; it takes as long as that suite does")
+    frozen = sub.add_parser(
+        "freeze", help="freeze a card's acceptance tests in this tree before the code, one freeze "
+                       "per card; a change to them after waits at the merge for a reviewer")
+    frozen.add_argument("card", nargs="?", default="", help="the card whose tests these are")
+    frozen.add_argument("tests", nargs="*",
+                        help="the acceptance test files (default: tests changed since the baseline)")
+    frozen.add_argument("--refactor", action="store_true",
+                        help="tests of behaviour that stays: green now, on the baseline's code")
+    rules = sub.add_parser(
+        "policy", help="keep auto mode told what this repository is, and name dead rules")
+    rules.add_argument("--apply", action="store_true", help="write it, rather than showing it")
+    rules.add_argument("--prune", action="store_true",
+                       help="drop this plugin's own blocks for repositories that are gone")
+    bar = sub.add_parser("statusline", help="the bridge that lets a session see the account's own limits")
+    bar.add_argument("--install", action="store_true", help="wire it in if nothing else is there")
+    reply = sub.add_parser("answer", help="answer a question another session put to this one")
+    reply.add_argument("id", help="the id in the refusal, e.g. 3f2a9c1b")
+    reply.add_argument("text", help="the answer, in your own words")
+    database = sub.add_parser(
+        "database", help="create this worktree's own database if the server has not got it")
+    database.add_argument("--orphans", action="store_true",
+                      help="list the databases of this clone's trees that are gone, with their drop "
+                      "commands, and apart those only named like them")
+    database.add_argument("--python", default="", metavar="INTERPRETER",
+                          help="with --orphans: list through this interpreter's psycopg or "
+                          "psycopg2, where there is no psql")
+    scoping = sub.add_parser(
+        "rules", help="what each instruction file costs, and whether its scoping holds")
+    scoping.add_argument("--since", default="",
+                         help="a commit: name every line the layer had then that is gone or moved")
+    scoping.add_argument("--accept-dropped", action="store_true",
+                         help="the founder has seen the lines in no file any more, and agrees")
+    scoping.add_argument("--probe", action="store_true",
+                         help="ask headless sessions whether each scoped rule really loads")
+    scoping.add_argument("--rule", default="", help="probe only the rules whose path has this")
+    spent = sub.add_parser(
+        "spend", help="where this repository's sessions spent their tokens, from their transcripts")
+    spent.add_argument("--days", type=float, default=14,
+                       help="transcripts written to in the last N days (default 14; 0 for all)")
+    spent.add_argument("--all", dest="everywhere", action="store_true",
+                       help="every project's sessions on this machine, not only this repository's")
+    held = sub.add_parser(
+        "settings", help="the global defaults the plugin holds in ~/.claude/settings.json")
+    held.add_argument("action", nargs="?", default="show", choices=("show", "apply", "rollback"))
+    codex = sub.add_parser(
+        "codex", help="the plugin in Codex: install (with its agents, trust and settings), remove, status")
+    codex.add_argument("action", nargs="?", default="status", choices=("status", "install", "remove"))
+    codex.add_argument("--source", default="", help="the marketplace source to add (default: where "
+                                                    "this copy came from)")
+    moved = sub.add_parser(
+        "move-install", help="move this machine off the old marketplace onto vibecode-bestway, losing "
+                             "nothing; every chat closed, --dry-run first")
+    moved.add_argument("--dry-run", action="store_true", help="name every item it would carry; change nothing")
+    moved.add_argument("--force", action="store_true", help="move while a chat of this plugin is running")
+    moved.add_argument("--source", default="", help="the new marketplace's source (default: the old one's, "
+                                                    "its repository renamed)")
+    sub.add_parser(
+        "diff-id", help="the id of this tree's diff that a reviewer's verdict names, not a commit sha")
+    since = sub.add_parser(
+        "diff-since", help="what changed since the commit an earlier review read, in the pull "
+                           "request's own files: the command a delta reviewer's brief names")
+    since.add_argument("head", help="the commit the earlier review read")
+    since.add_argument("--trunk", required=True, help="the trunk's commit the pull request is measured from")
+    sub.add_parser(
+        "carry", help="move the records the main checkout holds and no commit has into this "
+                      "worktree, staged for its next commit")
+    taken = sub.add_parser(
+        "take", help="bring back an agent's branch whose tree carried this tree's uncommitted work: "
+                     "only its own commits, onto the files as they are now, uncommitted")
+    taken.add_argument("branch", help="the agent's branch, as its report or brief names it")
+    sub.add_parser(
+        "safetynet", help="what `make ci` lacks of the safety net, and the card filed for each")
+    profiled = sub.add_parser(
+        "profile", help="show the clone's profile, or switch it: lite keeps the orchestration and "
+                        "drops what costs time, full is everything")
+    profiled.add_argument("name", nargs="?", default="", choices=("", "lite", "full"))
+    sub.add_parser("move-here", help="move this tree's state folder and project settings off the 3.x names")
+    switch = sub.add_parser(
+        "set", help="change a gate switch the founder has asked for in their own words")
+    switch.add_argument("key", help="a config key, e.g. leases_enabled")
+    switch.add_argument("value", help="on/off, a number, or a string")
+
+    args, extra = parser.parse_known_args(hookio.cli_args(sys.argv[1:]))
+    # Below Python 3.12 argparse leaves a word after an option unread when the positionals before
+    # it are optional (`freeze 0010 --refactor tests/x.py`); 3.12 reads it. Fold such words into
+    # the subcommand's list positional, and refuse anything else as parse_args would.
+    if extra and isinstance(getattr(args, "tests", None), list) \
+            and not any(word.startswith("-") for word in extra):
+        args.tests.extend(extra)
+    elif extra:
+        parser.error("unrecognized arguments: " + " ".join(extra))
+
+    on_this_machine = _on_this_machine(args)
+    return on_this_machine if on_this_machine is not None else _in_the_repository(args, resolve_for_cli())
+
+
+if __name__ == "__main__":
+    raise SystemExit(hookio.run_cli(main))

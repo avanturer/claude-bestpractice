@@ -1,6 +1,6 @@
 ---
 title: A closed card reopens as itself, and every state a card stands in has a way on
-paths: plugin/lib/claude_bestpractice/plan.py, plugin/bin/claude-bp-plan, plugin/bin/evidence-gate
+paths: plugin/lib/vibecode_bestway/plan.py, plugin/bin/vbw-plan, plugin/bin/evidence-gate
 date: 2026-11-12
 ---
 

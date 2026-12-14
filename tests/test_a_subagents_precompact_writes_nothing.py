@@ -11,7 +11,7 @@ from __future__ import annotations
 
 from test_gates import GateCase
 
-from claude_bestpractice import store
+from vibecode_bestway import store
 
 
 class TestASubagentsPreCompact(GateCase):
@@ -26,7 +26,7 @@ class TestASubagentsPreCompact(GateCase):
         self.start()
         card = self.claim_a_task("s1", "src/invoice.py")
         proc = self.precompact(agent_id="a43e4b8e1ee5f6728",
-                               agent_type="bestpractice:web-researcher")
+                               agent_type="vibecode-bestway:web-researcher")
         self.assertEqual(0, proc.returncode, proc.stderr)
         self.assertEqual([], self.checkpoints())
         self.assertNotIn("Keep, word for word", proc.stdout)

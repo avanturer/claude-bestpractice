@@ -11,8 +11,8 @@ import unittest
 
 from helpers import RepoCase, add_origin, another_clone, git, push_from
 
-from claude_bestpractice import evidence
-from claude_bestpractice.gitctx import changed_files
+from vibecode_bestway import evidence
+from vibecode_bestway.gitctx import changed_files
 
 JUNIT_PASS = '<?xml version="1.0"?><testsuite name="s" tests="4" failures="0" errors="0"></testsuite>'
 JUNIT_FAIL = '<?xml version="1.0"?><testsuite name="s" tests="4" failures="1" errors="0"></testsuite>'
@@ -136,7 +136,7 @@ class TestJestsOwnReportIsRead(RepoCase):
 
 class TestVerify(RepoCase):
     def changed(self) -> list[str]:
-        from claude_bestpractice.gitctx import changed_files
+        from vibecode_bestway.gitctx import changed_files
 
         return changed_files(self.ctx())
 
@@ -177,8 +177,8 @@ class TestMaterialChanges(unittest.TestCase):
     def test_drops_exempt_paths(self):
         """The plugin's own bookkeeping must not demand a test run to justify itself."""
         out = evidence.material_changes(
-            ["src/a.py", ".claude/claude-bestpractice/stage.json", "docs/x.md"],
-            [".claude/claude-bestpractice/", "docs/"],
+            ["src/a.py", ".claude/vibecode-bestway/stage.json", "docs/x.md"],
+            [".claude/vibecode-bestway/", "docs/"],
         )
         self.assertEqual(out, ["src/a.py"])
 
@@ -302,7 +302,7 @@ class TestAFailureAfterAGreenIsTheBranchs(RepoCase):
         self.tree = self.add_worktree("feat-x")
 
     def there(self):
-        from claude_bestpractice.gitctx import resolve
+        from vibecode_bestway.gitctx import resolve
 
         return resolve(self.tree)
 
@@ -427,8 +427,8 @@ class TestAnotherPullRequestsBranchIsNotThisSessionsWork(RepoCase):
 
     def test_its_stub_is_not_introduced_in_this_turn(self):
         """The reported shape: the session then edits the file it arrived with."""
-        from claude_bestpractice import discipline
-        from claude_bestpractice.gitctx import authored_floor
+        from vibecode_bestway import discipline
+        from vibecode_bestway.gitctx import authored_floor
 
         self.onto_theirs()
         self.write("photo_storage.py", self.STUB + "\n\nVERSION = 2\n")
@@ -441,7 +441,7 @@ class TestAnotherPullRequestsBranchIsNotThisSessionsWork(RepoCase):
         the walk, and one name git no longer knows failed the whole walk."""
         from unittest import mock
 
-        from claude_bestpractice import gitctx
+        from vibecode_bestway import gitctx
 
         self.onto_theirs()
         listed = gitctx._arrived_from(self.ctx())
@@ -592,7 +592,7 @@ class TestATrackedFileIsTheTreesOwnContent(RepoCase):
         self.write("junit.xml", "<testsuite tests='1'/>\n")
         self.write("coverage/index.html", "<html></html>\n")
         self.write("__pycache__/app.cpython-311.pyc", "x")
-        self.write(".claude/claude-bestpractice/notes.json", "{}\n")
+        self.write(".claude/vibecode-bestway/notes.json", "{}\n")
         head = git(["rev-parse", "HEAD^{tree}"], self.repo)
         self.assertEqual(head, evidence.tree_hash(self.ctx()))
 

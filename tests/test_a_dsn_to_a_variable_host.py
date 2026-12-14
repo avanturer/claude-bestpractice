@@ -16,7 +16,7 @@ import unittest
 
 from helpers import RepoCase
 
-from claude_bestpractice import redact
+from vibecode_bestway import redact
 
 AT = "@"
 WORDS = "Zq8vLx2p"  # a password that is not its user's name

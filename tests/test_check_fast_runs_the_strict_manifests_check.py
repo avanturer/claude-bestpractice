@@ -1,6 +1,6 @@
 """check-fast runs the strict manifests check (card 0123).
 
-PR #476 carried a TS2367 in plugin/hooks/bestpractice.ts after a review round, and the pre-push
+PR #476 carried a TS2367 in plugin/hooks/vibecode-bestway.ts after a review round, and the pre-push
 `make check-fast` passed: the hooks module is typechecked only inside
 `claude plugin validate --strict`, which `make manifests` runs and check-fast did not. CI has no
 `claude`, so nothing before the merge asked. Where no `claude` is on PATH the target says
@@ -56,7 +56,7 @@ class TestCheckFastRunsTheManifestsCheck(unittest.TestCase):
                 for host, version in ((".claude-plugin", "1.1.0"), (".codex-plugin", codex_version)):
                     (root / "plugin" / host).mkdir(parents=True)
                     (root / "plugin" / host / "plugin.json").write_text(
-                        f'{{"name": "bestpractice", "version": "{version}"}}', encoding="utf-8")
+                        f'{{"name": "vibecode-bestway", "version": "{version}"}}', encoding="utf-8")
                 out = subprocess.run(
                     [sys.executable, str(root / "tools" / "check_manifests.py")], cwd=tmp,
                     env={**os.environ, "PATH": path}, capture_output=True, text=True, timeout=60)

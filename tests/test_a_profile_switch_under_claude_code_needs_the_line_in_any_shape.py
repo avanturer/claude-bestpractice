@@ -1,11 +1,11 @@
-"""Card 0220, fix round after the review of 2.32.0: `claude-bp profile <name>` knows by itself that a
+"""Card 0220, fix round after the review of 2.32.0: `vbw profile <name>` knows by itself that a
 Claude Code session runs it, whatever the line that started it looks like.
 
 The command asked for the founder's line only where `CLAUDECODE` was set, and pre-tool's line reader
 (`profiles_switched`) does not see a command name built at run time or a switch run from a script
-file. So `x=claude-bp; env -u CLAUDECODE $x profile lite`, `"$(echo claude-bp)"`, `bash switch.sh`
+file. So `x=vbw; env -u CLAUDECODE $x profile lite`, `"$(echo vbw)"`, `bash switch.sh`
 and a `python3 -c` that drops `CLAUDECODE` each switched a clone to lite unasked. The command now
-asks the same question `claude-bp-ci off` asks (decision 0184, `claude_process.under_claude_code`):
+asks the same question `vbw-ci off` asks (decision 0184, `claude_process.under_claude_code`):
 `CLAUDECODE` or `CLAUDE_PID` set, or a CLI Claude Code's registry lists above this process. The
 founder's own terminal has none of the three and needs no word.
 """
@@ -20,9 +20,9 @@ import unittest
 
 from helpers import BIN, RepoCase
 
-from claude_bestpractice import claude_process, config, store
+from vibecode_bestway import claude_process, config, store
 
-CLI = BIN / "claude-bp"
+CLI = BIN / "vbw"
 _PY = sys.executable
 
 
@@ -61,10 +61,10 @@ class SwitchCase(RepoCase):
 
     def lines(self) -> tuple[str, ...]:
         script = self.tmp / "switch.sh"
-        script.write_text("env -u CLAUDECODE claude-bp profile lite\n", encoding="utf-8")
+        script.write_text("env -u CLAUDECODE vbw profile lite\n", encoding="utf-8")
         return (
-            "x=claude-bp; env -u CLAUDECODE $x profile lite",
-            'env -u CLAUDECODE "$(echo claude-bp)" profile lite',
+            "x=vbw; env -u CLAUDECODE $x profile lite",
+            'env -u CLAUDECODE "$(echo vbw)" profile lite',
             f"bash {script}",
             f"{_PY} -c 'import os, subprocess, sys; env = dict(os.environ); env.pop(\"CLAUDECODE\", None); "
             f"subprocess.run([sys.executable, sys.argv[1], \"profile\", \"lite\"], env=env)' {CLI}",
@@ -86,7 +86,7 @@ class TestASessionsLineIsRefusedInAnyShape(SwitchCase):
 
     @unittest.skipUnless(os.path.isdir("/proc/self"), "the ancestry is read from /proc")
     def test_with_both_variables_stripped_the_cli_above_is_enough(self):
-        said = self.shell("env -u CLAUDECODE -u CLAUDE_PID claude-bp profile lite", env=self.session())
+        said = self.shell("env -u CLAUDECODE -u CLAUDE_PID vbw profile lite", env=self.session())
         self.assertEqual(1, said.returncode, said.stdout + said.stderr)
         self.assertEqual("full", self.profile())
 
@@ -112,10 +112,10 @@ class TestTheFoundersTerminalNeedsNoWord(SwitchCase):
         self.assertFalse(any(claude_process.registered(pid)
                              for pid in claude_process.ancestors(os.getpid()) or ()),
                          "precondition: no Claude Code CLI is listed above the suite")
-        said = self.shell("claude-bp profile lite")
+        said = self.shell("vbw profile lite")
         self.assertEqual(0, said.returncode, said.stdout + said.stderr)
         self.assertEqual("lite", self.profile())
-        said = self.shell("claude-bp profile full")
+        said = self.shell("vbw profile full")
         self.assertEqual(0, said.returncode, said.stdout + said.stderr)
         self.assertEqual("full", self.profile())
 

@@ -4,7 +4,7 @@ One of #495's reviewers, started in the session's tree and sent to read another,
 its brief handed it was not its tree's and wrote "VERDICT: 0 blocking on 3e7e12a..HEAD
 (84b9eb3)". A range is what changed between two commits, not the diff a merge takes, and a commit
 sha is no diff id (card 0137): neither counts, before card 0168 or after it, when the id of the
-tree a reviewer reads is one `claude-bp diff-id` prints there.
+tree a reviewer reads is one `vbw diff-id` prints there.
 """
 
 from __future__ import annotations
@@ -12,7 +12,7 @@ from __future__ import annotations
 from helpers import git
 from test_a_verdict_names_the_tree_it_read import TwoTreesCase
 
-from claude_bestpractice import mergecheck
+from vibecode_bestway import mergecheck
 
 
 class TestARangeIsNoDiffId(TwoTreesCase):

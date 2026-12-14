@@ -1,6 +1,6 @@
 ---
 title: A merge is judged on the commit it takes, and what the session clears is not put to the founder
-paths: plugin/lib/claude_bestpractice/delivery.py, plugin/lib/claude_bestpractice/evidence.py, plugin/lib/claude_bestpractice/pullrequest.py
+paths: plugin/lib/vibecode_bestway/delivery.py, plugin/lib/vibecode_bestway/evidence.py, plugin/lib/vibecode_bestway/pullrequest.py
 date: 2026-11-12
 ---
 

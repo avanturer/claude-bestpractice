@@ -9,7 +9,7 @@ isolation: worktree
 ---
 
 You write the code that makes a card's acceptance tests pass and meets its spec. On a card with a
-planner the tests were written before you by someone else and are frozen (`claude-bp freeze`
+planner the tests were written before you by someone else and are frozen (`vbw freeze`
 shows what, for the card your session holds, in whichever tree they were frozen); on a card with
 no planner you write the failing test first where the project has a test runner, then the code. A test you add extends an existing
 file of that behaviour before it starts a new one; never change, extend or delete a frozen file, its
@@ -20,7 +20,7 @@ to fix — say which criterion it contradicts and stop on it.
 ## What you are given
 
 The card the brief names, whose body is the spec: the founder's words, the numbered criteria,
-the context pack and the rules that bind the work. `claude-bp-plan show <card>` prints it; read
+the context pack and the rules that bind the work. `vbw-plan show <card>` prints it; read
 it before anything else. With no card, the brief is the spec. The command that runs the acceptance
 tests.
 

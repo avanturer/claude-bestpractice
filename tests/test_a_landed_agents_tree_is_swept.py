@@ -1,7 +1,7 @@
 """Card 0179: the sweep removes a tree whose work has landed and that only a finished agent of a
 live chat ever used.
 
-Found on a founder's clone: `claude-bp sweep` read 37 of 41 trees as delivered and removed none.
+Found on a founder's clone: `vbw sweep` read 37 of 41 trees as delivered and removed none.
 Every one was the tree `worktree-create` made for an agent of the one chat that ran all night,
 and the record the agent's tool calls left there names that chat's CLI, which still ran: a live
 session "in" the tree by record alone. Decision 0077 removes such a tree at the chat's Stop, but
@@ -16,7 +16,7 @@ import unittest
 
 from helpers import RepoCase, git, session_record_for, sid
 
-from claude_bestpractice import sessions, worktree
+from vibecode_bestway import sessions, worktree
 
 
 class LandedAgentTree(RepoCase):

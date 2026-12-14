@@ -16,7 +16,7 @@ import unittest
 
 from helpers import RepoCase
 
-from claude_bestpractice import redact
+from vibecode_bestway import redact
 
 PASSWORD = "Zq8vLx2p"  # not the user's name: refused whatever the host
 AT = "@"

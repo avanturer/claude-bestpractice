@@ -19,7 +19,7 @@ from unittest import mock
 from helpers import git, sid, stub_program
 from test_pullrequest import PRCase
 
-from claude_bestpractice import evidence, pullrequest
+from vibecode_bestway import evidence, pullrequest
 
 LINK = "https://github.com/o/r/pull/{}"
 

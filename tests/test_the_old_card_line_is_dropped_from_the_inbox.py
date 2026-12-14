@@ -5,7 +5,7 @@ from __future__ import annotations
 
 from helpers import RepoCase
 
-from claude_bestpractice import inbox, migrate, store
+from vibecode_bestway import inbox, migrate, store
 
 from test_bookkeeping_never_interrupts_a_turn import AN_OLD_LINE, SAYS_WROTE
 
@@ -19,9 +19,9 @@ class TestTheRepair(RepoCase):
 
     def test_only_the_undelivered_old_line_goes(self):
         ctx = self.ctx()
-        inbox.post(ctx, "s1-tree", AN_OLD_LINE, sender="claude-bestpractice")
-        inbox.post(ctx, "s1-tree", "removed the worktree x and its branch y", sender="claude-bestpractice")
-        inbox.post(ctx, "s2-tree", AN_OLD_LINE.replace("0023", "0150"), sender="claude-bestpractice")
+        inbox.post(ctx, "s1-tree", AN_OLD_LINE, sender="vibecode-bestway")
+        inbox.post(ctx, "s1-tree", "removed the worktree x and its branch y", sender="vibecode-bestway")
+        inbox.post(ctx, "s2-tree", AN_OLD_LINE.replace("0023", "0150"), sender="vibecode-bestway")
         box = inbox._path(ctx, "s2-tree")
         with store.guarded_json(box, default=[]) as held:
             held[0][0]["delivered_at"] = 1.0

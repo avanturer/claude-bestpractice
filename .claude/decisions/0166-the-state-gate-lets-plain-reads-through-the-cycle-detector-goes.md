@@ -1,6 +1,6 @@
 ---
 title: The state gate lets plain reads through, the cycle detector goes, a crash is filed once
-paths: plugin/bin/pre-tool,plugin/lib/claude_bestpractice/config.py,plugin/lib/claude_bestpractice/evidence.py,plugin/bin/claude-bp-report,plugin/lib/claude_bestpractice/defects.py
+paths: plugin/bin/pre-tool,plugin/lib/vibecode_bestway/config.py,plugin/lib/vibecode_bestway/evidence.py,plugin/bin/vbw-report,plugin/lib/vibecode_bestway/defects.py
 date: 2026-12-02
 ---
 

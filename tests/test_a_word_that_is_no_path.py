@@ -19,7 +19,7 @@ from pathlib import Path
 
 from helpers import RepoCase
 
-from claude_bestpractice import hookio, hostos, vouch
+from vibecode_bestway import hookio, hostos, vouch
 
 LONG = "a" * 5000
 # One component past what a file name may hold, inside a path that is short as a whole.
@@ -56,7 +56,7 @@ class TestAWordIsAskedWithoutRaising(unittest.TestCase):
     def test_vouch_reads_a_long_word_as_a_path_it_cannot_place(self):
         """The line #452 was filed from: a reader's argument, read by `_reaches_what_git_ignores`."""
         here = Path(__file__).resolve().parent.parent
-        from claude_bestpractice.gitctx import resolve
+        from vibecode_bestway.gitctx import resolve
 
         ctx = resolve(here)
         for line in (f"ls {LONG}", f"grep -r x {LONG_PART}", f"cat {LONG}/*", f"tree {LONG}"):

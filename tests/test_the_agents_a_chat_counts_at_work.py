@@ -25,7 +25,7 @@ from pathlib import Path
 
 from helpers import a_transcript, sid, spawn_result, spawned, stamped
 
-from claude_bestpractice import hostos, store, subagents
+from vibecode_bestway import hostos, store, subagents
 
 from test_gates import GateCase
 
@@ -67,7 +67,7 @@ def running(agent: str, said: str = "look into it") -> dict:
 
 class AnAgentIsBackOnlyAtItsFinalNotification(unittest.TestCase):
     def setUp(self) -> None:
-        self.where = Path(tempfile.mkdtemp(prefix="claude-bestpractice-at-work-"))
+        self.where = Path(tempfile.mkdtemp(prefix="vibecode-bestway-at-work-"))
         self.addCleanup(hostos.remove_tree, self.where)
         self.now = time.time()
 
@@ -111,7 +111,7 @@ class AnAgentIsBackOnlyAtItsFinalNotification(unittest.TestCase):
         """`came_back` reads a background reviewer's verdict off its notification: an interim
         one is not its last word."""
         entry = spawned("c1", self.now, "review the diff")
-        entry["message"]["content"][0]["input"]["subagent_type"] = "bestpractice:independent-reviewer"
+        entry["message"]["content"][0]["input"]["subagent_type"] = "vibecode-bestway:independent-reviewer"
         path = a_transcript(self.where / "chat.jsonl", entry,
                             spawn_result("c1", self.now, agent="a1"),
                             notified("c1", self.now + 1, "a1", interim=True,

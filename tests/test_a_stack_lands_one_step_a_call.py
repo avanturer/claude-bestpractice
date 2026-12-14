@@ -2,7 +2,7 @@
 
 A project landed its stacks with a command of its own: retarget, rebase, `--force-with-lease`,
 `gh pr merge` in a loop and `git worktree remove --force`. The merge gate refuses the loop, and
-the forced removal skipped what the plugin keeps a tree for. `claude-bp-ship --stack` names the
+the forced removal skipped what the plugin keeps a tree for. `vbw-ship --stack` names the
 next command and runs none; the merge gate refuses a deletion that would close a stack's pull
 request, which GitHub closes and never reopens once its base branch goes (#293, #329).
 """
@@ -18,7 +18,7 @@ from pathlib import Path
 
 from helpers import BIN, RepoCase, git, stub_program
 
-from claude_bestpractice import pullrequest
+from vibecode_bestway import pullrequest
 
 GH = """#!/usr/bin/env python3
 import json, sys
@@ -78,7 +78,7 @@ class StackCase(RepoCase):
         self.github(state)
 
     def step(self) -> subprocess.CompletedProcess:
-        return subprocess.run([sys.executable, str(BIN / "claude-bp-ship"), "--stack"],
+        return subprocess.run([sys.executable, str(BIN / "vbw-ship"), "--stack"],
                               capture_output=True, text=True, cwd=str(self.repo), env=self.env,
                               timeout=120)
 
@@ -196,13 +196,13 @@ class TestABranchNameIsQuoted(StackCase):
     NAME = "feat-b$(touch${IFS}pwn)"
 
     def landing(self, lease: str = ""):
-        from claude_bestpractice import stack
+        from vibecode_bestway import stack
 
         plan = {"leases": {"2": lease}} if lease else {}
         return stack._Landing(1, "feat/a", "main", self.a, [], plan)
 
     def test_the_fast_forward_and_the_rebase_name_it_quoted(self):
-        from claude_bestpractice import stack
+        from vibecode_bestway import stack
 
         pull = stack.Pull(2, self.NAME, "main", "f" * 40)
         said = stack._rebase_step(self.ctx(), self.landing(), pull, self.tree_b).run
@@ -210,7 +210,7 @@ class TestABranchNameIsQuoted(StackCase):
         self.assertIn(f"--ff-only 'origin/{self.NAME}'", said)
 
     def test_the_push_names_it_quoted(self):
-        from claude_bestpractice import stack
+        from vibecode_bestway import stack
 
         pull = stack.Pull(2, self.NAME, "main", "f" * 40)
         said = stack._push_step(self.ctx(), self.landing("f" * 40), pull, self.tree_b).run
@@ -283,7 +283,7 @@ class TestADeletionThatClosesAStacksPullRequestIsRefused(GateCase):
         self.assertEqual("deny", self.hook_decision(proc))
         why = self.hook_reason(proc)
         self.assertIn("gh pr edit 2 --base main", why)
-        self.assertIn("claude-bp-ship --stack", why)
+        self.assertIn("vbw-ship --stack", why)
 
     def test_the_short_flag_is_the_same_deletion(self):
         self.assertIn("gh pr edit 2 --base main", self.hook_reason(self.bash("gh pr merge 1 -s -d")))

@@ -17,7 +17,7 @@ from helpers import git
 from test_a_merge_is_judged_by_its_diff import DiffCase
 from test_airlock import GateCase
 
-from claude_bestpractice import mergecheck, sqlscan
+from vibecode_bestway import mergecheck, sqlscan
 
 SQL = "migrations/0002_change.sql"
 ALEMBIC = "alembic/versions/0002_change.py"

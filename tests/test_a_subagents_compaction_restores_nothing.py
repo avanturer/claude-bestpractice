@@ -26,7 +26,7 @@ class TestASubagentsCompaction(RestoreCase):
     def subagent_compacted(self):
         return self.gate("session-start", {"session_id": "s1", "hook_event_name": "SessionStart",
                                            "source": "compact", "agent_id": "a43e4b8e1ee5f6728",
-                                           "agent_type": "bestpractice:web-researcher",
+                                           "agent_type": "vibecode-bestway:web-researcher",
                                            "transcript_path": str(self.transcript)})
 
     def test_the_subagent_is_handed_nothing_of_the_chat(self):

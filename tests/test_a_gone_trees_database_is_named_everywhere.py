@@ -2,9 +2,9 @@
 databases of trees removed before that are listed for the founder.
 
 The first pass made the Stop's removal of an agent's tree say which database stayed. The session
-start's reaper (`reap_unused`), `claude-bp sweep` and repair 0017 (`finish_removals`) computed the
+start's reaper (`reap_unused`), `vbw sweep` and repair 0017 (`finish_removals`) computed the
 same line and dropped it. And the databases of trees removed earlier lost their records with their
-trees: nothing here remembered them, dozens on one dev server. `claude-bp database --orphans`
+trees: nothing here remembered them, dozens on one dev server. `vbw database --orphans`
 lists them with the statement that drops each, and drops none (decision 0022).
 """
 
@@ -22,7 +22,7 @@ from helpers import gate_module, git
 from test_a_landed_agents_tree_is_swept import LandedAgentTree
 from test_a_removed_trees_database_is_dropped_or_named import SHARED, TreeWithItsOwnDatabase
 
-from claude_bestpractice import board, migrate, store, worktree
+from vibecode_bestway import board, migrate, store, worktree
 
 def _patched(**values):
     stack = contextlib.ExitStack()
@@ -98,7 +98,7 @@ class TestTheRepairNamesIt(TreeWithItsOwnDatabase):
 
 
 class TestTheSweepNamesIt(LandedAgentTree):
-    """`claude-bp sweep` over a landed agent's tree that has a database of its own."""
+    """`vbw sweep` over a landed agent's tree that has a database of its own."""
 
     def setUp(self) -> None:
         super().setUp()
@@ -126,8 +126,8 @@ class TestTheSweepNamesIt(LandedAgentTree):
         self.assertEqual(1, len(lines), notes)
         self.assertIn("psql", lines[0])
 
-    def test_claude_bp_sweep_prints_it(self):
-        cli = gate_module("claude-bp")
+    def test_vbw_sweep_prints_it(self):
+        cli = gate_module("vbw")
         out = io.StringIO()
         with _patched(has_client=False), contextlib.redirect_stdout(out):
             cli.cmd_sweep(self.ctx())
@@ -196,7 +196,7 @@ class TestTheOrphansAreListed(TreeWithItsOwnDatabase):
         self.assertFalse([sql for sql in self.asked if "drop" in sql.lower()], self.asked)
 
     def test_the_command_prints_a_drop_only_for_what_this_clone_recorded(self):
-        cli = gate_module("claude-bp")
+        cli = gate_module("vbw")
         out = io.StringIO()
         with mock.patch.object(worktree, "has_client", return_value=True), \
                 mock.patch.object(worktree, "_psql", side_effect=self.psql), \
@@ -215,7 +215,7 @@ class TestTheOrphansAreListed(TreeWithItsOwnDatabase):
         self.assertFalse([sql for sql in self.asked if "drop" in sql.lower()], self.asked)
 
     def test_with_no_psql_it_says_so_and_gives_the_query_for_the_driver(self):
-        cli = gate_module("claude-bp")
+        cli = gate_module("vbw")
         err = io.StringIO()
         with _patched(has_client=False), contextlib.redirect_stderr(err):
             code = cli.cmd_database_orphans(self.ctx())
@@ -306,7 +306,7 @@ class TestAnotherCloneOfTheSameNameIsNotCalledOurs(TreeWithItsOwnDatabase):
             self.assertEqual("", worktree.orphans_line(self.ctx()))
 
     def test_the_command_gives_no_drop_for_them(self):
-        cli = gate_module("claude-bp")
+        cli = gate_module("vbw")
         out = io.StringIO()
         with self.server(), contextlib.redirect_stdout(out):
             code = cli.cmd_database_orphans(self.ctx())

@@ -47,7 +47,7 @@ def report(warnings: list[dict], errors: list[dict] | None = None) -> str:
 class TestABinFolderClaudeAiRefusesIsAllowed(unittest.TestCase):
 
     def setUp(self) -> None:
-        self.tmp = Path(tempfile.mkdtemp(prefix="claude-bestpractice-bin-warning-"))
+        self.tmp = Path(tempfile.mkdtemp(prefix="vibecode-bestway-bin-warning-"))
         self.addCleanup(lambda: subprocess.run(["rm", "-rf", str(self.tmp)], check=False))
         (self.tmp / "bin").mkdir()
 

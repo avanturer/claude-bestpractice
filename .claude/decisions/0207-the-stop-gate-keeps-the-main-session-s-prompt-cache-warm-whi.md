@@ -1,6 +1,6 @@
 ---
 title: The Stop gate keeps the main session's prompt cache warm while its agents work
-paths: plugin/bin/evidence-gate-after-the-turn, plugin/lib/claude_bestpractice/keepalive.py
+paths: plugin/bin/evidence-gate-after-the-turn, plugin/lib/vibecode_bestway/keepalive.py
 date: 2026-12-13
 ---
 

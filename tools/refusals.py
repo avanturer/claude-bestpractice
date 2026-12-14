@@ -28,13 +28,18 @@ from collections import defaultdict
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
+sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "plugin" / "lib"))
 from replay import transcripts  # noqa: E402
+from vibecode_bestway import formerly  # noqa: E402
 
-MARK = "claude-bestpractice: "
+# The plugin's voice, and the one it spoke in before 4.0.0: a transcript keeps both.
+MARKS = ("vibecode-bestway: ", f"{formerly.VOICE} ")
+_A_MARK = re.compile("|".join(map(re.escape, MARKS)))
 # The event a refusal came from, as Claude Code words it at the START of the failed result the
 # session reads. Anywhere else it is a quote: a Read of a transcript, a grep, a REPL script's output.
 _TOOL_REFUSAL = re.compile(r"(?:Permission denied for \w+: )?"
-                           r"(PreToolUse|PostToolUse|PermissionRequest):\w+ hook error: claude-bestpractice: ")
+                           r"(PreToolUse|PostToolUse|PermissionRequest):\w+ hook error: (?:"
+                           + _A_MARK.pattern + ")")
 # A Stop refusal is a user message of its own, plain or (since 2.1.3xx) as a task notification.
 _STOP_REFUSAL = re.compile(r"(?:<task-notification>\s*<summary>)?Stop hook feedback")
 # Code Mode's tools: the calls a script makes are recorded on their own (`isVirtual`), and each
@@ -73,7 +78,7 @@ def events(path: Path):
         return
     with lines:
         for line in lines:
-            if MARK not in line and '"tool_use"' not in line and '"human"' not in line:
+            if not _A_MARK.search(line) and '"tool_use"' not in line and '"human"' not in line:
                 continue
             try:
                 record = json.loads(line)
@@ -91,8 +96,8 @@ def _read(record: dict):
     blocks = [block for block in content if isinstance(block, dict)] if isinstance(content, list) else []
     yield from filter(None, map(_of_block, blocks))
     if record.get("type") == "user" and isinstance(content, str) and \
-            _STOP_REFUSAL.match(content) and MARK in content:
-        yield ("refused", record.get("uuid"), "Stop", content.split(MARK, 1)[1])
+            _STOP_REFUSAL.match(content) and _A_MARK.search(content):
+        yield ("refused", record.get("uuid"), "Stop", _A_MARK.split(content, 1)[1])
 
 
 def _of_block(block: dict) -> tuple | None:

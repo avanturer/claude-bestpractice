@@ -18,8 +18,8 @@ from pathlib import Path
 from helpers import git, session_record_for
 from test_a_merged_tree_is_salvaged_on_its_own import PutAwayCase
 
-from claude_bestpractice import hostos, sessions, worktree
-from claude_bestpractice.gitctx import resolve
+from vibecode_bestway import hostos, sessions, worktree
+from vibecode_bestway.gitctx import resolve
 
 
 class LosesNothingCase(PutAwayCase):

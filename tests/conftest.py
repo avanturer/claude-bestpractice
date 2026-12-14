@@ -20,9 +20,9 @@ MODULE_RUN_CAP = 8
 
 def pytest_xdist_auto_num_workers():
     """`-n auto` is the CPUs this machine has free now (`tools/run_tests.py`), at most
-    MODULE_RUN_CAP; CLAUDE_BP_TEST_JOBS wins over both. The Stop gate passes its own `-n`."""
+    MODULE_RUN_CAP; VBW_TEST_JOBS wins over both. The Stop gate passes its own `-n`."""
     path = Path(__file__).resolve().parent.parent / "tools" / "run_tests.py"
-    spec = importlib.util.spec_from_file_location("claude_bp_run_tests_conftest", path)
+    spec = importlib.util.spec_from_file_location("vbw_run_tests_conftest", path)
     runner = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(runner)
     asked = runner.requested_jobs(None)

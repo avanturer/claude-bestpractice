@@ -14,7 +14,7 @@ import os
 import time
 from unittest import mock
 
-from claude_bestpractice import migrate, pullrequest
+from vibecode_bestway import migrate, pullrequest
 from helpers import git, sid, stub_program
 from test_a_pull_request_is_recorded_as_github_has_it import (DEFAULTS, REFUSALS, SESSION,
                                                                RecordsCase, by_number,

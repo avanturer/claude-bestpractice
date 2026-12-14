@@ -20,11 +20,11 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "lib"))
 
 # An old copy's command runs the newest installed copy's instead; under Codex,
 # which trusts the installed version by its hash, it runs as it is.
-from claude_bestpractice import upgrade as _upgrade  # noqa: E402
+from vibecode_bestway import upgrade as _upgrade  # noqa: E402
 
 _upgrade.handover(Path(__file__))
 
-from claude_bestpractice import hookio, sessions  # noqa: E402
+from vibecode_bestway import hookio, sessions  # noqa: E402
 
 
 def main() -> None:

@@ -1,0 +1,162 @@
+#!/usr/bin/env python3
+"""Choose where the checks run. Local is the default and is installed at setup.
+
+    vbw-ci status     what runs where, and what it costs
+    vbw-ci local      install the pre-push hook
+    vbw-ci github     switch the hosted workflow on
+    vbw-ci github --off
+    vbw-ci off        remove the pre-push hook
+    vbw-ci run        run now the check `git push` runs here, on record as the push's:
+                            the push of that commit runs it no more
+    vbw-ci one-at-a-time -- <command>
+                            run it as the machine's one heavy run, waiting for the one before
+
+The reasoning behind the default is in `vibecode_bestway.ci`.
+"""
+
+from __future__ import annotations
+
+import argparse
+import shlex
+import sys
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "lib"))
+
+# An old copy's command runs the newest installed copy's instead, so a chat started
+# before an update is gated by the version on disk (decision 0102).
+from vibecode_bestway import upgrade as _upgrade  # noqa: E402
+
+_upgrade.handover(Path(__file__))
+
+from vibecode_bestway import __version__, ci, claude_process, config, hookio  # noqa: E402
+from vibecode_bestway.gitctx import resolve_for_cli  # noqa: E402
+
+
+def main() -> int:
+    # `vbw-ci one-at-a-time -- <command>`: the pre-push hook's checks, run as the machine's
+    # one heavy run (decision 0120). Read before argparse, which would take the command's own
+    # flags for this program's.
+    if sys.argv[1:2] == [ci.ONE_AT_A_TIME]:
+        return ci.one_at_a_time(sys.argv[2:])
+    parser = argparse.ArgumentParser(description="Choose where the checks run.")
+    # The version the founder is actually running, from the one place that holds it.
+    # `vbw-plan --version` printed nothing and exited 2, so a bug report
+    # against this plugin could not state which version it was against (#210).
+    parser.add_argument("--version", action="version", version=__version__)
+    parser.add_argument(
+        "command", nargs="?", default="status",
+        choices=["status", "local", "github", "off", "record-green", "record-run",
+                 "green-covers-tree", "run"],
+    )
+    parser.add_argument(
+        "ran", nargs="?", default="", help="with `record-green`, the command that passed"
+    )
+    parser.add_argument("--off", action="store_true", help="with `github`, switch it back off")
+    parser.add_argument(
+        "--push", action="store_true",
+        help="with `run`, the pre-push hook's run: over uncommitted work too, its pass stamped "
+             "with no tree",
+    )
+    parser.add_argument(
+        "--commit", default="",
+        help="with `green-covers-tree`, a pushed commit to ask of instead of this tree",
+    )
+    parser.add_argument(
+        "--ref", default="", help="with --commit, the local ref git pushes it from",
+    )
+    parser.add_argument(
+        "--print-test-command",
+        action="store_true",
+        help="print the project's own test command, for the pre-push hook to run",
+    )
+    args = parser.parse_args(hookio.cli_args(sys.argv[1:]))
+    # `--off` belongs to `github`. Anywhere else it was dropped on the floor, and
+    # `vbw-ci local --off` — asked, by any reading of it, to take the hook out —
+    # installed it and said so.
+    if args.off and args.command != "github":
+        parser.error(f"--off goes with `github` (vbw-ci github --off switches hosted CI "
+                     f"off), not with `{args.command}`. The pre-push hook comes out with: "
+                     "vbw-ci off")
+    if args.push and args.command != "run":
+        parser.error(f"--push goes with `run` (the pre-push hook's run), not with `{args.command}`")
+    if (args.commit or args.ref) and args.command != "green-covers-tree":
+        parser.error(f"--commit and --ref go with `green-covers-tree`, not with `{args.command}`")
+    try:
+        ctx = resolve_for_cli()
+    except Exception as unread:  # noqa: BLE001 - the hook's run refuses; never a push unchecked
+        if not args.push:
+            raise
+        # The hook's run, in a repository this program cannot read (no git on its PATH): the
+        # check never started, and a push it was to check is refused, as the hook's own tiers
+        # refuse one whose runner is gone.
+        print(f"vibecode-bestway: the push's check could not run here ({unread}).\n"
+              "Refusing the push rather than reporting a check that never happened.\n"
+              "Fix the environment, or push with --no-verify.", file=sys.stderr)
+        return 1
+
+    if args.command in ci.HOOK_ONLY:
+        # The pre-push hook's old bookkeeping: a pass, or a failed run, reported by a second
+        # process that any process could start, so whatever line reached it put a run nobody
+        # watched on record (decision 0013). It records nothing now, whoever calls it; the hook
+        # runs its check through `run --push`, which records what it watched (card 0166). A hook
+        # body from before that still calls it and records nothing, so it is rewritten here, from
+        # inside the push it is running: the next push records its run, and a merge waiting on a
+        # pass is not sent back to a push that can never give one. `refresh` touches only a hook
+        # of ours stamped with another version, and replaces the file rather than rewriting it.
+        ci.refresh(ctx)
+        print(f"vibecode-bestway: `vbw-ci {args.command}` records nothing: a run goes on "
+              "record only from the process that ran it and read its exit code.\n"
+              "  `vbw-ci run` runs, now, the check `git push` runs here and records what it "
+              "saw; `git push` runs it and records it too.", file=sys.stderr)
+        return 1
+
+    if args.command == "green-covers-tree":
+        return ci.green_covers(ctx, args.commit, args.ref)
+
+    if args.command == "run":
+        return ci.run(ctx, push=args.push)
+
+    if args.print_test_command:
+        # The hook needs the SAME command the Stop gate resolves, or the two disagree
+        # about what "the tests" means and the push gate reports success over a red
+        # suite. Silence when nothing is detectable; the hook treats that as "skip".
+        command = config.load(ctx).test_command or config.detect_test_command(ctx.worktree_root)
+        if command:
+            print(shlex.join(command))
+        return 0
+
+    if args.command == "status":
+        print("\n".join(ci.status_lines(ctx)))
+        return 0
+
+    if args.command == "local":
+        changed, note = ci.install(ctx)
+        print(note)
+        if changed:
+            print("every push now runs the checks first. Bypass once with: git push --no-verify")
+        return 0
+
+    if args.command == "off":
+        # Under Claude Code the founder's word, in whatever shape the line reached this verb:
+        # `pre-tool` reads the plain spelling only, and `v=off; vbw-ci $v`, `bash -c`,
+        # `xargs` or an interpreter's subprocess took the gate out with no word (card 0166). Their
+        # own terminal, with no Claude Code above the command, needs none (decision 0006).
+        if claude_process.under_claude_code() and config.asked_for(ctx, config.PUSH_GATE) != "off":
+            print(ci.OFF_REFUSAL, file=sys.stderr)
+            return 1
+        _, note = ci.remove(ctx)
+        # Spent on use, like every word of the founder's: one `pre_push off` takes the gate
+        # out once, and a session wanting it out again asks again (decision 0006). From
+        # their own terminal there is nothing to spend; `pre-tool` never sees that call.
+        config.clear_switch(ctx, config.PUSH_GATE)
+        print(note)
+        return 0
+
+    ok, note = ci.set_hosted(ctx, on=not args.off)
+    print(note)
+    return 0 if ok else 1
+
+
+if __name__ == "__main__":
+    raise SystemExit(hookio.run_cli(main))

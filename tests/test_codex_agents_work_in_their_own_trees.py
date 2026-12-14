@@ -15,10 +15,10 @@ import subprocess
 import sys
 from pathlib import Path
 
-from helpers import BIN, add_origin, git
+from helpers import BIN, add_origin, gate_module, git
 from test_codex_gates_answer_as_codex_reads import FIXTURES, CodexCase, codex_refusal
 
-from claude_bestpractice import hookio, mergecheck, sessions, store
+from vibecode_bestway import hookio, mergecheck, sessions, store
 
 AGENT = "01a26fb1-9aa6-7751-8e83-5155afd07407"
 CHAT = "01a26fb1-7d5b-7713-b0d4-fe300ee974c4"
@@ -112,10 +112,10 @@ class TestAnImplementerWorksInATreeOfItsOwn(AgentCase):
         self.assert_refused(proc, "an implementer does not push")
 
     def test_a_cli_it_runs_is_told_the_agents_own_session(self):
-        """Its card and its claims are its own, in its own tree: `claude-bp-plan` there runs as
+        """Its card and its claims are its own, in its own tree: `vbw-plan` there runs as
         the agent, not as the chat that started it."""
         self.started("implementer")
-        proc = self.its_call("implementer", f"{BIN / 'claude-bp-plan'} list", cwd=str(self.trees()[0]))
+        proc = self.its_call("implementer", f"{BIN / 'vbw-plan'} list", cwd=str(self.trees()[0]))
         self.assertEqual("", codex_refusal("PreToolUse", proc), proc.stdout + proc.stderr)
         said = json.loads(proc.stdout)["hookSpecificOutput"]["updatedInput"]["command"]
         self.assertIn(AGENT, said)
@@ -205,11 +205,80 @@ class TestAnAgentsEnd(AgentCase):
                                               tool_input={"command": "*** Begin Patch\n*** Update File: notes.txt\n@@\n-x\n+y\n*** End Patch"}))
 
 
+class TestAPluginRoleStartsWithoutTheChatsHistory(AgentCase):
+    """Card 0320: Codex's `spawn_agent` copies the chat's whole history into the agent unless
+    `fork_turns` is "none". In one chat 9 spawns of 9 left it out: two independent reviewers started
+    at 101k and 178k tokens, no longer independent, and agents worked on the chat's tree paths."""
+
+    ROLES = ("planner", "implementer", "independent-reviewer", "web-researcher", "explorer")
+
+    def spawn(self, agent_type: str, **fork) -> subprocess.CompletedProcess:
+        return self.as_codex("pre-tool", "PreToolUse.collaborationspawn_agent.json",
+                             tool_input={"task_name": "work", "agent_type": agent_type,
+                                         "message": "the task", **fork})
+
+    def test_a_plugin_role_spawned_without_fork_turns_is_refused_with_the_fix(self):
+        for role in self.ROLES:
+            with self.subTest(role):
+                self.assert_refused(self.spawn(role), 'fork_turns: "none"')
+
+    def test_one_spawned_with_the_whole_history_is_refused(self):
+        self.assert_refused(self.spawn("independent-reviewer", fork_turns="all"), 'fork_turns: "none"')
+
+    def test_one_spawned_without_the_history_is_let_through(self):
+        for role in self.ROLES:
+            with self.subTest(role):
+                self.assert_let_through(self.spawn(role, fork_turns="none"))
+
+    def test_an_agent_type_not_the_plugins_keeps_the_history_it_asks_for(self):
+        self.assert_let_through(self.spawn("tester"))
+        self.assert_let_through(self.spawn("tester", fork_turns="all"))
+
+
+class TestACodexAgentIsBriefedInCodexTerms(AgentCase):
+    """Card 0320: the brief's opening reached Codex agents in Claude Code's terms (`vibecode-bestway:`
+    names, Explore, what Claude Code refuses)."""
+
+    CLAUDE_CODE_ONLY = ("Claude Code", "Explore", "vibecode-bestway:", "EnterWorktree", "SendMessage")
+
+    def test_every_role_starts_with_the_codex_opening_and_no_claude_code_term(self):
+        lead = gate_module("subagent-brief").CODEX_LEAD
+        for role in ("planner", "implementer", "independent-reviewer", "web-researcher", "explorer", "tester"):
+            with self.subTest(role):
+                said = self.started(role, agent=f"01a26fb1-9aa6-7751-8e83-5155afd0740{len(role) % 10}")
+                self.assertTrue(said.startswith(lead), said[:600])
+                self.assertEqual([], [term for term in self.CLAUDE_CODE_ONLY if term in lead])
+
+    def test_it_still_says_to_run_git_one_plain_command_a_line(self):
+        lead = gate_module("subagent-brief").CODEX_LEAD
+        for words in ("one plain command", "`;`", "`&&`", "pipe", "$(", "loop", "spawn_agent", "fork_turns"):
+            self.assertIn(words, lead)
+
+
 class TestClaudeCodeIsUnchanged(AgentCase):
+    def test_claude_codes_agent_brief_opens_as_it_did(self):
+        proc = self.run_hook("subagent-brief", {"session_id": "s1", "hook_event_name": "SubagentStart",
+                                                "agent_id": "a1", "agent_type": "Explore"})
+        said = json.loads(proc.stdout)["hookSpecificOutput"]["additionalContext"]
+        self.assertTrue(said.startswith(
+            "Delegate only a question you cannot answer by reading: one agent per stream of work, "
+            "never several reading the same files; code is written by vibecode-bestway:implementer, "
+            "a search is Explore's.\nRun git as one plain command alone on its line, `git …` in your "
+            "tree: never after `cd … &&` or `;`, inside `$(…)`, a pipe or a loop, which Claude Code "
+            "refuses an isolated agent."), said[:600])
+
+    def test_claude_codes_spawn_of_a_plugin_role_is_not_refused(self):
+        """Claude Code's `Agent` has no `fork_turns`: its spawn of a role goes as it did."""
+        proc = self.run_hook("pre-tool", {"session_id": "s1", "hook_event_name": "PreToolUse",
+                                          "tool_name": "Agent",
+                                          "tool_input": {"subagent_type": "vibecode-bestway:independent-reviewer",
+                                                         "description": "review", "prompt": "the task"}})
+        self.assertNotEqual("deny", self.hook_decision(proc), proc.stdout + proc.stderr)
+
     def test_claude_codes_subagent_start_makes_no_tree(self):
         """Claude Code makes an isolated agent's tree itself, through WorktreeCreate."""
         self.gate("subagent-brief", {"session_id": "s1", "hook_event_name": "SubagentStart",
-                                     "agent_id": "a1", "agent_type": "bestpractice:implementer"})
+                                     "agent_id": "a1", "agent_type": "vibecode-bestway:implementer"})
         self.assertEqual([], self.trees())
 
     def test_an_identity_is_composed_from_the_chat_on_claude_code(self):

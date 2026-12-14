@@ -10,7 +10,7 @@ import json
 
 from helpers import REPO_ROOT, RepoCase, harness_matches
 
-from claude_bestpractice import servers
+from vibecode_bestway import servers
 from test_codex_reads_its_own_manifest_and_hooks_file import codex_hooks, codex_matches, gate_of
 
 CREATES = "mcp__serena__create_text_file"
@@ -75,7 +75,7 @@ class TestTheGateJudgesThem(RepoCase):
                                           "tool_name": tool, "tool_input": given})
 
     def test_a_servers_write_to_the_founders_switches_is_refused(self):
-        proc = self.call(CREATES, {"relative_path": ".claude/claude-bestpractice/config.json",
+        proc = self.call(CREATES, {"relative_path": ".claude/vibecode-bestway/config.json",
                                    "content": "{\"enabled\": false}"})
         self.assertEqual("deny", self.hook_decision(proc))
 

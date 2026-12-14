@@ -26,7 +26,7 @@ from pathlib import Path
 from helpers import BIN, gate_module
 from test_lite_keeps_the_pipeline_and_drops_the_time_costs import LiteCase
 
-from claude_bestpractice import hostos, keepalive, quick, spend, store, subagents
+from vibecode_bestway import hostos, keepalive, quick, spend, store, subagents
 
 LIB = BIN.parent / "lib"
 AGENT = {"type": "subagent", "status": "running", "description": "implement the login screen"}
@@ -55,14 +55,14 @@ def woken(text: str) -> dict:
     """How Claude Code files a background hook's wake: a queued task notification carrying its words."""
     return {"type": "queue-operation", "operation": "enqueue",
             "content": f"<task-notification>\n<summary>Stop hook feedback</summary>\n</task-notification>\n"
-                       f"<system-reminder>\nclaude-bestpractice checked the finished turn. {text}\n</system-reminder>"}
+                       f"<system-reminder>\nvibecode-bestway checked the finished turn. {text}\n</system-reminder>"}
 
 
 def the_driver(result: Path, window: float, step: float, gate: str = "evidence-gate-after-the-turn",
                args: tuple = ()) -> list[str]:
     """`gate` run as Claude Code runs it, with the keep-alive's window and step set, its exit code kept."""
     code = (f"import runpy, sys\nsys.path.insert(0, {str(LIB)!r})\n"
-            f"from claude_bestpractice import keepalive\n"
+            f"from vibecode_bestway import keepalive\n"
             f"keepalive.WINDOW, keepalive.STEP = {window}, {step}\n"
             f"sys.argv = [{str(BIN / gate)!r}, *{list(args)!r}]\n"
             f"try:\n    runpy.run_path(sys.argv[0], run_name='__main__')\n"
@@ -78,7 +78,7 @@ class KeepAliveCase(LiteCase):
         self.transcript = self.tmp / "transcript.jsonl"
         self.add(said("Build the login screen."), time.time() - 30)
         self.add(request(200_000), time.time() - 20)
-        self.cli_dir = Path(tempfile.mkdtemp(prefix="claude-bestpractice-cli-"))
+        self.cli_dir = Path(tempfile.mkdtemp(prefix="vibecode-bestway-cli-"))
         self.addCleanup(hostos.remove_tree, self.cli_dir)
 
     def add(self, entry: dict, at: float | None = None) -> None:

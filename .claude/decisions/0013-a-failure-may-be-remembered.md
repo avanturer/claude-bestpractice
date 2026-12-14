@@ -1,6 +1,6 @@
 ---
 title: A failure may be remembered; a pass may never be
-paths: plugin/lib/claude_bestpractice/evidence.py
+paths: plugin/lib/vibecode_bestway/evidence.py
 date: 2026-09-12
 ---
 

@@ -15,7 +15,7 @@ import unittest
 
 from helpers import RepoCase, git, sid
 
-from claude_bestpractice import evidence, migrate, plan, store, worktree
+from vibecode_bestway import evidence, migrate, plan, store, worktree
 
 LEDGER = f"{store.TIER_A_DIRNAME}/plan"
 
@@ -33,14 +33,14 @@ class TestTheLedgerIsKeptOutOfGit(RepoCase):
     def test_the_exclude_rule_is_written_per_clone(self):
         worktree.hide(self.ctx())
         body = (self.repo / ".git" / "info" / "exclude").read_text(encoding="utf-8")
-        self.assertIn("/.claude/claude-bestpractice/plan/", body)
+        self.assertIn("/.claude/vibecode-bestway/plan/", body)
         self.assertIn("/.claude/worktrees/", body, "the older rule was dropped")
 
     def test_it_is_written_once_and_not_again(self):
         worktree.hide(self.ctx())
         worktree.hide(self.ctx())
         body = (self.repo / ".git" / "info" / "exclude").read_text(encoding="utf-8")
-        self.assertEqual(1, body.count("/.claude/claude-bestpractice/plan/"))
+        self.assertEqual(1, body.count("/.claude/vibecode-bestway/plan/"))
 
     def test_a_new_card_is_invisible_to_git_status(self):
         worktree.hide(self.ctx())

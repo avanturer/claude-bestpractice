@@ -22,7 +22,7 @@ import unittest
 from helpers import BIN, sid
 from test_gates import GateCase
 
-from claude_bestpractice import sessions, store
+from vibecode_bestway import sessions, store
 
 PROFILE = "profile.json"
 # A folder made read-only stays writable on Windows and to root: there the crash cannot be made.

@@ -1,6 +1,6 @@
 ---
 title: The founder's answer in a dialog is their word, and only their answer
-paths: plugin/lib/claude_bestpractice/founder.py, plugin/bin/pr-opened, plugin/bin/pre-tool, plugin/hooks/hooks.json
+paths: plugin/lib/vibecode_bestway/founder.py, plugin/bin/pr-opened, plugin/bin/pre-tool, plugin/hooks/hooks.json
 date: 2026-11-12
 ---
 

@@ -23,7 +23,7 @@ FUDDY = {"require_worktree": True, "protect_trunk": True, "leases_enabled": True
 
 def the_line(card: str) -> str:
     """The chat's line, its card number aside."""
-    return (f"claude-bp-plan claim {card} && git fetch -q origin main && "
+    return (f"vbw-plan claim {card} && git fetch -q origin main && "
             "git worktree add .claude/worktrees/prefs-worktree -b docs/prefs-worktree origin/main && "
             "cp .env .claude/worktrees/prefs-worktree/ && cp mobile/.env .claude/worktrees/prefs-worktree/mobile/")
 
@@ -39,7 +39,7 @@ class TestALineThatMakesATreeFromTheMainCheckout(RepoCase):
         add_origin(self.repo, self.tmp)
         self.write(".env", "DATABASE_URL=postgres://localhost/fuddy\n")
         self.write("mobile/.env", "API_URL=http://localhost:8000\n")
-        from claude_bestpractice import plan
+        from vibecode_bestway import plan
 
         self.card = plan.add(self.ctx(), "preferences.md: drop ../fuddy-<topic>",
                              paths=[".claude/rules/preferences.md"], done_when="pull request open").id

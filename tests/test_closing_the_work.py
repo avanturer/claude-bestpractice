@@ -20,8 +20,8 @@ import unittest
 
 from helpers import BIN, RepoCase, git, session_record_for, sid
 
-from claude_bestpractice import hostos, plan, pullrequest, worktree
-from claude_bestpractice.gitctx import resolve
+from vibecode_bestway import hostos, plan, pullrequest, worktree
+from vibecode_bestway.gitctx import resolve
 
 
 class TreeCase(RepoCase):
@@ -143,8 +143,8 @@ class TestAFinishedTreeRemovesItself(TreeCase):
         """`/clear` gives the conversation a new id, and the tree's record still names the one
         that made it. The sweep asked only whether THAT session was live, so the first sibling
         to start removed the tree the conversation was working in. Measured against 2.3.0."""
-        from claude_bestpractice import sessions
-        from claude_bestpractice.gitctx import resolve
+        from vibecode_bestway import sessions
+        from vibecode_bestway.gitctx import resolve
 
         from helpers import session_record_for
 
@@ -189,7 +189,7 @@ class TestTheStopGateIsWhereItHappens(TreeCase):
         self.a_closed_card()
         record = self.session_record("s1")
         record.worktree = tree.as_posix()
-        from claude_bestpractice import sessions
+        from vibecode_bestway import sessions
         sessions.register(self.ctx(), record)
         return tree, branch
 
@@ -224,7 +224,7 @@ class TestTheStopGateIsWhereItHappens(TreeCase):
         never told: those hooks run outside every repository."""
         import json
 
-        from claude_bestpractice import sessions
+        from vibecode_bestway import sessions
 
         tree, _branch = self.a_finished_session()
         for where in (self.repo, tree):
@@ -384,7 +384,7 @@ class TestWhatKeepsATreeStanding(TreeCase):
 
     def test_the_founder_can_switch_it_off(self):
         """`remove_finished_trees: false` leaves the tree standing and the line naming it."""
-        from claude_bestpractice import config
+        from vibecode_bestway import config
 
         self.configure(remove_finished_trees=False)
         self.assertFalse(config.load(self.ctx()).remove_finished_trees)
@@ -544,7 +544,7 @@ class TestTheBoardNamesWhatNobodyWillComeBackTo(TreeCase):
         self.assertIn("holds ignored files no other tree has", said[str(tree)])
         self.assertIn("data/", said[str(tree)])
         self.assertIn("detached HEAD", said[str(detached)])
-        out = subprocess.run([sys.executable, str(BIN / "claude-bp"), "sweep"], cwd=self.repo,
+        out = subprocess.run([sys.executable, str(BIN / "vbw"), "sweep"], cwd=self.repo,
                              capture_output=True, text=True, timeout=300).stdout
         self.assertIn(f"kept {tree}: holds ignored files", out)
         self.assertNotIn("nothing to remove", out)
@@ -649,7 +649,7 @@ class TestTheBoardNamesWhatNobodyWillComeBackTo(TreeCase):
         self.assertTrue(tree.is_dir())
 
     def test_a_tree_a_live_session_is_in_is_not(self):
-        from claude_bestpractice import sessions
+        from vibecode_bestway import sessions
 
         tree = self.a_tree_nobody_made_for_us("occupied")
         record = self.session_record("s2")
@@ -714,7 +714,7 @@ class TestBranchesAndPullRequestsNothingIsMoving(TreeCase):
 
         import json
 
-        from claude_bestpractice import store
+        from vibecode_bestway import store
 
         pullrequest.opened(self.ctx(), "feat/forgotten", "main", "s1", number=542)
         path = store.tier_b(self.ctx(), pullrequest.PR_FILE)
@@ -733,13 +733,13 @@ class TestBranchesAndPullRequestsNothingIsMoving(TreeCase):
 
 class TestTheBoardSaysIt(TreeCase):
     def board(self) -> str:
-        """What `claude-bp status` says after a session start, where trees are named (card 0101):
+        """What `vbw status` says after a session start, where trees are named (card 0101):
         read there and not off what the start kept, so a line the start no longer works out is
         still asked about where the founder reads it (card 0158)."""
         self.run_hook("session-start", {
             "session_id": "s9", "hook_event_name": "SessionStart", "source": "startup",
         })
-        ran = subprocess.run([sys.executable, str(self.plugin_bin / "claude-bp"), "status"],
+        ran = subprocess.run([sys.executable, str(self.plugin_bin / "vbw"), "status"],
                              cwd=str(self.repo), capture_output=True, text=True, timeout=180)
         self.assertEqual(0, ran.returncode, ran.stderr)
         return ran.stdout
@@ -848,7 +848,7 @@ class TestTheSweepFinishesTheJobToo(TreeCase):
 class TestABranchSomebodyIsOnIsNotAbandoned(TreeCase):
     def test_a_live_sessions_branch_is_never_named(self):
         """The line says nobody is coming back to these. Somebody is on that one now."""
-        from claude_bestpractice import sessions
+        from vibecode_bestway import sessions
 
         git(["checkout", "-q", "-b", "feat/in-progress"], self.repo)
         self.write("src/wip.py", "x = 1\n")

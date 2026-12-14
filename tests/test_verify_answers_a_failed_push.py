@@ -1,8 +1,8 @@
 """Issue #459: a pre-push run that failed stood on a pull request until another push or a Stop.
 
-The pre-push hook records a failed run as a run and nothing more (`claude-bp-ci record-run`), so
+The pre-push hook records a failed run as a run and nothing more (`vbw-ci record-run`), so
 the red ledger is empty and `delivery.ready` says "the last run observed on this branch FAILED".
-`claude-bp verify` answered "nothing is on record as red in this tree" and ran nothing, and the
+`vbw verify` answered "nothing is on record as red in this tree" and ran nothing, and the
 FAILED sentence named no run that clears it, where the "never observed" one named two. The only
 ways out were another push or the session's next finish (decision 0063, narrowed by this card).
 """
@@ -15,7 +15,7 @@ import sys
 
 from helpers import BIN, RepoCase, git
 
-from claude_bestpractice import delivery, evidence, witness
+from vibecode_bestway import delivery, evidence, witness
 
 SIX = "".join(f"def test_{n}():\n    assert True\n\n\n" for n in range(6))
 PASSES = "test:\n\tcd backend && python3 -m pytest -q -p no:cacheprovider\n"
@@ -43,7 +43,7 @@ class FailedPushCase(RepoCase):
         self.assertIsNone(evidence.red(self.ctx()), "precondition: a run, not a red record")
 
     def hook_run_fails(self, ran: str) -> None:
-        proc = subprocess.run([sys.executable, str(BIN / "claude-bp-ci"), "run", "--push"],
+        proc = subprocess.run([sys.executable, str(BIN / "vbw-ci"), "run", "--push"],
                               capture_output=True, text=True, cwd=str(self.repo), timeout=300,
                               env={**os.environ, "PYTEST_ADDOPTS": "--no-such-option"})
         self.assertNotEqual(0, proc.returncode, proc.stdout + proc.stderr)
@@ -51,7 +51,7 @@ class FailedPushCase(RepoCase):
         self.assertEqual(ran.split(), (evidence.failed_run(self.ctx()) or {}).get("command"))
 
     def verify(self) -> subprocess.CompletedProcess:
-        return subprocess.run([sys.executable, str(BIN / "claude-bp"), "verify"],
+        return subprocess.run([sys.executable, str(BIN / "vbw"), "verify"],
                               capture_output=True, text=True, cwd=str(self.repo), timeout=300)
 
 
@@ -60,7 +60,7 @@ class TestTheFailedSentenceNamesItsWayOut(FailedPushCase):
         self.a_branch_whose_push_failed()
         said = evidence.unproven(self.ctx())
         self.assertIn("FAILED", said)
-        self.assertIn("`claude-bp verify` runs `make test` again, and its pass clears it", said)
+        self.assertIn("`vbw verify` runs `make test` again, and its pass clears it", said)
 
     def test_it_names_the_runs_the_never_run_sentence_names(self):
         self.a_branch_whose_push_failed()
@@ -107,7 +107,7 @@ class TestVerifyRerunsTheFailedRun(FailedPushCase):
 
 class TestAnotherBranchsRedRecordHidesNoFailedRun(FailedPushCase):
     """#466 review: a red record `main` left in this tree returned `verify_now` early, before it
-    looked for the branch's failed run, and `claude-bp verify` exited 0 over that run."""
+    looked for the branch's failed run, and `vbw verify` exited 0 over that run."""
 
     def a_failed_push_beside_mains_red_record(self, makefile: str, mains: str = "make check") -> None:
         self.write(".gitignore", "__pycache__/\n.pytest_cache/\n")

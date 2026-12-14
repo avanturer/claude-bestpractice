@@ -15,7 +15,7 @@ from unittest import mock
 
 from helpers import RepoCase, gone_as_it_is_walked
 
-from claude_bestpractice import knowledge, projectfiles, store
+from vibecode_bestway import knowledge, projectfiles, store
 
 
 def rglob_as_on_python_310():

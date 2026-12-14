@@ -1,6 +1,6 @@
 ---
 title: The plugin holds the pen on facts about this repository, never on grants
-paths: plugin/lib/claude_bestpractice/policy.py, plugin/bin/setup, plugin/bin/claude-bp
+paths: plugin/lib/vibecode_bestway/policy.py, plugin/bin/setup, plugin/bin/vbw
 date: 2026-08-07
 ---
 

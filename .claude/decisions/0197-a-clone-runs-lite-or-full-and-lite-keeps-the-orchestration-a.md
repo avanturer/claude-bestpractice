@@ -1,6 +1,6 @@
 ---
 title: A clone runs lite or full, and lite keeps the orchestration and drops what costs time
-paths: plugin/lib/claude_bestpractice/config.py,plugin/bin/claude-bp,plugin/bin/pre-tool,plugin/bin/evidence-gate,plugin/bin/session-start,plugin/bin/setup,plugin/bin/claude-bp-mod,plugin/hooks/bestpractice.ts,plugin/lib/claude_bestpractice/board.py,plugin/lib/claude_bestpractice/policy.py,plugin/lib/claude_bestpractice/sessions.py,plugin/lib/claude_bestpractice/claude_process.py,plugin/bin/claude-bp-plan,plugin/lib/claude_bestpractice/freeze.py,plugin/lib/claude_bestpractice/quick.py,plugin/bin/pr-opened,plugin/bin/evidence-gate-after-the-turn,plugin/bin/checkpoint
+paths: plugin/lib/vibecode_bestway/config.py,plugin/bin/vbw,plugin/bin/pre-tool,plugin/bin/evidence-gate,plugin/bin/session-start,plugin/bin/setup,plugin/bin/vbw-mod,plugin/hooks/vibecode-bestway.ts,plugin/lib/vibecode_bestway/board.py,plugin/lib/vibecode_bestway/policy.py,plugin/lib/vibecode_bestway/sessions.py,plugin/lib/vibecode_bestway/claude_process.py,plugin/bin/vbw-plan,plugin/lib/vibecode_bestway/freeze.py,plugin/lib/vibecode_bestway/quick.py,plugin/bin/pr-opened,plugin/bin/evidence-gate-after-the-turn,plugin/bin/checkpoint
 date: 2026-12-06
 ---
 

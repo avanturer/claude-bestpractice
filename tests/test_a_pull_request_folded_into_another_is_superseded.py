@@ -1,6 +1,6 @@
 """A pull request whose work another open one already carries is shown superseded (card 0173).
 
-Issue #501: a session folded #58, #63 and #73 into #77 and said so, and `claude-bp status`,
+Issue #501: a session folded #58, #63 and #73 into #77 and said so, and `vbw status`,
 the founder's status line and every board went on listing all four as ready to merge, with the
 founder's `+merge` on record for them. Nothing compared one open pull request's head with
 another's: `pullrequest.outstanding` is every open record, and each surface calls one with no
@@ -21,7 +21,7 @@ import time
 
 from helpers import BIN, RepoCase, add_origin, git
 
-from claude_bestpractice import board, pullrequest
+from vibecode_bestway import board, pullrequest
 
 class FoldedCase(RepoCase):
     """A clone with an `origin`, where each pull request's branch is pushed, as `_tip` reads it."""
@@ -85,8 +85,8 @@ class FoldedCase(RepoCase):
                 if part.startswith("#")}
 
     def status(self) -> dict[str, str]:
-        """`claude-bp status`'s PULL REQUESTS section, one line per pull request, by its number."""
-        proc = subprocess.run([sys.executable, str(BIN / "claude-bp"), "status"],
+        """`vbw status`'s PULL REQUESTS section, one line per pull request, by its number."""
+        proc = subprocess.run([sys.executable, str(BIN / "vbw"), "status"],
                               cwd=str(self.repo), capture_output=True, text=True, timeout=120)
         self.assertEqual(0, proc.returncode, proc.stderr)
         return {line.split()[0]: line for line in proc.stdout.splitlines()

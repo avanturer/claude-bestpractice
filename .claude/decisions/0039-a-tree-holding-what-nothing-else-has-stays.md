@@ -1,6 +1,6 @@
 ---
 title: A tree holding what nothing else has stays, and a tree just touched is nobody's only later
-paths: plugin/lib/claude_bestpractice/worktree.py, plugin/bin/session-start
+paths: plugin/lib/vibecode_bestway/worktree.py, plugin/bin/session-start
 date: 2026-10-16
 ---
 

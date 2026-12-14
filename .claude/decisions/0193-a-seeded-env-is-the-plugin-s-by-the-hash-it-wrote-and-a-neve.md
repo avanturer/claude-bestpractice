@@ -1,6 +1,6 @@
 ---
 title: A seeded .env is the plugin's by the hash it wrote, and a never-prompted background session is known by its structure
-paths: plugin/lib/claude_bestpractice/worktree.py,plugin/lib/claude_bestpractice/background.py,plugin/lib/claude_bestpractice/rulescope.py
+paths: plugin/lib/vibecode_bestway/worktree.py,plugin/lib/vibecode_bestway/background.py,plugin/lib/vibecode_bestway/rulescope.py
 date: 2026-12-06
 ---
 

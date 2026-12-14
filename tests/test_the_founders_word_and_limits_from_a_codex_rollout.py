@@ -25,7 +25,7 @@ from unittest import mock
 
 from helpers import BIN, REPO_ROOT, RepoCase
 
-from claude_bestpractice import config, founder, hookio, hostos, limits, store, verbatim
+from vibecode_bestway import config, founder, hookio, hostos, limits, store, verbatim
 
 FIXTURES = REPO_ROOT / "tests" / "fixtures" / "codex"
 ROLLOUT = FIXTURES / "rollout.jsonl"

@@ -1,0 +1,302 @@
+#!/usr/bin/env python3
+"""Defects this plugin hit here, and the one command that sends them.
+
+    vbw-report            what was captured, and exactly what would be sent
+    vbw-report send       file them as issues against the plugin's repository
+    vbw-report defect <<'EOF'
+    <what it refused or did, and why that is wrong>
+    EOF                         record a gate that refused or did the wrong thing
+
+The words go on stdin (`defects.HOW_TO_REPORT`, the form every surface quotes): in double
+quotes bash runs backticks and `$(…)`, and a report lost the code it quoted (#436). An
+argument still works for words with none of those in them.
+
+`defect` is what a blocked session does instead of interrupting the founder. A crash
+files itself; a gate that runs exactly as written and refuses the wrong call cannot,
+and every defect of that kind this plugin has fixed was carried by a person who stopped
+their own work to write it up.
+
+Sending lives here rather than in a hook, and that is the whole shape of this feature.
+A hook that talks to the network is a hook that can be slow, can fail, and can be
+stopped by an expired token — on a path that runs before every tool call. Capture is
+free and always on; sending is this command, which a capture starts on its own where
+reports are sent as they come (`defects.mode`): `gh` files as the owner of the reports'
+repository, or the founder wrote `"report_defects": "auto"`.
+"""
+
+from __future__ import annotations
+
+import argparse
+import json
+import os
+import re
+import shutil
+import subprocess
+import sys
+import time
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "lib"))
+
+# An old copy's command runs the newest installed copy's instead, so a chat started
+# before an update is gated by the version on disk (decision 0102).
+from vibecode_bestway import upgrade as _upgrade  # noqa: E402
+
+_upgrade.handover(Path(__file__))
+
+from vibecode_bestway import __version__, defects, hookio, sessions, store, upgrade  # noqa: E402
+from vibecode_bestway.gitctx import GitError, resolve  # noqa: E402
+
+
+# `defect`'s words read from stdin: given as this, or not given at all.
+STDIN = "-"
+# How much of stdin `defect` reads: far more than a report keeps (`defects.MAX_OBSERVATION_CHARS`),
+# and a bound on what a runaway pipe can make it hold.
+MAX_READ_CHARS = 64 * 1024
+
+
+def newer_version(gh: str = "gh") -> str:
+    """A version past this one, installed beside it or released, else empty.
+
+    A report filed from an old version asks for a fix a newer one may already have. On
+    disk first, as the board reads it; then the latest release, asked of the same `gh` that
+    files the issues. No answer from it is no newer version: sending never waits on it.
+    """
+    newer = upgrade.superseded_by() or upgrade.newer_in_the_cache()
+    if newer:
+        return newer
+    try:
+        proc = subprocess.run(
+            gh_command(gh, ["release", "view", "--repo", defects.REPORT_REPO,
+                            "--json", "tagName", "--jq", ".tagName"]),
+            capture_output=True, encoding="utf-8", errors="surrogateescape", timeout=30,
+        )
+    except (OSError, subprocess.TimeoutExpired):
+        return ""
+    tag = proc.stdout.strip().removeprefix("v") if proc.returncode == 0 else ""
+    return tag if tag and upgrade.version_key(tag) > upgrade.version_key(__version__) else ""
+
+
+def held_line(ctx) -> str:
+    """What `send` leaves, and why, so an empty send is not read as nothing captured."""
+    held = defects.held_back(ctx)
+    if not held:
+        return ""
+    versions = sorted({str(r.get("version") or "?") for r in held}, key=upgrade.version_key)
+    seen_on = versions[0] if len(versions) == 1 else f"{versions[0]} to {versions[-1]}"
+    return (f"{len(held)} held back: last seen on {seen_on}, not on {__version__}, whose "
+            "code has changed since. A defect still here is captured again when it is hit.")
+
+
+def cmd_list(ctx) -> int:
+    waiting = defects.unsent(ctx)
+    held = held_line(ctx)
+    if not waiting:
+        print(f"no defects captured on {__version__}")
+        if held:
+            print(held)
+        return 0
+
+    print(f"{len(waiting)} defect(s) captured, not sent:\n")
+    for i, report in enumerate(waiting, start=1):
+        seen = int(report.get("seen", 1))
+        repeats = f"  ×{seen}" if seen > 1 else ""
+        print(f"  [{i}] {defects.title(report)}{repeats}")
+        # A session-filed report has no frame to name: nothing failed. Printing the
+        # `where` field anyway said "at observed", which reads like a place and is not.
+        if report.get("kind") != defects.OBSERVED:
+            print(f"      at {report.get('where') or 'unknown'}")
+    # Every body, because `send` files every one. Only the first was shown under "this is
+    # the whole of what would be sent", and the next one named a client's file path in a
+    # public issue that nobody had been shown.
+    print(f"\nThis is the whole of what would be sent to {defects.REPORT_REPO}, "
+          f"one issue per report:")
+    for i, report in enumerate(waiting, start=1):
+        print(f"\n  [{i}] {defects.title(report)}")
+        print("\n".join("    " + line for line in defects.body(report).splitlines()))
+    print("\nSend with: vbw-report send")
+    if held:
+        print(held)
+    return 0
+
+
+def gh_command(gh: str, args: list[str]) -> list[str] | str:
+    """`gh` and `args` as `subprocess.run` takes them, safe for whatever program PATH named.
+
+    PATH may name a `.cmd` or a `.bat`, a stub or a shim, and Windows runs one through
+    cmd.exe, which reads the command line Python quoted for a C program by rules of its own:
+    a newline ends the command, `%VAR%` expands inside quotes, and a `"` in an argument
+    leaves what follows it unquoted, so an `&` there runs a command. A report's body was cut
+    at its first line and its `--label bug` lost. So the body goes on stdin, never here, and
+    such a program gets the command line `for_cmd` writes.
+    """
+    if os.name == "nt" and gh.lower().endswith((".cmd", ".bat")):
+        return for_cmd([gh, *args])
+    return [gh, *args]
+
+
+def for_cmd(argv: list[str]) -> str:
+    """`argv` as one command line cmd.exe hands on unchanged: every argument in double quotes,
+    with nothing in it that cmd.exe reads inside them. A newline is a space, a `"` is a `'`,
+    a `%` is the full-width percent sign; backslashes before the closing quote are doubled,
+    as the C runtime of the program cmd.exe starts reads them. The program's path is quoted as
+    it is.
+    """
+    def quoted(arg: str) -> str:
+        return '"' + re.sub(r"(\\+)$", r"\1\1", arg) + '"'
+
+    inert = [re.sub(r"[\r\n]+", " ", arg).replace('"', "'").replace("%", "\uff05")
+             for arg in argv[1:]]
+    return " ".join([f'"{argv[0]}"', *map(quoted, inert)])
+
+
+def cmd_send(ctx) -> int:
+    """File what is sendable, one sender at a time.
+
+    Every capture starts one where reports go as they come, so two run at once: each reads
+    what is unsent inside the lock and marks it sent before letting go, and the second
+    files only what the first had not seen.
+    """
+    try:
+        with store.file_lock(defects.send_lock(), timeout=300, stale_after=900):
+            return send_unsent(ctx)
+    except store.LockTimeout:
+        print("another send has been running for five minutes; nothing sent",
+              file=sys.stderr)
+        return 1
+
+
+def send_unsent(ctx) -> int:
+    waiting = defects.unsent(ctx)
+    if not waiting:
+        print("nothing to send")
+        held = held_line(ctx)
+        if held:
+            print(held)
+        return 0
+    # The program PATH names, as a shell would run it: Windows starts a bare "gh" only as
+    # gh.exe, so a stub or a scoop shim ahead of it on PATH was passed over (#398).
+    gh = shutil.which("gh")
+    if not gh:
+        print("gh is not installed, so nothing can be filed. The reports are above.",
+              file=sys.stderr)
+        return 1
+    newer = newer_version(gh)
+    if newer:
+        print(f"nothing sent: this is {__version__}, and {newer} is out, which may have "
+              f"fixed what these report. Update with `{upgrade.update_command()}`: every "
+              "command of the running copy hands over to the new one (decision 0102), and a "
+              "defect still there is captured again.", file=sys.stderr)
+        return 1
+
+    sent = 0
+    for report in waiting:
+        already = filed_already(gh, report)
+        proc = _gh(gh, ["issue", "comment", already, "--body", f"+1, version {__version__}"]) \
+            if already else _gh(gh, ["issue", "create", "--repo", defects.REPORT_REPO,
+                                     "--title", defects.title(report), "--body-file", "-",
+                                     "--label", "bug"], defects.body(report))
+        if proc.returncode != 0:
+            print(f"could not file: {proc.stderr.strip()[:200]}", file=sys.stderr)
+            continue
+        url = already or (proc.stdout.strip().splitlines()[-1] if proc.stdout.strip() else "")
+        # Marked sent whatever the URL parsing did. A report filed twice is noise in
+        # somebody else's repository, which is worse than a report with no link.
+        defects.mark_sent(ctx, report, url)
+        sent += 1
+        print(url or "filed")
+    return 0 if sent else 1
+
+
+def _gh(gh: str, args: list[str], said: str = "") -> subprocess.CompletedProcess:
+    return subprocess.run(gh_command(gh, args), input=said, capture_output=True, encoding="utf-8",
+                          errors="surrogateescape", timeout=120)
+
+
+def filed_already(gh: str, report: dict) -> str:
+    """The open issue a crash with this signature was filed as (`defects.body` writes it in), or
+    "". Each machine kept its own store, so one crash on three machines, or on one after a
+    reinstall, was three issues; the next one is a `+1` on the first. A refusal a session
+    reported is filed every time: two sessions' words about one gate are two reports."""
+    if report.get("kind") == defects.OBSERVED or not report.get("signature"):
+        return ""
+    proc = _gh(gh, ["issue", "list", "--repo", defects.REPORT_REPO, "--state", "open",
+                    "--search", f"{report['signature']} in:body", "--json", "url",
+                    "--limit", "1"])
+    try:
+        found = json.loads(proc.stdout) if proc.returncode == 0 else []
+    except ValueError:
+        return ""
+    return str(found[0].get("url") or "") if isinstance(found, list) and found and \
+        isinstance(found[0], dict) else ""
+
+
+# How long after its newest refusal a session's report is taken to be about it on one shared word.
+# #503 came thirteen minutes after the refusal it was filed with and was about something else.
+FRESH_SECONDS = 300
+
+
+def refusal_about(ctx, what: str) -> str:
+    """The first line of the refusal this session was given that the report's words are about,
+    among its last few (`defects.refusal_meant`); "" outside a session, where it has none, or
+    where the words name none of them: the report is then the session's words alone, titled by
+    what they say. The newest counts as `fresh` within `FRESH_SECONDS` of being given."""
+    if ctx is None:
+        return ""
+    me = sessions.get(ctx, hookio.current_session_id(str(ctx.worktree_root)))
+    if me is None:
+        return ""
+    newest = me.refusal or {}
+    last = str(newest.get("said") or "")
+    said = list(me.refusals or []) or [last]
+    try:
+        ago = time.time() - float(newest.get("at") or 0)
+    except (TypeError, ValueError):
+        ago = FRESH_SECONDS + 1
+    return defects.refusal_meant(what, said, fresh=bool(last) and said[-1] == last
+                                 and 0 <= ago <= FRESH_SECONDS)
+
+
+def main() -> int:
+    parser = argparse.ArgumentParser(description="Defects this plugin hit here.")
+    # The version the founder is actually running, from the one place that holds it.
+    # `vbw-plan --version` printed nothing and exited 2, so a bug report
+    # against this plugin could not state which version it was against (#210).
+    parser.add_argument("--version", action="version", version=__version__)
+    sub = parser.add_subparsers(dest="command")
+    sub.add_parser("list", help="show captured defects (default)")
+    sub.add_parser("send", help="file them against the plugin's repository")
+    filed = sub.add_parser("defect", help="record a gate that refused or did the wrong thing",
+                           epilog=f"The words on stdin, where the shell expands nothing:\n"
+                                  f"{defects.HOW_TO_REPORT}",
+                           formatter_class=argparse.RawDescriptionHelpFormatter)
+    filed.add_argument("what", nargs="?", default=STDIN,
+                       help="what it refused or did, and why that is wrong; '-' or nothing "
+                            "reads it from stdin")
+    filed.add_argument("--gate", default="",
+                       help="which gate said it, if the refusal named one")
+    args = parser.parse_args(hookio.cli_args(sys.argv[1:]))
+
+    # Outside every repository too: a refusal names this command wherever the session stands,
+    # and a folder that is no repository is an ordinary place to stand (#379). The reports made
+    # there are kept on the machine (`defects.machine_store`).
+    try:
+        ctx = resolve()
+    except GitError:
+        ctx = None
+    if defects.mode(ctx) == defects.OFF:
+        print("defect reporting is off for this repository")
+        return 0
+    if args.command == "defect":
+        what = sys.stdin.read(MAX_READ_CHARS) if args.what == STDIN and not sys.stdin.isatty() else args.what
+        if what == STDIN:
+            print(f"the words go on stdin:\n{defects.HOW_TO_REPORT}", file=sys.stderr)
+            return 2
+        recorded, said = defects.observed(ctx, what, args.gate, refusal_about(ctx, what))
+        print(said)
+        return 0 if recorded else 1
+    return cmd_send(ctx) if args.command == "send" else cmd_list(ctx)
+
+
+if __name__ == "__main__":
+    raise SystemExit(hookio.run_cli(main))

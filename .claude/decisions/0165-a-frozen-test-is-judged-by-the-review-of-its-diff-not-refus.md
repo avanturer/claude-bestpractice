@@ -1,6 +1,6 @@
 ---
 title: A frozen test is judged by the review of its diff, not refused at write
-paths: plugin/lib/claude_bestpractice/freeze.py,plugin/lib/claude_bestpractice/mergecheck.py,plugin/lib/claude_bestpractice/pullrequest.py,plugin/lib/claude_bestpractice/founder.py,plugin/lib/claude_bestpractice/config.py,plugin/lib/claude_bestpractice/migrate.py,plugin/bin/pre-tool,plugin/bin/claude-bp,plugin/agents/planner.md,plugin/agents/implementer.md
+paths: plugin/lib/vibecode_bestway/freeze.py,plugin/lib/vibecode_bestway/mergecheck.py,plugin/lib/vibecode_bestway/pullrequest.py,plugin/lib/vibecode_bestway/founder.py,plugin/lib/vibecode_bestway/config.py,plugin/lib/vibecode_bestway/migrate.py,plugin/bin/pre-tool,plugin/bin/vbw,plugin/agents/planner.md,plugin/agents/implementer.md
 date: 2026-12-01
 ---
 

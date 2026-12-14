@@ -3,7 +3,7 @@
 An end-to-end checkup's session held a card naming `tests/slug.test.ts` and wrote
 `src/slug.ts` too, unrefused, as it should be: any card in `doing` covers any write, and what a
 write beyond its files is, is the Stop gate's drift check to say. But the card still named the
-test alone, so `claude-bp-plan show` and the board told every sibling the wrong files.
+test alone, so `vbw-plan show` and the board told every sibling the wrong files.
 
 Written beside the card's files and not into them: the files are what the drift gate measures
 against (`evidence-gate`, `declared`) and what a delivery closes the card by (`plan.carried_by`),
@@ -12,7 +12,7 @@ so adding each write to them would have declared every drift as it happened.
 
 from __future__ import annotations
 
-from claude_bestpractice import plan
+from vibecode_bestway import plan
 
 from test_the_task_is_the_card import CONFIG, TheCase
 

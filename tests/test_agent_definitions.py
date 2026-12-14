@@ -26,7 +26,7 @@ INSTRUCTIONS = AGENTS + sorted((PLUGIN / "commands").glob("*.md"))
 UNAMBIGUOUS = ("LSP", "Bash", "Grep", "Glob", "WebSearch", "WebFetch", "NotebookEdit", "Agent",
                "ToolSearch")
 BUILT_IN = UNAMBIGUOUS + ("Read", "Write", "Edit")
-COMMAND = re.compile(r"`(claude-bp[\w-]*)([^`]*)`")
+COMMAND = re.compile(r"`(vbw[\w-]*)([^`]*)`")
 
 
 def _split(path):
@@ -37,7 +37,7 @@ def _split(path):
 
 def tools_line(path) -> list[str]:
     """The definition's own tools, read the way Claude Code reads them (`subagents.tools_of`)."""
-    from claude_bestpractice import subagents
+    from vibecode_bestway import subagents
 
     match = subagents._TOOLS_LINE.search(_split(path)[0])
     return [name.strip() for name in match["inline"].split(",") if name.strip()] if match else []
@@ -111,7 +111,7 @@ class EveryCommandARoleIsToldToRunExists(RepoCase):
 
     def test_a_role_told_to_run_a_command_has_bash(self):
         for path in AGENTS:
-            if re.search(r"\bclaude-bp", _split(path)[1]):
+            if re.search(r"\bvbw", _split(path)[1]):
                 self.assertIn("Bash", tools_line(path), path.name)
 
 
@@ -131,7 +131,7 @@ class EveryRoleCompactsAtItsOwnCeiling(unittest.TestCase):
         return match.group(1) if match else ""
 
     def test_every_role_names_an_integer_ceiling_claude_code_takes(self):
-        from claude_bestpractice import globalsettings
+        from vibecode_bestway import globalsettings
 
         session = globalsettings.OWNED["autoCompactWindow"]
         self.assertTrue(AGENTS, "no definitions found: the glob is broken")
@@ -173,18 +173,18 @@ class TheSpecIsTheCard(unittest.TestCase):
         for path in INSTRUCTIONS:
             text = path.read_text(encoding="utf-8")
             with self.subTest(path.name):
-                for wrong in (r"(?i)spec file|specs/", r"claude-bestpractice/plan/|plan/(doing|next)/"):
+                for wrong in (r"(?i)spec file|specs/", r"vibecode-bestway/plan/|plan/(doing|next)/"):
                     found = re.search(wrong, text)
                     self.assertIsNone(found, found and found.group(0))
 
     def test_the_planner_writes_the_spec_onto_the_card_through_stdin(self):
-        self.assertTrue("claude-bp-plan update <card> --note -"
+        self.assertTrue("vbw-plan update <card> --note -"
                         in _split(PLUGIN / "agents" / "planner.md")[1])
 
     def test_the_roles_that_read_the_spec_read_it_off_the_card(self):
         for name in ("implementer.md", "independent-reviewer.md"):
             with self.subTest(name):
-                self.assertTrue("claude-bp-plan show <card>" in _split(PLUGIN / "agents" / name)[1])
+                self.assertTrue("vbw-plan show <card>" in _split(PLUGIN / "agents" / name)[1])
 
     def test_no_role_is_promised_criteria_the_brief_does_not_carry(self):
         for path in AGENTS:

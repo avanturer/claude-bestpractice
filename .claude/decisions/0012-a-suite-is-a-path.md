@@ -1,6 +1,6 @@
 ---
 title: A suite is a path, and a turn is judged by the suites its diff reaches
-paths: plugin/lib/claude_bestpractice/suites.py
+paths: plugin/lib/vibecode_bestway/suites.py
 date: 2026-09-12
 ---
 

@@ -1,6 +1,6 @@
 ---
 title: A tree over squash-merged work is named, and swept when asked
-paths: plugin/lib/claude_bestpractice/worktree.py, plugin/bin/claude-bp, plugin/bin/session-start
+paths: plugin/lib/vibecode_bestway/worktree.py, plugin/bin/vbw, plugin/bin/session-start
 date: 2026-10-30
 ---
 

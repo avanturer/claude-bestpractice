@@ -1,6 +1,6 @@
 ---
 title: The gate runs the suite; an artifact is not evidence
-paths: plugin/lib/claude_bestpractice/evidence.py
+paths: plugin/lib/vibecode_bestway/evidence.py
 date: 2026-07-25
 ---
 

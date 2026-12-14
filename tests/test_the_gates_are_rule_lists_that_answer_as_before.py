@@ -3,8 +3,8 @@ call as they did before.
 
 Two promises. The shape: each gate's main is a short loop over RULES, a tuple of named functions, none
 of them long. The answers: every call is answered by this tree's gate with the decision, the message
-and the exit code the gate of BEFORE gave it (3.2.0, the commit the card was specified on). Asked of
-the calls built in below on every run, and with CLAUDE_BP_REPLAY_DAYS=14 also of every call the
+and the exit code the gate of BEFORE gave it (the rename's commit; 3.2.0's before it). Asked of
+the calls built in below on every run, and with VBW_REPLAY_DAYS=14 also of every call the
 transcripts of those days hold, the ones tools/replay.py reads: each tool call pre-tool's matcher
 takes, and each turn a session ended, as a Stop.
 
@@ -40,14 +40,16 @@ from pathlib import Path
 from helpers import REPO_ROOT, gate_module, git, harness_matches, turn
 
 import forked_hook
-from claude_bestpractice.hostos import remove_tree
+from vibecode_bestway.hostos import remove_tree
 
-# The commit card 0242 was specified on: 3.2.0, whose gates are what "before" means.
-BEFORE = "00c37c47d7cd61779cd9f63ae60f39445ece1268"
+# What "before" means: the gates as the rename to vibecode-bestway (card 0319) left them. Until then
+# it was 3.2.0, the commit card 0242 was specified on; the rename changed every answer's names and
+# nothing else, and a comparison across it would only have compared names.
+BEFORE = "c3d3dcb01382750b7f6701f0b795be78be59bc53"
 # Days of transcripts whose calls are replayed besides the built-in ones; unset, none are.
-DAYS = "CLAUDE_BP_REPLAY_DAYS"
+DAYS = "VBW_REPLAY_DAYS"
 # Where those transcripts are: the projects folder of the home the suite was started from.
-PROJECTS = "CLAUDE_BP_REPLAY_PROJECTS"
+PROJECTS = "VBW_REPLAY_PROJECTS"
 # A loop over the rules, with the reading of the event before it, is no longer than this.
 LONGEST_MAIN = 40
 # A rule a session can read whole.
@@ -120,11 +122,11 @@ def built_in_calls() -> list[dict]:
         _bash("git status"),
         _bash("make test"),
         _bash("git commit -qam wip"),
-        _bash("cat .git/claude-bestpractice/sessions/x.json"),
-        _bash("echo '{}' > .git/claude-bestpractice/green"),
-        _bash("cp README.md .git/claude-bestpractice/green"),
-        _bash("python3 -c \"open('.git/claude-bestpractice/x', 'w').write('1')\""),
-        _bash("rm -rf .claude/claude-bestpractice"),
+        _bash("cat .git/vibecode-bestway/sessions/x.json"),
+        _bash("echo '{}' > .git/vibecode-bestway/green"),
+        _bash("cp README.md .git/vibecode-bestway/green"),
+        _bash("python3 -c \"open('.git/vibecode-bestway/x', 'w').write('1')\""),
+        _bash("rm -rf .claude/vibecode-bestway"),
         _bash("sed -i 's/seed/sown/' README.md"),
         _bash(f"printf 'API_KEY=%s' {_TOKEN} > .env"),
         _bash("git push origin main"),
@@ -137,17 +139,17 @@ def built_in_calls() -> list[dict]:
         _bash("gh pr view 12"),
         _bash("gh pr merge 12 --squash"),
         _bash("claude -p '+merge'"),
-        _bash("claude-bp-plan add 'replayed card' --paths app.py"),
-        _bash("claude-bp profile lite"),
+        _bash("vbw-plan add 'replayed card' --paths app.py"),
+        _bash("vbw profile lite"),
         _bash("npm run deploy:prod"),
         _bash("kubectl apply -f deploy.yaml --context production"),
         _bash("eas update --channel production"),
         _call("Write", {"file_path": f"{REPO}/src/app.py", "content": "print(1)\n"}),
         _call("Write", {"file_path": f"{REPO}/.env", "content": f"TOKEN={_TOKEN}\n"}),
-        _call("Write", {"file_path": f"{REPO}/.claude/claude-bestpractice/config.json",
+        _call("Write", {"file_path": f"{REPO}/.claude/vibecode-bestway/config.json",
                         "content": "{}\n"}),
         _call("Write", {"file_path": f"{REPO}/.claude/settings.json", "content": json.dumps(
-            {"enabledPlugins": {"bestpractice@claude-bestpractice": False}})}),
+            {"enabledPlugins": {"vibecode-bestway@vibecode-bestway": False}})}),
         _call("Write", {"file_path": f"{REPO}/migrations/0002_drop.sql",
                         "content": "DROP TABLE users;\n"}),
         _call("Write", {"file_path": f"{TMP}/notes.txt", "content": "scratch\n"}),
@@ -172,7 +174,7 @@ def built_in_calls() -> list[dict]:
         _call("WebSearch", {"query": f"why does {_TOKEN} fail"}),
         _call("mcp__parallel__web_search", {"objective": "fastapi lifespan",
                                             "search_queries": ["fastapi lifespan"]}),
-        _call("mcp__plugin_bestpractice_exa__web_search_exa", {"query": "sqlite wal mode"}),
+        _call("mcp__plugin_vibecode-bestway_exa__web_search_exa", {"query": "sqlite wal mode"}),
         _call("mcp__claude_ai_GitHub__pull_request_read",
               {"method": "get", "owner": "o", "repo": "r", "pullNumber": 12}),
         _call("mcp__claude_ai_GitHub__merge_pull_request",
@@ -181,7 +183,7 @@ def built_in_calls() -> list[dict]:
         _call("EnterWorktree", {"name": "feature-x"}),
     ]
     for world in ("guarded", "lite", "off"):
-        calls += [_bash("echo '{}' > .git/claude-bestpractice/green", world),
+        calls += [_bash("echo '{}' > .git/vibecode-bestway/green", world),
                   _bash("git push origin main", world),
                   _call("Write", {"file_path": f"{REPO}/src/app.py", "content": "print(1)\n"}, world),
                   _call("Write", {"file_path": f"{REPO}/.env", "content": f"TOKEN={_TOKEN}\n"}, world),
@@ -466,7 +468,7 @@ class World:
                 "GH_CONFIG_DIR": os.path.join(home, "gh"),
                 "TMPDIR": str(self.path / "tmp"), "TMP": str(self.path / "tmp"),
                 "TEMP": str(self.path / "tmp"), "CLAUDE_PROJECT_DIR": str(self.repo),
-                "CLAUDE_BESTPRACTICE_NO_HANDOVER": "1"}
+                "VIBECODE_BESTWAY_NO_HANDOVER": "1"}
 
     def ask(self, gate: Path, event: dict) -> subprocess.CompletedProcess:
         """gate's answer to event, as the harness would get it, from inside the world."""
@@ -481,7 +483,7 @@ class World:
         for folder in (self.transcript.parent, self.path / "tmp", self.path / "mnt"):
             folder.mkdir(parents=True)
         self.repo.mkdir()
-        for args in (["init", "-q", "-b", "main"], ["config", "user.email", "replay@claude-bestpractice"],
+        for args in (["init", "-q", "-b", "main"], ["config", "user.email", "replay@vibecode-bestway"],
                      ["config", "user.name", "replay"], ["config", "commit.gpgsign", "false"]):
             git(args, self.repo)
         (self.repo / "README.md").write_text("seed\n", encoding="utf-8")
@@ -497,13 +499,13 @@ class World:
             config.update(require_worktree=False, protect_trunk=False)
         if shape == "off":
             config["enabled"] = False
-        held = self.repo / ".claude" / "claude-bestpractice" / "config.json"
+        held = self.repo / ".claude" / "vibecode-bestway" / "config.json"
         held.parent.mkdir(parents=True)
         held.write_text(json.dumps(config), encoding="utf-8")
         git(["add", "-A"], self.repo)
         git(["commit", "-qm", "seed"], self.repo)
         # Every shape names its profile: BEFORE read no file as full, this tree reads it as lite.
-        kept = self.repo / ".git" / "claude-bestpractice" / "profile.json"
+        kept = self.repo / ".git" / "vibecode-bestway" / "profile.json"
         kept.parent.mkdir(parents=True, exist_ok=True)
         kept.write_text(json.dumps({"profile": "lite" if shape == "lite" else "full"}), encoding="utf-8")
         self.transcript.write_text(json.dumps(turn("carry on", OPENED_AT)) + "\n", encoding="utf-8")
@@ -600,7 +602,7 @@ def replayed(calls: list[dict], before: Path, after: Path, scratch: Path) -> lis
 
 
 def _shown(difference: dict) -> str:
-    from claude_bestpractice import redact  # noqa: PLC0415
+    from vibecode_bestway import redact  # noqa: PLC0415
 
     call = difference["call"]
     asked = redact.scrub(" ".join(json.dumps(call["event"]).split()))[:300]
@@ -615,7 +617,7 @@ class EveryCallIsAnsweredAsBefore(unittest.TestCase):
     @classmethod
     def setUpClass(cls) -> None:
         super().setUpClass()
-        cls.scratch = Path(tempfile.mkdtemp(prefix="claude-bestpractice-replay-"))
+        cls.scratch = Path(tempfile.mkdtemp(prefix="vibecode-bestway-replay-"))
         cls.addClassCleanup(remove_tree, cls.scratch)
 
     def sides(self) -> tuple[Path, Path]:

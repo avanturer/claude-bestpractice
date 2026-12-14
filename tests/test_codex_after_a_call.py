@@ -22,7 +22,7 @@ from test_a_review_counts_by_the_diff_it_names import ReviewCase
 from test_an_edit_is_linted import READS_THE_FILE
 from test_codex_gates_answer_as_codex_reads import FIXTURES, UNIVERSAL, CodexCase
 
-from claude_bestpractice import mergecheck, pullrequest
+from vibecode_bestway import mergecheck, pullrequest
 
 POST_TOOL_SPECIFIC = {"hookEventName", "additionalContext", "updatedMCPToolOutput"}
 

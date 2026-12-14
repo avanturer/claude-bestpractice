@@ -1,6 +1,6 @@
 ---
 title: A defect reported outside every repository is kept on the machine
-paths: plugin/lib/claude_bestpractice/defects.py, plugin/bin/claude-bp-report, plugin/lib/claude_bestpractice/hookio.py, plugin/lib/claude_bestpractice/migrate.py
+paths: plugin/lib/vibecode_bestway/defects.py, plugin/bin/vbw-report, plugin/lib/vibecode_bestway/hookio.py, plugin/lib/vibecode_bestway/migrate.py
 date: 2026-11-21
 ---
 

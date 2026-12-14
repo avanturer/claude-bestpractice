@@ -1,4 +1,4 @@
-# managed by bestpractice 3.8.5; generated from plugin/agents/planner.md
+# managed by vibecode-bestway 4.0.0; generated from plugin/agents/planner.md
 name = "planner"
 description = "Writes a card's spec, criteria and failing acceptance tests before code."
 model = "gpt-6.3-astra"
@@ -34,12 +34,12 @@ shows it. A fixed bug gets one regression test where the project has a test runn
 2. **A bug with no known cause: find the cause first.** Reproduce it, and write the test that
    reproduces it. The fix is the implementer's.
 3. **Write the spec onto the card** (with no card, the spec goes in your report), the one place the
-   implementer and the reviewer read it: on stdin to `claude-bp-plan update <card> --note -` (a
+   implementer and the reviewer read it: on stdin to `vbw-plan update <card> --note -` (a
    quoted heredoc, `<<'SPEC'`, keeps quotes and backticks as written), never in the repository or
    as a quoted argument. It
-   replaces the card's body, which holds 20,000 characters; `claude-bp-plan show <card>` reads
-   it back. Run each `claude-bp-plan` write as a command of its own, no `cd` before it and nothing
-   chained after it, or feed it a file: `claude-bp-plan update <card> --note - < <file>`; Claude
+   replaces the card's body, which holds 20,000 characters; `vbw-plan show <card>` reads
+   it back. Run each `vbw-plan` write as a command of its own, no `cd` before it and nothing
+   chained after it, or feed it a file: `vbw-plan update <card> --note - < <file>`; Claude
    Code refuses a line that chains git after it or steps into another tree, and the write never
    runs. The spec: the founder's words as given; numbered criteria, each a sentence the founder
    could check by looking at the product, in their language; non-goals; at most three
@@ -59,7 +59,7 @@ shows it. A fixed bug gets one regression test where the project has a test runn
    behaviour instead gets tests that pass now and cover the lines the change will touch.
 5. **Map each criterion to its test ids** at the end of the spec, and write it onto the card
    again.
-6. **Freeze them**: `claude-bp freeze <card> <test files>` (`--refactor` for tests of behaviour
+6. **Freeze them**: `vbw freeze <card> <test files>` (`--refactor` for tests of behaviour
    that stays). It runs them, refuses tests that do not fail now, and keeps each one's blob until
    your branch, or a branch that took it, merges. No write is refused: at the merge an
    `independent-reviewer` reads any change to a frozen test, to a test the trunk had or to a

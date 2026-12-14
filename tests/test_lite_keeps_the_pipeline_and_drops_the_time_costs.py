@@ -8,7 +8,7 @@ none is made, and those left from full are not on its board or in its restore), 
 agent tree as full furnishes it. It takes away the Stop gate's judging (no run of the checks, nothing
 demanded), the merge gate and `protect_trunk`, the main session's own worktree and the held-file
 wording (its leases are card 0222's), conflict markers, what was tried, the safety net, the pre-push
-hook, the auto-mode facts, the approvals the gate gives and the `claude-bp init` request.
+hook, the auto-mode facts, the approvals the gate gives and the `vbw init` request.
 
 A profile is Tier B `profile.json` holding `{"profile": "lite"}` (card 0220); no file is full.
 Full is today's, and the rest of the suite holds it.
@@ -27,10 +27,10 @@ from pathlib import Path
 from helpers import BIN, REPO_ROOT, git, session_record_for, sid
 from test_gates import GateCase
 
-from claude_bestpractice import attempts, ci, plan, policy, safetynet, sessions, store
+from vibecode_bestway import attempts, ci, plan, policy, safetynet, sessions, store
 
 PROFILE = "profile.json"
-CONFIG = ".claude/claude-bestpractice/config.json"
+CONFIG = ".claude/vibecode-bestway/config.json"
 PRODUCT = """# Product
 
 ## What this is
@@ -197,7 +197,7 @@ class TestTheMainSessionUnderLite(LiteCase):
             self.assertNotEqual("deny", self.hook_decision(proc), proc.stdout)
 
     def test_a_config_that_pins_fulls_keys_does_not_hold_lite_back(self):
-        """fuddy's config.json, as an older `claude-bp set` wrote it, pins every default: the
+        """fuddy's config.json, as an older `vbw set` wrote it, pins every default: the
         worktree rule, `protect_trunk`, leases and the unfinished-work refusal among them."""
         self.configure(require_worktree=True, protect_trunk=True, leases_enabled=True, block_unfinished_work=True)
         self.commit("every default pinned")
@@ -277,8 +277,8 @@ class TestACallUnderLite(LiteCase):
 class TestTheHooksModuleUnderLite(LiteCase):
 
     def door(self, asked: str, **request) -> dict:
-        """What `claude-bp-mod` answers the hooks module, read as the module reads it."""
-        answered = subprocess.run([sys.executable, str(BIN / "claude-bp-mod"), asked], capture_output=True,
+        """What `vbw-mod` answers the hooks module, read as the module reads it."""
+        answered = subprocess.run([sys.executable, str(BIN / "vbw-mod"), asked], capture_output=True,
                                   text=True, input=json.dumps(dict(request, cwd=str(self.repo))), timeout=60,
                                   cwd=str(self.repo))
         self.assertEqual(0, answered.returncode, answered.stderr)
@@ -296,7 +296,7 @@ class TestTheHooksModuleUnderLite(LiteCase):
         self.assertEqual(full["subagent_min_model"], said["subagent_min_model"])
 
     def test_the_module_takes_the_sonnet_list_from_the_library(self):
-        module = (REPO_ROOT / "plugin" / "hooks" / "bestpractice.ts").read_text(encoding="utf-8")
+        module = (REPO_ROOT / "plugin" / "hooks" / "vibecode-bestway.ts").read_text(encoding="utf-8")
         self.assertTrue("on_sonnet" in module, "the hooks module still keeps its own list")
 
 
@@ -337,7 +337,7 @@ class TestTheStartSetsUpLessUnderLite(LiteCase):
         mark = policy.marker(self.ctx())
         elsewhere = self.tmp / "another-repo"
         elsewhere.mkdir()
-        theirs = f"[claude-bestpractice {elsewhere.as_posix()}] another repository's fact"
+        theirs = f"[vibecode-bestway {elsewhere.as_posix()}] another repository's fact"
         own = "The founder's own line about this machine."
         # A home of this test's own: the settings file is per user, and a parallel run's other tests
         # write their repositories' facts into a shared one.
@@ -365,17 +365,17 @@ class TestTheStartSetsUpLessUnderLite(LiteCase):
         self.started("U", env=env)
         self.assertEqual(4, len([entry for entry in written() if entry.startswith(mark)]))
 
-    def test_no_claude_bp_init_is_asked_for_and_what_git_cannot_see_still_is(self):
+    def test_no_vbw_init_is_asked_for_and_what_git_cannot_see_still_is(self):
         exclude = self.ctx().common_dir / "info" / "exclude"
         exclude.parent.mkdir(parents=True, exist_ok=True)
         with exclude.open("a", encoding="utf-8") as handle:
-            handle.write(".claude/claude-bestpractice/*\n")
+            handle.write(".claude/vibecode-bestway/*\n")
         self.lite()
 
         said = self.started()
 
-        self.assertNotIn("claude-bp init", said)
+        self.assertNotIn("vbw init", said)
         self.assertIn("GIT CANNOT SEE", said)
         self.full()
-        self.assertIn("run `claude-bp init`, then ASK THE FOUNDER", self.started("T"),
+        self.assertIn("run `vbw init`, then ASK THE FOUNDER", self.started("T"),
                       "the request lite left unsaid is not said once full is back")

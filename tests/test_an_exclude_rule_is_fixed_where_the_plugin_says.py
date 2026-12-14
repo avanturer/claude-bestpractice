@@ -22,17 +22,17 @@ import sys
 
 from helpers import BIN, RepoCase, git
 
-from claude_bestpractice import board, store, worktree
-from claude_bestpractice.gitctx import resolve
+from vibecode_bestway import board, store, worktree
+from vibecode_bestway.gitctx import resolve
 
 # The three lines fuddy's `.git/info/exclude` carried (its exclude.bak, lines 58-60).
 FUDDY_RULES = (
-    ".claude/claude-bestpractice/*\n"
-    "!.claude/claude-bestpractice/plan/\n"
-    "!.claude/claude-bestpractice/attempts/\n"
+    ".claude/vibecode-bestway/*\n"
+    "!.claude/vibecode-bestway/plan/\n"
+    "!.claude/vibecode-bestway/attempts/\n"
 )
 # The rule git names for the probe, which is the one line the fix removes.
-FUDDY_RULE = ".claude/claude-bestpractice/*"
+FUDDY_RULE = ".claude/vibecode-bestway/*"
 
 # Polyplastic_HR_AI's own lines, in its order.
 WHOLE_LAYER_RULES = "/AGENTS.md\n/CLAUDE.md\n/.claude/\n/.codex/\n"
@@ -40,8 +40,8 @@ WHOLE_LAYER_RULES = "/AGENTS.md\n/CLAUDE.md\n/.claude/\n/.codex/\n"
 # The session's own line, as the founder's report quotes it.
 SESSIONS_LINE = (
     r"cp .git/info/exclude .git/info/exclude.bak && sed -i "
-    r"-e '/^\.claude\/claude-bestpractice\/\*$/d' "
-    r"-e '/^!\.claude\/claude-bestpractice\/\(plan\|attempts\)\/$/d' .git/info/exclude"
+    r"-e '/^\.claude\/vibecode-bestway\/\*$/d' "
+    r"-e '/^!\.claude\/vibecode-bestway\/\(plan\|attempts\)\/$/d' .git/info/exclude"
 )
 
 
@@ -171,7 +171,7 @@ class TestAClaudeFolderKeptOutOfGitOnPurpose(ExcludeCase):
 
     def test_a_parked_card_is_not_told_to_go_to_the_founder(self):
         proc = subprocess.run(
-            [sys.executable, str(BIN / "claude-bp-plan"), "park", "Finish the importer",
+            [sys.executable, str(BIN / "vbw-plan"), "park", "Finish the importer",
              "--paths", "a.py",
              "--note", "The CSV reader lands rows but the date column stays a string; "
                        "tried strptime in the reader and it belongs in the mapper instead."],

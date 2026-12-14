@@ -19,7 +19,7 @@ import re
 
 from helpers import RepoCase
 
-from claude_bestpractice import evidence, plan, safetynet, suites
+from vibecode_bestway import evidence, plan, safetynet, suites
 
 FILES = {"tests/test_fast.py": 1.5, "tests/test_slow.py": 210.0, "tests/test_mid.py": 95.0}
 # The flag itself, not a hyphenated word that ends in "-n".

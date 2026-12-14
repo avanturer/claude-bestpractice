@@ -1,6 +1,6 @@
 ---
 title: A session goes back into its tree without the founder being asked, wherever the tree was made
-paths: plugin/lib/claude_bestpractice/worktree.py, plugin/bin/pre-tool, plugin/bin/session-start
+paths: plugin/lib/vibecode_bestway/worktree.py, plugin/bin/pre-tool, plugin/bin/session-start
 date: 2026-11-12
 ---
 

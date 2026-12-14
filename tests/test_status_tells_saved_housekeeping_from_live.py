@@ -1,7 +1,7 @@
-"""Card 0161: `claude-bp status` tells what the last start saved from what it works out now.
+"""Card 0161: `vbw status` tells what the last start saved from what it works out now.
 
 Card 0158 moved the trees nobody is in and a session's scratch TODO file out of the start and into
-`claude-bp status` (decision 0182), and printed them under the one HOUSEKEEPING heading after the
+`vbw status` (decision 0182), and printed them under the one HOUSEKEEPING heading after the
 notices the last start kept. A start before that kept its own copy of both lines. Read after the
 upgrade and before the next start, status named the trees twice, and the saved copy still offered
 for removal a tree that had taken new work since (review of 0158, criterion 4: true when read).
@@ -14,11 +14,11 @@ import unittest
 
 from test_a_start_reads_no_transcripts_and_no_trees import StartCase, left_alone
 
-from claude_bestpractice import board
+from vibecode_bestway import board
 
 
 def heading_over(said: str, needle: str) -> str:
-    """The heading `needle` is printed under in `claude-bp status`: the nearest line above it
+    """The heading `needle` is printed under in `vbw status`: the nearest line above it
     that is not indented. "" where `needle` is not printed."""
     over = ""
     for line in said.splitlines():
@@ -60,7 +60,7 @@ class TestASavedCopyOfALiveLineIsNotPrinted(StatusCase):
         self.saved_by_a_start_before_the_upgrade(
             "a note the last start kept",
             "\nTREES NOBODY IS IN: 1 whose branch is already in the trunk — picked-up-again "
-            "(picked-up-again); nothing in them is unmerged, so `claude-bp sweep` removes them "
+            "(picked-up-again); nothing in them is unmerged, so `vbw sweep` removes them "
             "and loses nothing, or one by one `git -C /x worktree remove <path>`.")
         self.new_work(tree, "picked-up-again")
         left_alone(tree)
@@ -75,7 +75,7 @@ class TestASavedCopyOfALiveLineIsNotPrinted(StatusCase):
         self.saved_by_a_start_before_the_upgrade(
             "a note the last start kept",
             "1 scratch TODO file(s) tracked outside the work ledger — "
-            "`claude-bp-plan adopt --brief docs/TODO-gone.md` to migrate")
+            "`vbw-plan adopt --brief docs/TODO-gone.md` to migrate")
 
         said = self.status()
         self.assertIn("a note the last start kept", said, "precondition: the saved notices are read")

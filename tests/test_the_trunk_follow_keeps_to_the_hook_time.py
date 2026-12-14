@@ -17,8 +17,8 @@ from unittest import mock
 from helpers import git, sid
 from test_the_local_trunk_follows_a_merge import AMergeOnGitHub
 
-from claude_bestpractice import mergecheck, pullrequest, worktree
-from claude_bestpractice.gitctx import resolve
+from vibecode_bestway import mergecheck, pullrequest, worktree
+from vibecode_bestway.gitctx import resolve
 
 NOW = 1000.0
 ROOT = Path(__file__).resolve().parent.parent

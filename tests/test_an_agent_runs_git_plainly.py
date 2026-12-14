@@ -18,9 +18,9 @@ from unittest import mock
 
 from helpers import BIN, RepoCase, gate_module, git
 
-from claude_bestpractice import mergecheck
+from vibecode_bestway import mergecheck
 
-REVIEWER = "bestpractice:independent-reviewer"
+REVIEWER = "vibecode-bestway:independent-reviewer"
 
 
 class TestEveryAgentIsToldToRunGitPlainly(RepoCase):
@@ -32,7 +32,7 @@ class TestEveryAgentIsToldToRunGitPlainly(RepoCase):
 
     def test_every_kind_hears_the_git_line_in_the_plugins_own_voice(self):
         module = gate_module("subagent-brief")
-        for kind in ("Explore", "general-purpose", "bestpractice:implementer", REVIEWER, "fork"):
+        for kind in ("Explore", "general-purpose", "vibecode-bestway:implementer", REVIEWER, "fork"):
             with self.subTest(kind):
                 said = self.brief(kind)
                 self.assertTrue(said.startswith(module.DELEGATION + "\n" + module.GIT_PLAIN), said[:600])
@@ -49,12 +49,12 @@ class TestTheDeltaCommandIsOnePlainLine(RepoCase):
     def test_the_brief_hands_one_command_with_no_shell_syntax(self):
         since = mergecheck._Since("a" * 40, 0, "", {}, "", "b" * 40)
         said = mergecheck._delta_command(since)
-        self.assertEqual(f"claude-bp diff-since {'a' * 40} --trunk {'b' * 40}", said)
+        self.assertEqual(f"vbw diff-since {'a' * 40} --trunk {'b' * 40}", said)
         for shape in ("{", "|", ";", "$(", "&&", "`"):
             self.assertNotIn(shape, said)
 
     def diff_since(self, head: str, trunk: str) -> subprocess.CompletedProcess:
-        return subprocess.run([sys.executable, str(BIN / "claude-bp"), "diff-since", head, "--trunk", trunk],
+        return subprocess.run([sys.executable, str(BIN / "vbw"), "diff-since", head, "--trunk", trunk],
                               cwd=self.repo, capture_output=True, text=True, timeout=60)
 
     def test_it_shows_what_changed_since_in_the_pull_requests_own_files_only(self):

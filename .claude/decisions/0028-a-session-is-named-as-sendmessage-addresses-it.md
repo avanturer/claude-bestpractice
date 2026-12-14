@@ -1,6 +1,6 @@
 ---
 title: A session is named the way SendMessage addresses it, asked of Claude Code at the start
-paths: plugin/lib/claude_bestpractice/sessions.py, plugin/bin/session-start, plugin/bin/claude-bp
+paths: plugin/lib/vibecode_bestway/sessions.py, plugin/bin/session-start, plugin/bin/vbw
 date: 2026-10-01
 ---
 

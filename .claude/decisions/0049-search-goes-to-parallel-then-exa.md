@@ -1,6 +1,6 @@
 ---
 title: Search goes to the plugin's Parallel first, Exa next, WebSearch last
-paths: plugin/.mcp.json, plugin/hooks/bestpractice.ts, plugin/lib/claude_bestpractice/search.py, plugin/bin/pre-tool
+paths: plugin/.mcp.json, plugin/hooks/vibecode-bestway.ts, plugin/lib/vibecode_bestway/search.py, plugin/bin/pre-tool
 date: 2026-10-30
 ---
 

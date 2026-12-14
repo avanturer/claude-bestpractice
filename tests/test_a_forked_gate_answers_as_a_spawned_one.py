@@ -17,13 +17,13 @@ from pathlib import Path
 from unittest import mock
 
 import forked_hook
-from claude_bestpractice import hostos
+from vibecode_bestway import hostos
 from helpers import BIN, RepoCase
 
 PROBE = '''
 import json, os, sys
 sys.path.insert(0, os.environ["PROBE_LIB"])
-import claude_bestpractice.hookio as hookio
+import vibecode_bestway.hookio as hookio
 event = json.load(sys.stdin)
 fds = sorted(int(n) for n in os.listdir("/proc/self/fd")) if os.path.isdir("/proc/self/fd") else None
 print(json.dumps({"pid": os.getpid(), "ppid": os.getppid(), "cwd": os.getcwd(),
@@ -38,7 +38,7 @@ sys.exit(int(event.get("exit", 0)))
 @unittest.skipUnless(forked_hook.can_fork(), "no fork here: every gate is spawned")
 class TestTheForkedGateIsAProcessOfItsOwn(unittest.TestCase):
     def setUp(self) -> None:
-        self.tmp = Path(tempfile.mkdtemp(prefix="claude-bestpractice-forked-"))
+        self.tmp = Path(tempfile.mkdtemp(prefix="vibecode-bestway-forked-"))
         self.addCleanup(hostos.remove_tree, self.tmp)
         self.script = self.tmp / "probe"
         self.script.write_text(PROBE, encoding="utf-8")
@@ -69,7 +69,7 @@ class TestTheForkedGateIsAProcessOfItsOwn(unittest.TestCase):
         self.assertEqual((forked.returncode, forked.stderr), (3, "to stderr\n"))
 
     def test_nothing_the_test_patched_in_the_library_reaches_it(self) -> None:
-        import claude_bestpractice.hookio as hookio
+        import vibecode_bestway.hookio as hookio
 
         with mock.patch.object(hookio, "PROBE_MOCKED", "patched", create=True):
             forked = forked_hook.run_gate(self.script, "{}", self.tmp, env=self.env)

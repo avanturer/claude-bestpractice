@@ -9,7 +9,7 @@ import unittest
 
 from helpers import BIN, LIB, RepoCase
 
-from claude_bestpractice import defects
+from vibecode_bestway import defects
 
 
 class TestNothingFromTheRepositoryLeaves(unittest.TestCase):
@@ -34,8 +34,8 @@ class TestNothingFromTheRepositoryLeaves(unittest.TestCase):
 
     def test_the_plugins_own_files_are_kept_whole(self):
         """Erasing ours too would leave a report that says nothing actionable."""
-        clean = defects.sanitize("at /opt/x/claude_bestpractice/evidence.py line 40")
-        self.assertIn("claude_bestpractice/evidence.py", clean)
+        clean = defects.sanitize("at /opt/x/vibecode_bestway/evidence.py line 40")
+        self.assertIn("vibecode_bestway/evidence.py", clean)
 
     def test_the_body_says_only_what_it_carries(self):
         report = {"gate": "evidence-gate", "error": "KeyError: x", "where": "a.py:1",
@@ -64,7 +64,7 @@ class TestACrashIsCapturedNotNarrated(RepoCase):
             f"import sys, os; sys.path.insert(0, {str(LIB)!r});\n"
             f"sys.argv[0] = {str(BIN / 'evidence-gate')!r}\n"
             f"os.chdir({str(self.repo)!r})\n"
-            "from claude_bestpractice import hookio\n"
+            "from vibecode_bestway import hookio\n"
             f"def boom(): raise {exception}({message!r})\n"
             "hookio.guard(boom, fail_closed=False)\n"
         )
@@ -88,7 +88,7 @@ class TestACrashIsCapturedNotNarrated(RepoCase):
         script = (
             f"import sys, os; sys.path.insert(0, {str(LIB)!r})\n"
             f"os.chdir({str(self.repo)!r})\n"
-            "from claude_bestpractice import hookio\n"
+            "from vibecode_bestway import hookio\n"
             "def boom(): raise RuntimeError('kaboom')\n"
             "hookio.guard(boom, fail_closed=False)\n"
         )
@@ -155,7 +155,7 @@ class TestACrashIsCapturedNotNarrated(RepoCase):
     def test_the_cli_shows_exactly_what_would_be_sent(self):
         self.crash_a_gate()
         proc = subprocess.run(
-            [sys.executable, str(BIN / "claude-bp-report")],
+            [sys.executable, str(BIN / "vbw-report")],
             capture_output=True, text=True, cwd=str(self.repo), timeout=60,
         )
         self.assertEqual(0, proc.returncode, proc.stderr)
@@ -170,11 +170,11 @@ class TestACrashIsCapturedNotNarrated(RepoCase):
         tails = ("the tail of the first report, past the title", "the tail of the second one")
         for n, tail in enumerate(tails):
             said = f"report {n}: " + "a sentence long enough to run past the title's cut. " * 3 + tail
-            subprocess.run([sys.executable, str(BIN / "claude-bp-report"), "defect", said],
+            subprocess.run([sys.executable, str(BIN / "vbw-report"), "defect", said],
                            capture_output=True, text=True, cwd=str(self.repo), timeout=60, check=True)
         self.assertEqual(2, len(defects.unsent(self.ctx())))
         proc = subprocess.run(
-            [sys.executable, str(BIN / "claude-bp-report")],
+            [sys.executable, str(BIN / "vbw-report")],
             capture_output=True, text=True, cwd=str(self.repo), timeout=60,
         )
         for tail in tails:
@@ -189,7 +189,7 @@ class TestAKnownBadReleaseSaysSo(unittest.TestCase):
     """
 
     def test_a_listed_version_is_named_with_a_reason(self):
-        from claude_bestpractice import upgrade
+        from vibecode_bestway import upgrade
 
         warning = upgrade.known_bad("1.0.13")
         self.assertIn("1.0.13", warning)
@@ -197,13 +197,13 @@ class TestAKnownBadReleaseSaysSo(unittest.TestCase):
         self.assertIn("claude plugin update", warning)
 
     def test_an_unlisted_version_costs_nothing(self):
-        from claude_bestpractice import upgrade
+        from vibecode_bestway import upgrade
 
         self.assertEqual("", upgrade.known_bad("99.0.0"))
 
     def test_the_current_version_is_not_on_the_list(self):
         """Shipping a release that declares itself broken would be a strange thing to do."""
-        from claude_bestpractice import __version__, upgrade
+        from vibecode_bestway import __version__, upgrade
 
         self.assertEqual("", upgrade.known_bad(__version__))
 

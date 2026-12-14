@@ -62,12 +62,12 @@ class DisarmCase(RepoCase):
             return False
 
     def session_files(self) -> list[Path]:
-        directory = self.repo / ".git" / "claude-bestpractice" / "sessions"
+        directory = self.repo / ".git" / "vibecode-bestway" / "sessions"
         return sorted(directory.glob("*.json")) if directory.is_dir() else []
 
     def stdlib_runner(self) -> None:
         """Pin the test command to unittest so no fixture needs a third-party runner."""
-        path = self.repo / ".claude" / "claude-bestpractice" / "config.json"
+        path = self.repo / ".claude" / "vibecode-bestway" / "config.json"
         path.parent.mkdir(parents=True, exist_ok=True)
         path.write_text(
             json.dumps({"test_command": [sys.executable, *STDLIB_DISCOVER]})
@@ -185,7 +185,7 @@ class TestSkippedIsNotPassed(unittest.TestCase):
     def parse(self, xml: str):
         import tempfile
 
-        from claude_bestpractice import evidence
+        from vibecode_bestway import evidence
 
         with tempfile.TemporaryDirectory() as tmp:
             path = Path(tmp) / "junit.xml"
@@ -206,7 +206,7 @@ class TestSkippedIsNotPassed(unittest.TestCase):
     def test_the_pytest_json_report_agrees(self):
         import tempfile
 
-        from claude_bestpractice import evidence
+        from vibecode_bestway import evidence
 
         with tempfile.TemporaryDirectory() as tmp:
             path = Path(tmp) / "report.json"
@@ -249,7 +249,7 @@ class TestConfigTyposCannotBrickTheRepository(RepoCase):
     """A hand-edited file is edited by hand, so it will contain "false" and "2000"."""
 
     def write_config(self, payload: dict) -> None:
-        path = self.repo / ".claude" / "claude-bestpractice" / "config.json"
+        path = self.repo / ".claude" / "vibecode-bestway" / "config.json"
         path.parent.mkdir(parents=True, exist_ok=True)
         path.write_text(json.dumps(payload))
 
@@ -265,19 +265,19 @@ class TestConfigTyposCannotBrickTheRepository(RepoCase):
         self.assertEqual(proc.returncode, 0, proc.stderr)
 
     def test_the_string_false_means_false(self):
-        from claude_bestpractice import config
+        from vibecode_bestway import config
 
         self.write_config({"leases_enabled": "false"})
         self.assertIs(config.load(self.ctx()).leases_enabled, False)
 
     def test_a_bare_string_is_not_iterated_as_characters(self):
-        from claude_bestpractice import config
+        from vibecode_bestway import config
 
         self.write_config({"exempt_paths": "docs/"})
         self.assertEqual(config.load(self.ctx()).exempt_paths, ["docs/"])
 
     def test_a_bad_value_is_reported_rather_than_swallowed(self):
-        from claude_bestpractice import config
+        from vibecode_bestway import config
 
         self.write_config({"lease_ttl_seconds": True, "autonomy": "banana"})
         cfg, complaints = config.load_checked(self.ctx())
@@ -294,7 +294,7 @@ class TestAMissingRunnerDoesNotWedgeTheSession(RepoCase):
         self.write("Dockerfile", "FROM scratch\n")
         self.write("app.py", "x = 1\n")
         self.commit()
-        path = self.repo / ".claude" / "claude-bestpractice" / "config.json"
+        path = self.repo / ".claude" / "vibecode-bestway" / "config.json"
         path.parent.mkdir(parents=True, exist_ok=True)
         path.write_text(json.dumps({"test_command": ["definitely-not-installed", "test"]}))
 
@@ -321,7 +321,7 @@ class TestConcurrentIdAllocation(RepoCase):
         """Same id twice merges cleanly and then `claim` acts on the wrong task."""
         workers = [
             subprocess.Popen(
-                [sys.executable, str(BIN / "claude-bp-plan"), "add", f"task number {i}"],
+                [sys.executable, str(BIN / "vbw-plan"), "add", f"task number {i}"],
                 cwd=str(self.repo), stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
             )
             for i in range(10)
@@ -329,7 +329,7 @@ class TestConcurrentIdAllocation(RepoCase):
         for worker in workers:
             worker.wait(timeout=180)
 
-        files = list((self.repo / ".claude" / "claude-bestpractice" / "plan" / "next").glob("*.md"))
+        files = list((self.repo / ".claude" / "vibecode-bestway" / "plan" / "next").glob("*.md"))
         ids = [f.name.split("-", 1)[0] for f in files]
         self.assertEqual(len(ids), 10)
         self.assertEqual(len(set(ids)), 10, f"duplicate ids: {sorted(ids)}")
@@ -351,7 +351,7 @@ class TestNothingCanWedgeTheGate(RepoCase):
         self.write("a.py", "x = 2\n")
         for broken in ({"test_command": "/tmp/run tests"}, {"exempt_paths": [""]}):
             with self.subTest(config=broken):
-                path = self.repo / ".claude" / "claude-bestpractice" / "config.json"
+                path = self.repo / ".claude" / "vibecode-bestway" / "config.json"
                 path.parent.mkdir(parents=True, exist_ok=True)
                 path.write_text(json.dumps(broken))
                 codes = [self.stop() for _ in range(6)]
@@ -498,7 +498,7 @@ class TestNoCachedVerdictOutlivesItsCause(RepoCase):
         self.commit()
 
     def config(self, command: list) -> None:
-        path = self.repo / ".claude" / "claude-bestpractice" / "config.json"
+        path = self.repo / ".claude" / "vibecode-bestway" / "config.json"
         path.parent.mkdir(parents=True, exist_ok=True)
         path.write_text(json.dumps({"test_command": command}))
 
@@ -545,7 +545,7 @@ class TestTheGateCannotReEnterItself(RepoCase):
             "exit 0\n"
         )
         script.chmod(0o755)
-        config_path = self.repo / ".claude" / "claude-bestpractice" / "config.json"
+        config_path = self.repo / ".claude" / "vibecode-bestway" / "config.json"
         config_path.parent.mkdir(parents=True, exist_ok=True)
         config_path.write_text(json.dumps({"test_command": ["./selftest.sh"]}))
         self.write("app.py", "x = 1\n")
@@ -592,8 +592,8 @@ class TestTheGateCannotReEnterItself(RepoCase):
         import os
         from unittest import mock
 
-        from claude_bestpractice import evidence
-        from claude_bestpractice.gitctx import resolve
+        from vibecode_bestway import evidence
+        from vibecode_bestway.gitctx import resolve
 
         here, there = self.ctx(), resolve(self.add_worktree("sibling"))
         mine = evidence._issue_nonce(here)
@@ -610,7 +610,7 @@ class TestARenameActuallyFailsValidation(RepoCase):
     """The README's headline memory claim, which a substring test did not deliver."""
 
     def test_a_rename_that_keeps_the_old_name_as_a_substring_is_caught(self):
-        from claude_bestpractice import knowledge
+        from vibecode_bestway import knowledge
 
         self.write("models.py", "class PurchaseOrder:\n    pass\n")
         self.assertFalse(
@@ -619,7 +619,7 @@ class TestARenameActuallyFailsValidation(RepoCase):
         )
 
     def test_the_symbol_still_being_there_resolves(self):
-        from claude_bestpractice import knowledge
+        from vibecode_bestway import knowledge
 
         self.write("models.py", "class Order:\n    pass\n")
         self.assertTrue(knowledge.anchor_resolves(self.ctx(), "Order @ models.py"))
@@ -627,7 +627,7 @@ class TestARenameActuallyFailsValidation(RepoCase):
 
 class TestTheDecisionIndexKeepsTheNewest(RepoCase):
     def test_truncation_drops_the_oldest_not_the_newest(self):
-        from claude_bestpractice import knowledge
+        from vibecode_bestway import knowledge
 
         for i in range(1, 26):
             self.write(
@@ -646,8 +646,8 @@ class TestTheDecisionIndexKeepsTheNewest(RepoCase):
 class TestTheReaperReachesOtherWorktrees(RepoCase):
     def test_a_dead_sibling_s_claim_returns_to_the_queue(self):
         """The reaper runs in a surviving worktree; the dead session's file is not there."""
-        from claude_bestpractice import plan
-        from claude_bestpractice.gitctx import resolve
+        from vibecode_bestway import plan
+        from vibecode_bestway.gitctx import resolve
 
         ctx = self.ctx()
         task = plan.add(ctx, "ship the thing", done_when="stated", paths=["src/app.py"])
@@ -665,7 +665,7 @@ class TestTheReaperReachesOtherWorktrees(RepoCase):
 
 class TestTheQuarantineBackupIsNotWorldReadable(RepoCase):
     def test_a_backup_of_local_settings_keeps_its_secrets_private(self):
-        from claude_bestpractice import conflicts
+        from vibecode_bestway import conflicts
 
         self.write(
             ".claude/settings.local.json",
@@ -686,10 +686,10 @@ class TestCLIsOutsideARepositorySaySoPlainly(unittest.TestCase):
     """A traceback reads as a crash in the tool; this is an ordinary situation."""
 
     CLIS = {
-        "claude-bp": ["status"],
-        "claude-bp-plan": ["list"],
-        "claude-bp-knowledge": ["validate"],
-        "claude-bp-reindex": [],
+        "vbw": ["status"],
+        "vbw-plan": ["list"],
+        "vbw-knowledge": ["validate"],
+        "vbw-reindex": [],
     }
 
     def run_cli(self, name: str, args: list) -> subprocess.CompletedProcess:
@@ -755,7 +755,7 @@ class TestDriftMustNotWedgeTheSession(RepoCase):
     def test_work_already_on_the_trunk_is_not_this_sessions_drift(self):
         """Merged work has been through whatever review the founder runs; a gate that
         keeps calling it drift is describing the past."""
-        from claude_bestpractice import evidence
+        from vibecode_bestway import evidence
 
         self.write("shipped.py", "x = 1\n")
         self.write("local.py", "y = 2\n")
@@ -776,7 +776,7 @@ class TestDriftMustNotWedgeTheSession(RepoCase):
         guards is that none of them is spent per file."""
         from unittest import mock
 
-        from claude_bestpractice import evidence
+        from vibecode_bestway import evidence
 
         for n in range(60):
             self.write(f"vendor/lib/mod{n}.py", f"X = {n}\n")

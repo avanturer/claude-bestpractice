@@ -1,6 +1,6 @@
 ---
 title: Decisions are read where they are asked for, and a start says only what changes the work
-paths: plugin/lib/claude_bestpractice/knowledge.py,plugin/bin/session-start,plugin/lib/claude_bestpractice/board.py,plugin/lib/claude_bestpractice/verbatim.py,plugin/lib/claude_bestpractice/mergecheck.py,plugin/bin/checkpoint
+paths: plugin/lib/vibecode_bestway/knowledge.py,plugin/bin/session-start,plugin/lib/vibecode_bestway/board.py,plugin/lib/vibecode_bestway/verbatim.py,plugin/lib/vibecode_bestway/mergecheck.py,plugin/bin/checkpoint
 date: 2026-12-01
 ---
 

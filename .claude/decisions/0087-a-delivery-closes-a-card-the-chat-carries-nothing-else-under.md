@@ -1,6 +1,6 @@
 ---
 title: A delivery closes a card only when the chat carries nothing else under it
-paths: plugin/lib/claude_bestpractice/plan.py
+paths: plugin/lib/vibecode_bestway/plan.py
 date: 2026-11-11
 ---
 

@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
-# claude-bestpractice installer. One command, no configuration, works in any repository.
+# vibecode-bestway installer. One command, no configuration, works in any repository.
 #
-#   curl -fsSL https://raw.githubusercontent.com/avanturer/claude-bestpractice/HEAD/install.sh | bash
+#   curl -fsSL https://raw.githubusercontent.com/avanturer/vibecode-bestway/HEAD/install.sh | bash
 #
 # or, from a clone:
 #
@@ -11,13 +11,10 @@
 
 set -euo pipefail
 
-REPO_URL="${CLAUDE_BESTPRACTICE_REPO:-https://github.com/avanturer/claude-bestpractice.git}"
-INSTALL_DIR="${CLAUDE_BESTPRACTICE_DIR:-$HOME/.claude-bestpractice}"
-MARKETPLACE="claude-bestpractice"
-PLUGIN="bestpractice"
-# The plugin's id until 2.0.0, when Claude Code 2.1.289 reserved plugin names that start
-# `claude-`. Taken out before the new one goes in, so the two never run side by side.
-FORMER_PLUGIN="claude-bestpractice"
+REPO_URL="${VIBECODE_BESTWAY_REPO:-https://github.com/avanturer/vibecode-bestway.git}"
+INSTALL_DIR="${VIBECODE_BESTWAY_DIR:-$HOME/.vibecode-bestway}"
+MARKETPLACE="vibecode-bestway"
+PLUGIN="vibecode-bestway"
 
 bold() { printf '\033[1m%s\033[0m\n' "$*"; }
 dim()  { printf '\033[2m%s\033[0m\n' "$*"; }
@@ -29,7 +26,7 @@ command -v claude >/dev/null 2>&1 || die "the claude CLI is required — see htt
 # python3 only. Every executable in plugin/bin/ carries `#!/usr/bin/env python3`, so a
 # machine where only `python` exists would pass this check and then have every single
 # gate fail to launch — installed, reported working, enforcing nothing.
-# MIN_PYTHON in plugin/lib/claude_bestpractice/__init__.py, written out because this runs before
+# MIN_PYTHON in plugin/lib/vibecode_bestway/__init__.py, written out because this runs before
 # the clone; tests/test_an_old_python_is_told_to_upgrade.py holds the two together.
 FLOOR="3.10"
 PY=""
@@ -54,11 +51,53 @@ if [ -z "$PY" ]; then
   die "python $FLOOR or newer is required (no other dependency is)"
 fi
 
-bold "claude-bestpractice"
+bold "vibecode-bestway"
 dim  "python: $($PY --version 2>&1) · claude: $(claude --version 2>&1 | head -1)"
 
+# ------------------------------------------------- an install under the plugin's old name
+# Before 4.0.0 this installer cloned into a folder under the plugin's old name and linked the old
+# commands. That clone moves here whole, the founder's own commits in it, and its links follow it.
+# The old names are read from formerly.py, the one place that spells them: of the checkout this runs
+# from, else of the install; with neither on disk yet, the clone is made first.
+former() {
+  [ -f "$1/plugin/lib/vibecode_bestway/formerly.py" ] || return 0
+  "$PY" -c 'import runpy, sys; print(runpy.run_path(sys.argv[1]).get(sys.argv[2], ""))' \
+    "$1/plugin/lib/vibecode_bestway/formerly.py" "$2" 2>/dev/null || true
+}
+HERE="$(dirname "$0")"
+FRESH=""
+if [ ! -d "$INSTALL_DIR/.git" ] && [ ! -f "$HERE/plugin/.claude-plugin/plugin.json" ]; then
+  dim "cloning into $INSTALL_DIR"
+  git clone --quiet --depth 1 "$REPO_URL" "$INSTALL_DIR"
+  FRESH=1
+fi
+NAMES="$HERE"
+[ -f "$NAMES/plugin/lib/vibecode_bestway/formerly.py" ] || NAMES="$INSTALL_DIR"
+OLD_DIR=""
+if [ -z "${VIBECODE_BESTWAY_DIR:-}" ]; then
+  OLD_CLONE="$(former "$NAMES" HOME_CLONE)"
+  if [ -n "$OLD_CLONE" ]; then OLD_DIR="$HOME/$OLD_CLONE"; fi
+fi
+if [ -n "$OLD_DIR" ] && [ -d "$OLD_DIR/.git" ]; then
+  # A clone made a moment ago holds nothing of the founder's: the old one takes its place.
+  if [ -n "$FRESH" ]; then rm -rf "$INSTALL_DIR"; FRESH=""; fi
+  if [ -e "$INSTALL_DIR" ]; then
+    dim "$OLD_DIR is left where it is: $INSTALL_DIR is there too"
+  else
+    mv "$OLD_DIR" "$INSTALL_DIR"
+    dim "moved $OLD_DIR to $INSTALL_DIR, its commits with it"
+    OLD_REPO="$(former "$NAMES" REPOSITORY)"
+    ORIGIN="$(git -C "$INSTALL_DIR" remote get-url origin 2>/dev/null || true)"
+    if [ -n "$OLD_REPO" ] && [ "${ORIGIN#*"$OLD_REPO"}" != "$ORIGIN" ]; then
+      git -C "$INSTALL_DIR" remote set-url origin "$REPO_URL"
+    fi
+  fi
+fi
+
 # ---------------------------------------------------------------- fetch or update
-if [ -d "$INSTALL_DIR/.git" ]; then
+if [ -n "$FRESH" ]; then
+  :
+elif [ -d "$INSTALL_DIR/.git" ]; then
   dim "updating $INSTALL_DIR"
   # Unguarded under `set -e`, an offline machine aborted the whole installer with a raw
   # git error and exit 128 — on a re-run whose only purpose was to re-register a copy
@@ -74,13 +113,10 @@ if [ -d "$INSTALL_DIR/.git" ]; then
   else
     dim "offline or origin unreachable — installing the copy already here"
   fi
-elif [ -f "$(dirname "$0")/plugin/.claude-plugin/plugin.json" ]; then
-  # Running from a clone: install in place rather than fetching a second copy.
-  INSTALL_DIR="$(cd "$(dirname "$0")" && pwd)"
-  dim "installing from $INSTALL_DIR"
 else
-  dim "cloning into $INSTALL_DIR"
-  git clone --quiet --depth 1 "$REPO_URL" "$INSTALL_DIR"
+  # Running from a clone: install in place rather than fetching a second copy.
+  INSTALL_DIR="$(cd "$HERE" && pwd)"
+  dim "installing from $INSTALL_DIR"
 fi
 
 # The POSIX gates only. A clone made under a umask that drops the executable bit has
@@ -98,13 +134,26 @@ find "$INSTALL_DIR/plugin/bin" -maxdepth 1 -type f ! -name '*.cmd' \
 bold "verifying"
 # mktemp, not a fixed /tmp path: a predictable name that an attacker (or a stale
 # symlink) already created is followed by the redirect, truncating whatever it points at.
-DOCTOR_LOG="$(mktemp -t claude-bp-doctor.XXXXXX)"
+DOCTOR_LOG="$(mktemp -t vbw-doctor.XXXXXX)"
 trap 'rm -f "$DOCTOR_LOG" "${LOG:-}"' EXIT
-if ! "$PY" "$INSTALL_DIR/plugin/bin/claude-bp-doctor" >"$DOCTOR_LOG" 2>&1; then
+if ! "$PY" "$INSTALL_DIR/plugin/bin/vbw-doctor" >"$DOCTOR_LOG" 2>&1; then
   cat "$DOCTOR_LOG"
   die "the doctor failed — refusing to install gates that do not fire"
 fi
 dim "$(tail -1 "$DOCTOR_LOG")"
+
+# ------------------------------------------------------------ off the old marketplace
+# A machine whose Claude Code or Codex still holds the old marketplace is moved off it first, every
+# value it holds carried (`vbw move-install`).
+OLD_MARKET="$(former "$NAMES" MARKETPLACE)"
+KNOWN="${CLAUDE_CONFIG_DIR:-$HOME/.claude}/plugins/known_marketplaces.json"
+CODEX_CONFIG="${CODEX_HOME:-$HOME/.codex}/config.toml"
+if [ -n "$OLD_MARKET" ] && [ -f "$INSTALL_DIR/plugin/bin/vbw" ] \
+   && { grep -qF "\"$OLD_MARKET\"" "$KNOWN" 2>/dev/null || grep -qF "[marketplaces.$OLD_MARKET]" "$CODEX_CONFIG" 2>/dev/null; }; then
+  bold "moving off the old marketplace"
+  "$PY" "$INSTALL_DIR/plugin/bin/vbw" move-install \
+    || die "vbw move-install did not finish: what it printed above says why; run this again after"
+fi
 
 # ---------------------------------------------------------------------- register
 # The CLI installs a COPY into its own plugin cache, pinned to a commit. So a second run
@@ -118,16 +167,12 @@ if ! claude plugin marketplace add "$INSTALL_DIR" >/dev/null 2>&1; then
 fi
 
 # `claude plugin list` indents and bullets its entries, so a "^name@" grep never matched
-# and the upgrade branch was dead. Matched after whitespace instead, because the current id
-# is the tail of the former one: `bestpractice@…` alone also matches `claude-bestpractice@…`.
+# and the upgrade branch was dead. Matched after whitespace instead, so that an id this one
+# is the tail of is not taken for it.
 # `update` is also a no-op when the version string has not changed, which is exactly the
 # case during development — so uninstall and reinstall, which does refresh the cache.
-LOG="$(mktemp -t claude-bestpractice-register.XXXXXX)"
+LOG="$(mktemp -t vibecode-bestway-register.XXXXXX)"
 listed() { claude plugin list 2>/dev/null | grep -qE "[[:space:]]$1@${MARKETPLACE}([[:space:]]|\$)"; }
-if listed "$FORMER_PLUGIN"; then
-  dim "taking out ${FORMER_PLUGIN}@${MARKETPLACE}, which this version replaces"
-  claude plugin uninstall "${FORMER_PLUGIN}@${MARKETPLACE}" >"$LOG" 2>&1 || true
-fi
 if listed "$PLUGIN"; then
   dim "refreshing the installed copy"
   claude plugin uninstall "${PLUGIN}@${MARKETPLACE}" >"$LOG" 2>&1 || true
@@ -154,11 +199,10 @@ EOF
 )"
 # ASK THE CLI where it put the copy. Do not go looking for it.
 #
-# Two rounds of this check were wrong in the same way. Searching by `-name claude-bestpractice`
+# Two rounds of this check were wrong in the same way. Searching by `-name vibecode-bestway`
 # cannot work at all: the cache is `cache/<marketplace>/<plugin>/<version>/`, MARKETPLACE and
-# PLUGIN were both the literal string "claude-bestpractice" until 2.0.0, and the matching
-# directories are version-UNSCOPED — so `cache/claude-bestpractice` and `cache/claude-bestpractice/claude-bestpractice`
-# hash identically, and after one version bump either of them hashes both versions at
+# PLUGIN are one string (as they were before 2.0.0), and the matching directories are
+# version-UNSCOPED — so `cache/<name>` and `cache/<name>/<name>` hash identically, and after one version bump either of them hashes both versions at
 # once against a source tree containing one. Neither "-print -quit" nor "newest by mtime"
 # fixes that; the search itself is the bug, whatever the two names are.
 #
@@ -196,7 +240,7 @@ EOF
   Clear the cache and re-install:
     claude plugin uninstall ${PLUGIN}@${MARKETPLACE}
     rm -rf \"\$HOME/.claude/plugins/cache/${MARKETPLACE}\"
-    curl -fsSL https://raw.githubusercontent.com/avanturer/claude-bestpractice/HEAD/install.sh | bash"
+    curl -fsSL https://raw.githubusercontent.com/avanturer/vibecode-bestway/HEAD/install.sh | bash"
   fi
   dim "registered copy matches the verified source"
 fi
@@ -206,30 +250,42 @@ fi
 LINK_DIR="$HOME/.local/bin"
 mkdir -p "$LINK_DIR"
 # Derived from what is actually in bin/, never from a list kept in step by hand. The
-# hand-kept list is how this shipped linking `claude-bestpractice`, which does not exist
-# — a dangling symlink — while never linking `claude-bp`, which does and is the
+# hand-kept list is how this shipped linking `vibecode-bestway`, which does not exist
+# — a dangling symlink — while never linking `vbw`, which does and is the
 # dispatcher. Every command the installer's own closing message tells you to run was
 # `command not found`. The list had simply not been updated when the commands were
 # renamed, and nothing checked that a link pointed at a real file.
 #
-# The rule is the naming convention: user commands are `claude-bp` and `claude-bp-*`,
+# The rule is the naming convention: user commands are `vbw` and `vbw-*`,
 # gates are bare event names (`pre-tool`, `session-start`) that nobody should invoke by
 # hand and that have no business on a founder's PATH.
-for target in "$INSTALL_DIR"/plugin/bin/claude-bp "$INSTALL_DIR"/plugin/bin/claude-bp-*; do
+for target in "$INSTALL_DIR"/plugin/bin/vbw "$INSTALL_DIR"/plugin/bin/vbw-*; do
   case "$target" in *.cmd) continue ;; esac
   [ -f "$target" ] || continue
   ln -sf "$target" "$LINK_DIR/$(basename "$target")"
+done
+# A link into the clone that moved now leads into the moved one, where its command still is; a link
+# into either that leads nowhere goes.
+for link in "$LINK_DIR"/*; do
+  [ -L "$link" ] || continue
+  target="$(readlink "$link")"
+  if [ -n "$OLD_DIR" ] && [ ! -e "$OLD_DIR" ] && [ "${target#"$OLD_DIR"/}" != "$target" ]; then
+    moved="$INSTALL_DIR/${target#"$OLD_DIR"/}"
+    if [ -e "$moved" ]; then ln -sf "$moved" "$link"; else rm -f "$link"; fi
+  elif [ "${target#"$INSTALL_DIR"/}" != "$target" ] && [ ! -e "$link" ]; then
+    rm -f "$link"
+  fi
 done
 
 # ------------------------------------------------------------------------ codex
 # Where codex is on this machine the plugin goes into it too, with no click: added from this
 # clone, its hooks and this repository trusted, its agent roles and approval settings in place
-# (card 0285). A session start keeps it there at every new version; `claude-bp codex remove`
+# (card 0285). A session start keeps it there at every new version; `vbw codex remove`
 # takes all of it out.
-if command -v codex >/dev/null 2>&1 && [ -f "$INSTALL_DIR/plugin/bin/claude-bp" ]; then
+if command -v codex >/dev/null 2>&1 && [ -f "$INSTALL_DIR/plugin/bin/vbw" ]; then
   bold "codex"
-  "$PY" "$INSTALL_DIR/plugin/bin/claude-bp" codex install --source "$INSTALL_DIR" \
-    || dim "codex: not every step went through; \`claude-bp codex status\` says what is there"
+  "$PY" "$INSTALL_DIR/plugin/bin/vbw" codex install --source "$INSTALL_DIR" \
+    || dim "codex: not every step went through; \`vbw codex status\` says what is there"
 fi
 
 echo
@@ -241,14 +297,14 @@ cat <<TEXT
   Plugin changes take effect in your NEXT session, not this one.
 
   In any repository:
-    claude-bp init      derive the knowledge layer from the code that is there
-    claude-bp status    what is known, in flight, planned and enforced
-    claude-bp doctor    prove every gate still fires
+    vbw init      derive the knowledge layer from the code that is there
+    vbw status    what is known, in flight, planned and enforced
+    vbw doctor    prove every gate still fires
 
   Inside a Claude session:
-    /bestpractice:status   the same view, read by the agent
-    /bestpractice:plan     the work ledger
-    /bestpractice:review   fresh-context review of the current diff
+    /vibecode-bestway:status   the same view, read by the agent
+    /vibecode-bestway:plan     the work ledger
+    /vibecode-bestway:review   fresh-context review of the current diff
 
 TEXT
 

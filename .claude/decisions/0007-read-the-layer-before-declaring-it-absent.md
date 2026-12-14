@@ -1,6 +1,6 @@
 ---
 title: Read what is in the repository before reporting that it is not there
-paths: plugin/lib/claude_bestpractice/knowledge.py, plugin/lib/claude_bestpractice/onboard.py, plugin/bin/session-start
+paths: plugin/lib/vibecode_bestway/knowledge.py, plugin/lib/vibecode_bestway/onboard.py, plugin/bin/session-start
 date: 2026-08-07
 ---
 

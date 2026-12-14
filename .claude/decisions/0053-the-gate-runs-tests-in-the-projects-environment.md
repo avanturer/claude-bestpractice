@@ -1,6 +1,6 @@
 ---
 title: The gate runs a project's tests in the project's own environment
-paths: plugin/lib/claude_bestpractice/witness.py, plugin/lib/claude_bestpractice/config.py, plugin/lib/claude_bestpractice/evidence.py
+paths: plugin/lib/vibecode_bestway/witness.py, plugin/lib/vibecode_bestway/config.py, plugin/lib/vibecode_bestway/evidence.py
 date: 2026-10-30
 ---
 

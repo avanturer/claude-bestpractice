@@ -19,7 +19,7 @@ import unittest
 from pathlib import Path
 from unittest import mock
 
-from claude_bestpractice import MIN_PYTHON, SUPPORTED_FROM, upgrade
+from vibecode_bestway import MIN_PYTHON, SUPPORTED_FROM, upgrade
 
 REPO = Path(__file__).resolve().parent.parent
 BIN = REPO / "plugin" / "bin"
@@ -61,7 +61,7 @@ class TestAHookUnderTheFloor(unittest.TestCase):
     def test_pre_tool_says_why_and_lets_the_call_through(self) -> None:
         proc = self.run_bin("pre-tool", {
             "session_id": "s1", "hook_event_name": "PreToolUse", "tool_name": "Bash",
-            "tool_input": {"command": "rm -rf .git/claude-bestpractice"}})
+            "tool_input": {"command": "rm -rf .git/vibecode-bestway"}})
         self.assertEqual(0, proc.returncode, proc.stderr)
         self.assertEqual("", proc.stdout)
         said = proc.stderr.strip()
@@ -76,7 +76,7 @@ class TestAHookUnderTheFloor(unittest.TestCase):
         self.assertIn("run the project's tests", proc.stdout)
 
     def test_a_command_of_the_founders_fails(self) -> None:
-        proc = self.run_bin("claude-bp-plan", {})
+        proc = self.run_bin("vbw-plan", {})
         self.assertEqual(1, proc.returncode)
         self.assertIn("so they are off", proc.stderr)
 

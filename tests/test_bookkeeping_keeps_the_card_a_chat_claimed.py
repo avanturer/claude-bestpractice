@@ -15,7 +15,7 @@ from __future__ import annotations
 
 from helpers import RepoCase, add_origin, git
 
-from claude_bestpractice import plan
+from vibecode_bestway import plan
 
 # The scenario card 0167's acceptance tests run: a clone whose trunk is main, the session's tree
 # on `HERE`, started; `holds` claims a card for a branch.

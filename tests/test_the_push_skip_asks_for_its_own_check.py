@@ -4,7 +4,7 @@ Found by card 0156's planner. `evidence.green_covers_tree` compared trees and ne
 green of another command on the pushed tree, the Stop gate's `pytest` or a `make test`, let the
 pre-push hook skip its `make check`: in fuddy that skips the mobile checks and the secrets scan.
 And the hook's own `record-green` stamped the tree read after its run, so a commit that landed
-while the check ran was recorded green unchecked; `claude-bp-ci run` already stamps the tree read
+while the check ran was recorded green unchecked; `vbw-ci run` already stamps the tree read
 as its run began (`ran_on`).
 """
 
@@ -30,7 +30,7 @@ class PushCase(PushCheckCase):
 class TestAGreenOfAnotherCommandSparesNoPush(PushCase):
     def test_the_stop_gates_pytest_green_does_not_skip_make_check(self):
         """The fuddy case: a Stop's pytest passed on the very tree the push carries."""
-        from claude_bestpractice import evidence
+        from vibecode_bestway import evidence
 
         self.makefile("check:\n" + self.counts("check"))
         evidence.record_green(self.ctx(), ["pytest"])
@@ -42,7 +42,7 @@ class TestAGreenOfAnotherCommandSparesNoPush(PushCase):
                          "the push skipped make check over a green of pytest")
 
     def test_a_make_test_green_does_not_skip_make_check(self):
-        from claude_bestpractice import evidence
+        from vibecode_bestway import evidence
 
         self.makefile("test:\n" + self.counts("test") + "check:\n" + self.counts("check"))
         evidence.record_green(self.ctx(), ["make", "test"])
@@ -53,7 +53,7 @@ class TestAGreenOfAnotherCommandSparesNoPush(PushCase):
 
     def test_a_make_check_green_does_not_skip_check_fast(self):
         """The hook runs `check-fast` where the Makefile names it (#383)."""
-        from claude_bestpractice import evidence
+        from vibecode_bestway import evidence
 
         self.makefile("check:\n" + self.counts("check") + "check-fast:\n" + self.counts("fast"))
         evidence.record_green(self.ctx(), ["make", "check"])
@@ -62,7 +62,7 @@ class TestAGreenOfAnotherCommandSparesNoPush(PushCase):
 
     def test_a_green_of_the_push_check_still_spares_it(self):
         """What the skip is for stays: the same command, the same tree."""
-        from claude_bestpractice import evidence
+        from vibecode_bestway import evidence
 
         self.makefile("check:\n" + self.counts("check"))
         evidence.record_green(self.ctx(), ["make", "check"])
@@ -75,7 +75,7 @@ class TestAGreenOfAnotherCommandSparesNoPush(PushCase):
         """A record without a command cannot say it was the push's check. `last_green` already
         reads one as no green at all, so no record written before this card spares a push
         through it; this holds that line."""
-        from claude_bestpractice import evidence
+        from vibecode_bestway import evidence
 
         self.makefile("check:\n" + self.counts("check"))
         evidence.record_green(self.ctx(), ["make", "check"])
@@ -90,7 +90,7 @@ class TestAGreenOfAnotherCommandSparesNoPush(PushCase):
 
 class TestTheCoverAsksForACommand(RepoCase):
     def test_a_named_command_must_be_the_one_that_passed(self):
-        from claude_bestpractice import evidence
+        from vibecode_bestway import evidence
 
         self.write("src/app.py", "x = 1\n")
         self.commit("the app")
@@ -100,7 +100,7 @@ class TestTheCoverAsksForACommand(RepoCase):
 
     def test_no_command_to_run_is_covered_by_nothing(self):
         """The hook would run nothing here, so a green of anything else stands in for nothing."""
-        from claude_bestpractice import evidence
+        from vibecode_bestway import evidence
 
         self.write("src/app.py", "x = 1\n")
         self.commit("the app")
@@ -110,7 +110,7 @@ class TestTheCoverAsksForACommand(RepoCase):
 
 class TestTheHooksGreenIsOfTheTreeItRanOn(PushCase):
     def test_a_commit_landing_during_the_hooks_check_is_not_recorded_green(self):
-        from claude_bestpractice import evidence
+        from vibecode_bestway import evidence
 
         self.makefile("check:\n" + self.counts("check")
                       + "\t@echo moved >> moved.txt && git add moved.txt && git commit -qm moved\n")
@@ -124,7 +124,7 @@ class TestTheHooksGreenIsOfTheTreeItRanOn(PushCase):
         self.assertNotEqual(0, self.cli("green-covers-tree").returncode)
 
     def test_a_tree_that_stood_still_is_spared_its_next_push(self):
-        from claude_bestpractice import evidence
+        from vibecode_bestway import evidence
 
         self.makefile("check:\n" + self.counts("check"))
         self.assertEqual(0, self.push().returncode)
@@ -137,7 +137,7 @@ class TestTheHooksGreenIsOfTheTreeItRanOn(PushCase):
     def test_the_baked_test_command_is_recorded_as_the_command_it_is(self):
         """The baked tier hands `record-green` the command shell-quoted. Split on spaces, a
         quoted argument came apart and the green named a command nobody runs."""
-        from claude_bestpractice import evidence
+        from vibecode_bestway import evidence
 
         script = f"open({str(self.count)!r}, 'a').write('suite\\n')"
         self.configure(test_command=[sys.executable, "-c", script])
@@ -153,7 +153,7 @@ class TestTheHooksGreenIsOfTheTreeItRanOn(PushCase):
         """A hook body from before this card calls `record-green` without the tree it began on;
         its stamp would be the one read after its run. Since card 0166 that call records
         nothing at all, so no stamp of any tree is on record and the push runs again."""
-        from claude_bestpractice import evidence
+        from vibecode_bestway import evidence
 
         self.write("src/app.py", "x = 1\n")
         self.commit("the app")
@@ -176,13 +176,13 @@ class TestTheRecorderIsStillTheHooksAlone(RepoCase):
         })
 
     def test_the_variable_in_front_of_it_is_refused(self):
-        from claude_bestpractice import ci
+        from vibecode_bestway import ci
 
         proc = self.bash(f"{ci.RAN_ON_VARIABLE}=H {CLI} record-green 'make check'")
         self.assertEqual("deny", self.hook_decision(proc))
 
     def test_the_variable_exported_before_it_is_refused(self):
-        from claude_bestpractice import ci
+        from vibecode_bestway import ci
 
         proc = self.bash(f"export {ci.RAN_ON_VARIABLE}=H && {CLI} record-green 'make check'")
         self.assertEqual("deny", self.hook_decision(proc))
@@ -190,7 +190,7 @@ class TestTheRecorderIsStillTheHooksAlone(RepoCase):
     def test_the_hook_hands_no_tree_over_and_asks_the_plugin_to_run(self):
         """The tree a pass is stamped with is read by the process that runs the check, as the
         check begins (`ci.run`), so nothing outside it says which tree that was."""
-        from claude_bestpractice import ci
+        from vibecode_bestway import ci
 
         body = ci.hook_body(self.ctx())
         self.assertNotIn(ci.RAN_ON_VARIABLE, body)

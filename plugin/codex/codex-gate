@@ -25,7 +25,7 @@ import sys
 from pathlib import Path
 
 DATA = Path(__file__).resolve().parent
-CACHE = DATA.parent.parent / "cache" / "claude-bestpractice" / "bestpractice"
+CACHE = DATA.parent.parent / "cache" / "vibecode-bestway" / "vibecode-bestway"
 # A directory name Codex takes as a version, and the semver it orders by (else by name).
 SEGMENT = re.compile(r"[A-Za-z0-9._+-]+")
 SEMVER = re.compile(r"(\d+)\.(\d+)\.(\d+)(?:-([0-9A-Za-z.-]+))?(?:\+[0-9A-Za-z.-]+)?")

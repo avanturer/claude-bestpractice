@@ -15,7 +15,7 @@ from unittest import mock
 
 import helpers  # noqa: F401  (puts the plugin's lib on the path)
 
-from claude_bestpractice import pullrequest, stack
+from vibecode_bestway import pullrequest, stack
 
 
 def flag_for(allowed: dict | None) -> str:

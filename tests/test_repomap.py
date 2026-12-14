@@ -6,7 +6,7 @@ import unittest
 
 from helpers import RepoCase
 
-from claude_bestpractice import repomap
+from vibecode_bestway import repomap
 
 
 class TestExtraction(unittest.TestCase):

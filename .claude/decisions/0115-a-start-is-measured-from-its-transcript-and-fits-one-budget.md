@@ -1,6 +1,6 @@
 ---
 title: A session's start is measured from its transcript, and what this plugin adds fits one budget
-paths: plugin/lib/claude_bestpractice/startup.py, plugin/lib/claude_bestpractice/board.py, plugin/bin/session-start, plugin/bin/claude-bp, plugin/lib/claude_bestpractice/rulescope.py
+paths: plugin/lib/vibecode_bestway/startup.py, plugin/lib/vibecode_bestway/board.py, plugin/bin/session-start, plugin/bin/vbw, plugin/lib/vibecode_bestway/rulescope.py
 date: 2026-11-28
 ---
 

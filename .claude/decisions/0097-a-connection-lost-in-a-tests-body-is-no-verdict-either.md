@@ -1,6 +1,6 @@
 ---
 title: A connection lost in a test's body is no verdict either
-paths: plugin/lib/claude_bestpractice/evidence.py, plugin/lib/claude_bestpractice/witness.py, plugin/lib/claude_bestpractice/migrate.py
+paths: plugin/lib/vibecode_bestway/evidence.py, plugin/lib/vibecode_bestway/witness.py, plugin/lib/vibecode_bestway/migrate.py
 date: 2026-11-12
 ---
 

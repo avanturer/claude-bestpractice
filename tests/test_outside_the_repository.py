@@ -10,7 +10,7 @@ import os
 from helpers import RepoCase
 from test_pullrequest import PRCase
 
-from claude_bestpractice import evidence, hostos, pullrequest, store
+from vibecode_bestway import evidence, hostos, pullrequest, store
 
 MERGE = {"owner": "o", "repo": "r", "pullNumber": 7}
 
@@ -37,7 +37,7 @@ class TestACallIsJudgedWhereItActs(RepoCase):
         self.assertTrue(guarded.exists())
 
     def test_nor_the_config_written_with_a_tool(self):
-        config = self.repo / ".claude" / "claude-bestpractice" / "config.json"
+        config = self.repo / ".claude" / "vibecode-bestway" / "config.json"
         proc = self.from_outside("Write", {"file_path": str(config), "content": "{}"})
         self.assertEqual("deny", self.hook_decision(proc), proc.stdout + proc.stderr)
 
@@ -60,7 +60,7 @@ class TestACallIsJudgedWhereItActs(RepoCase):
     def test_a_write_into_a_directory_not_made_yet_is_judged(self):
         """`Write` makes the directories it needs. Taken as it was, a parent that did not exist
         yet named no repository, and the write went through unjudged."""
-        state = self.repo / ".claude" / "claude-bestpractice"
+        state = self.repo / ".claude" / "vibecode-bestway"
         hostos.remove_tree(state)
         proc = self.from_outside("Write", {"file_path": str(state / "config.json"), "content": "{}"})
         self.assertEqual("deny", self.hook_decision(proc), proc.stdout + proc.stderr)

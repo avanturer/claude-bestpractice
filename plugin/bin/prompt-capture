@@ -27,15 +27,15 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "lib"))
 
 # An old copy's command runs the newest installed copy's instead, so a chat started
 # before an update is gated by the version on disk (decision 0102).
-from claude_bestpractice import upgrade as _upgrade  # noqa: E402
-from claude_bestpractice import hostos  # noqa: E402
+from vibecode_bestway import upgrade as _upgrade  # noqa: E402
+from vibecode_bestway import hostos  # noqa: E402
 
 _upgrade.handover(Path(__file__))
 
-from claude_bestpractice import config, founder, hookio, limits, pullrequest, redact, sessions  # noqa: E402
-from claude_bestpractice.founder import strip_envelopes  # noqa: E402
-from claude_bestpractice.gitctx import resolve  # noqa: E402
-from claude_bestpractice.statements import (  # noqa: E402
+from vibecode_bestway import config, founder, hookio, limits, pullrequest, redact, sessions  # noqa: E402
+from vibecode_bestway.founder import strip_envelopes  # noqa: E402
+from vibecode_bestway.gitctx import resolve  # noqa: E402
+from vibecode_bestway.statements import (  # noqa: E402
     is_harness_block,
     is_pasted_output,
     is_statement_of_work,
@@ -97,7 +97,7 @@ def main() -> None:
     prompt = sessions.without_the_goal_command(strip_envelopes(event.prompt or ""))
     if prompt:
         # Scrubbed AT CAPTURE, because this string does not stay here. It fans out to the
-        # session record, the sibling sessions' board, `claude-bp status`, every scope-
+        # session record, the sibling sessions' board, `vbw status`, every scope-
         # drift message, and the attempt filed on an unverified finish — which is Tier A,
         # committed. A founder who opens a session by pasting "deploy with
         # STRIPE_KEY=sk_live_..." had that key written verbatim into a file bound for git,
@@ -107,7 +107,7 @@ def main() -> None:
         # ANSI escape or an RTL override in it is a way to make the board lie.
         safe = redact.scrub(redact.strip_control(prompt))
         # A gate switch the founder asked for, in their own words, written where no
-        # session can reach it. This is the whole authorisation for `claude-bp set`: the
+        # session can reach it. This is the whole authorisation for `vbw set`: the
         # remedy every gate names has to be one the session can perform and cannot perform
         # alone, and the founder saying it is the only thing that satisfies both (#108).
         config.record_switches(ctx, founder.switches_said(event.prompt or ""))
@@ -158,7 +158,7 @@ def main() -> None:
         # this session's own inbox, deduplicated on the claim, delivered on the next tool
         # call (decision 0009). Checked here rather than per tool call — once per founder
         # message is enough for something that changes when they run an installer.
-        from claude_bestpractice import inbox, upgrade
+        from vibecode_bestway import inbox, upgrade
 
         # No `if` in front of it: `inbox.post` refuses an empty claim already, and a
         # guard no mutation can kill is a line that only looks like care.
@@ -217,7 +217,7 @@ def _keep_the_words(ctx, event, safe: str) -> None:
     shown of the ask (decision 0119). Last, so that nothing waits on it, and never at the cost
     of the turn: a record held past half a second goes without this message. Keyed by the
     harness id, which a move into a worktree does not change."""
-    from claude_bestpractice import store, verbatim
+    from vibecode_bestway import store, verbatim
 
     if verbatim.the_founders(safe):
         with contextlib.suppress(store.LockTimeout, OSError):

@@ -1,6 +1,6 @@
 ---
 title: A role runs as its definition says, a writer runs on Opus, and a reader never at max
-paths: plugin/agents/planner.md, plugin/agents/implementer.md, plugin/agents/independent-reviewer.md, plugin/agents/web-researcher.md, plugin/lib/claude_bestpractice/subagents.py, plugin/bin/pre-tool, plugin/skills/founder-defaults/SKILL.md
+paths: plugin/agents/planner.md, plugin/agents/implementer.md, plugin/agents/independent-reviewer.md, plugin/agents/web-researcher.md, plugin/lib/vibecode_bestway/subagents.py, plugin/bin/pre-tool, plugin/skills/founder-defaults/SKILL.md
 date: 2026-11-29
 ---
 

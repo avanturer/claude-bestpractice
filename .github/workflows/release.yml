@@ -10,7 +10,7 @@ name: release
 # tag and the release to the one event an agent can cause — a merge to the default
 # branch — and leaves the credentials on GitHub's side rather than in the session.
 #
-# Not gated behind CLAUDE_BESTPRACTICE_CI, unlike `check.yml`. That variable exists so a
+# Not gated behind VIBECODE_BESTWAY_CI, unlike `check.yml`. That variable exists so a
 # repository does not spend metered minutes re-running gates that already ran locally on
 # every push. A release is different in kind: gating it means the release silently does
 # not happen, and a mechanism that quietly does nothing is the exact failure this project
@@ -86,7 +86,7 @@ jobs:
           python-version: "3.10"
       - name: Identify git
         run: |
-          git config --global user.email "ci@claude-bestpractice"
+          git config --global user.email "ci@vibecode-bestway"
           git config --global user.name "ci"
           git config --global init.defaultBranch main
       - name: A test runner for the gate to drive
@@ -113,7 +113,7 @@ jobs:
           python-version: "3.10"
       - name: Identify git
         run: |
-          git config --global user.email "ci@claude-bestpractice"
+          git config --global user.email "ci@vibecode-bestway"
           git config --global user.name "ci"
           git config --global init.defaultBranch main
       - name: A test runner for the gate to drive
@@ -181,7 +181,7 @@ jobs:
           python-version: "3.10"
       - name: Identify git
         run: |
-          git config --global user.email "ci@claude-bestpractice"
+          git config --global user.email "ci@vibecode-bestway"
           git config --global user.name "ci"
           git config --global init.defaultBranch main
       - name: A test runner for the gate to drive
@@ -191,7 +191,7 @@ jobs:
       - name: The whole suite in one process
         id: serial
         env:
-          CLAUDE_BESTPRACTICE_EVERY_TAG: "1"
+          VIBECODE_BESTWAY_EVERY_TAG: "1"
         run: make test-serial
 
   # The gates, a part of the suite or the release itself went red on main, so the tag was not

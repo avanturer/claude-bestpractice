@@ -11,7 +11,7 @@ import unittest
 
 from helpers import REPO_ROOT, RepoCase
 
-from claude_bestpractice import board, migrate, store
+from vibecode_bestway import board, migrate, store
 
 
 class TestTheTaskMapLeavesNothing(RepoCase):
@@ -27,7 +27,7 @@ class TestTheTaskMapLeavesNothing(RepoCase):
         self.assertIn("0074-let-go-of-the-task-map", migrate._REPAIRS)
 
     def test_a_spawn_is_handed_no_map(self):
-        from claude_bestpractice import repomap
+        from vibecode_bestway import repomap
 
         for name in ("for_a_task", "generate", "render", "personalize"):
             self.assertFalse(hasattr(repomap, name), name)
@@ -62,7 +62,7 @@ class TestTheLandingSkillIsInstalledOnRequest(unittest.TestCase):
     def test_the_marketplace_lists_it_as_a_plugin_of_its_own_and_no_pack(self):
         market = json.loads((REPO_ROOT / ".claude-plugin" / "marketplace.json").read_text(encoding="utf-8"))
         sources = {entry["name"]: entry["source"] for entry in market["plugins"]}
-        self.assertEqual({"bestpractice", "landing-not-slop"}, set(sources))
+        self.assertEqual({"vibecode-bestway", "landing-not-slop"}, set(sources))
         self.assertEqual("./extras/landing-not-slop", sources["landing-not-slop"])
         self.assertTrue((REPO_ROOT / "extras" / "landing-not-slop" / "skills" / "landing-not-slop"
                          / "SKILL.md").is_file())

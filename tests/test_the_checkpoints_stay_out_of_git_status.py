@@ -13,16 +13,16 @@ from __future__ import annotations
 
 from helpers import RepoCase, git
 
-from claude_bestpractice import gitpolicy, migrate, store, worktree
+from vibecode_bestway import gitpolicy, migrate, store, worktree
 
 REPAIR = "0077-hide-the-checkpoints"
 
 # What `worktree.hide` wrote up to 2.29.5, in its order: a clone upgraded from it has these and no more.
 OLD_RULES = (
-    "# claude-bestpractice: worktrees this plugin provisions\n/.claude/worktrees/\n"
-    "# claude-bestpractice: the task ledger\n/.claude/claude-bestpractice/plan/\n"
-    "# claude-bestpractice: the test reports\n/.claude/claude-bestpractice/test-reports/\n"
-    "# claude-bestpractice: the whole outputs\n/.claude/claude-bestpractice/out/\n"
+    "# vibecode-bestway: worktrees this plugin provisions\n/.claude/worktrees/\n"
+    "# vibecode-bestway: the task ledger\n/.claude/vibecode-bestway/plan/\n"
+    "# vibecode-bestway: the test reports\n/.claude/vibecode-bestway/test-reports/\n"
+    "# vibecode-bestway: the whole outputs\n/.claude/vibecode-bestway/out/\n"
 )
 
 
@@ -68,7 +68,7 @@ class TestAnUpgradedCloneIsRepaired(TheCheckpointsCase):
         self.assertNotIn("checkpoints", self.untracked())
         after = self.exclude.read_text(encoding="utf-8")
         self.assertTrue(after.startswith(before), "a line the clone had was changed")
-        self.assertEqual(1, after.count("/.claude/claude-bestpractice/checkpoints/"))
+        self.assertEqual(1, after.count("/.claude/vibecode-bestway/checkpoints/"))
 
     def test_it_says_nothing_the_second_time(self):
         migrate._REPAIRS[REPAIR][1](self.ctx())

@@ -1,6 +1,6 @@
 ---
 title: A dirty Stop runs the card's tests, and the whole suite runs where its answer is used
-paths: plugin/lib/claude_bestpractice/evidence.py,plugin/lib/claude_bestpractice/witness.py,plugin/bin/evidence-gate,plugin/lib/claude_bestpractice/safetynet.py
+paths: plugin/lib/vibecode_bestway/evidence.py,plugin/lib/vibecode_bestway/witness.py,plugin/bin/evidence-gate,plugin/lib/vibecode_bestway/safetynet.py
 date: 2026-12-01
 ---
 

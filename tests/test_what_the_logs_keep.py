@@ -16,7 +16,7 @@ from unittest import mock
 
 from helpers import RepoCase, git, stub_program
 
-from claude_bestpractice import board, evidence, plan, pullrequest, store
+from vibecode_bestway import board, evidence, plan, pullrequest, store
 
 DAY = 24 * 3600
 
@@ -192,7 +192,7 @@ class TestRecordsOfBranchesThatAreGone(LogCase):
 
     def test_git_not_answering_drops_nothing(self):
         self.a_record("green", "feat-gone")
-        with mock.patch("claude_bestpractice.gitctx.known_branches", return_value=None):
+        with mock.patch("vibecode_bestway.gitctx.known_branches", return_value=None):
             self.assertEqual(0, evidence.forget_gone_branches(self.ctx()))
 
 
@@ -200,9 +200,9 @@ class TestAskingForOneStateReadsOnlyIt(LogCase):
     def test_what_a_session_holds_is_answered_without_reading_finished_cards(self):
         ctx = self.ctx()
         for number in range(1, 6):
-            self.write(f".claude/claude-bestpractice/plan/done/{number:04d}-finished.md",
+            self.write(f".claude/vibecode-bestway/plan/done/{number:04d}-finished.md",
                        "---\ntitle: finished\nowner: s1\n---\n")
-        self.write(".claude/claude-bestpractice/plan/doing/0006-in-flight.md",
+        self.write(".claude/vibecode-bestway/plan/doing/0006-in-flight.md",
                    "---\ntitle: in flight\nowner: s1\n---\n")
         with mock.patch.object(plan, "_load", wraps=plan._load) as read:
             held = plan.load_all(ctx, plan.DOING)

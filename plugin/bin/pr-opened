@@ -63,13 +63,13 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "lib"))
 
 # An old copy's command runs the newest installed copy's instead, so a chat started
 # before an update is gated by the version on disk (decision 0102).
-from claude_bestpractice import upgrade as _upgrade  # noqa: E402
+from vibecode_bestway import upgrade as _upgrade  # noqa: E402
 
 _upgrade.handover(Path(__file__))
 
 # A batch with no edit, nearly every batch, has nothing here: it leaves before the library loads, which
 # was most of the 0.3 s each of 2,290 batches cost one Windows chat (decision 0197).
-from claude_bestpractice import quick  # noqa: E402
+from vibecode_bestway import quick  # noqa: E402
 
 
 
@@ -85,7 +85,7 @@ _RAW = quick.payload()
 if quick.batch_without_an_edit(_RAW) or quick.codex() and _a_shell_line_without_gh(_RAW):
     quick.silent()
 
-from claude_bestpractice import (  # noqa: E402
+from vibecode_bestway import (  # noqa: E402
     config,
     editcheck,
     founder,

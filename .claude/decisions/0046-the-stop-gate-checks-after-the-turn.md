@@ -1,6 +1,6 @@
 ---
 title: The Stop gate checks after the turn, and the founder can always write
-paths: plugin/hooks/hooks.json, plugin/bin/evidence-gate, plugin/lib/claude_bestpractice/hookio.py, plugin/lib/claude_bestpractice/founder.py
+paths: plugin/hooks/hooks.json, plugin/bin/evidence-gate, plugin/lib/vibecode_bestway/hookio.py, plugin/lib/vibecode_bestway/founder.py
 date: 2026-10-18
 ---
 

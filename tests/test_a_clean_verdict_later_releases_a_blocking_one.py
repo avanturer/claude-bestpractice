@@ -12,7 +12,7 @@ import time
 
 from test_a_review_counts_by_the_diff_it_names import BIG, BLOCKING, ReviewCase
 
-from claude_bestpractice import mergecheck, pullrequest
+from vibecode_bestway import mergecheck, pullrequest
 
 CLEAN = "Fixed.\nVERDICT: 0 blocking"
 

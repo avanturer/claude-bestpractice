@@ -1,6 +1,6 @@
 ---
 title: A merge waits for the chat's agents, and a spawn that never ran is not counted
-paths: plugin/lib/claude_bestpractice/subagents.py, plugin/lib/claude_bestpractice/pullrequest.py, plugin/lib/claude_bestpractice/sessions.py, plugin/bin/pre-tool, plugin/bin/pr-opened
+paths: plugin/lib/vibecode_bestway/subagents.py, plugin/lib/vibecode_bestway/pullrequest.py, plugin/lib/vibecode_bestway/sessions.py, plugin/bin/pre-tool, plugin/bin/pr-opened
 date: 2026-11-12
 ---
 

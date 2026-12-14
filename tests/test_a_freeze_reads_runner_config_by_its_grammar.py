@@ -17,7 +17,7 @@ from unittest import mock
 
 from helpers import RepoCase  # noqa: F401  (puts the plugin's library on the path)
 
-from claude_bestpractice import freeze
+from vibecode_bestway import freeze
 
 try:
     import tomllib  # noqa: F401

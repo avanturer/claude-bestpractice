@@ -27,7 +27,7 @@ import time
 
 import test_a_merge_is_judged_by_its_diff as judged
 
-from claude_bestpractice import pullrequest
+from vibecode_bestway import pullrequest
 
 BLOCKING = judged.TestTheReviewersVerdictHoldsTheMerge.BLOCKING
 

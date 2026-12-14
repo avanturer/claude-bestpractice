@@ -20,7 +20,7 @@ import test_closing_the_work as closing
 from helpers import git
 from test_closing_the_work import TreeCase
 
-from claude_bestpractice import pullrequest
+from vibecode_bestway import pullrequest
 
 
 class TestAMergedHeadGitNeverFetched(TreeCase):

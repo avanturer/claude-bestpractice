@@ -1,6 +1,6 @@
 ---
 title: A merge is judged by its own head and diff, and merges go one at a time
-paths: plugin/lib/claude_bestpractice/mergecheck.py, plugin/lib/claude_bestpractice/pullrequest.py, plugin/lib/claude_bestpractice/ci.py, plugin/bin/pre-tool, plugin/bin/pr-opened, plugin/bin/subagent-brief
+paths: plugin/lib/vibecode_bestway/mergecheck.py, plugin/lib/vibecode_bestway/pullrequest.py, plugin/lib/vibecode_bestway/ci.py, plugin/bin/pre-tool, plugin/bin/pr-opened, plugin/bin/subagent-brief
 date: 2026-11-29
 ---
 

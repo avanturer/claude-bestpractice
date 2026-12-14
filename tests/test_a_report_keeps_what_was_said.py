@@ -14,7 +14,7 @@ import sys
 
 from helpers import BIN, RepoCase
 
-from claude_bestpractice import defects, hookio, sessions
+from vibecode_bestway import defects, hookio, sessions
 
 
 class TestAReportKeepsWhatWasSaid(RepoCase):
@@ -36,9 +36,9 @@ class TestAReportKeepsWhatWasSaid(RepoCase):
 
     def test_the_issue_shows_the_gates_own_line_beside_it(self):
         defects.observed(self.ctx(), "word " * 100, "pre-tool",
-                         refused="claude-bestpractice: nothing on the board says this session")
+                         refused="vibecode-bestway: nothing on the board says this session")
         body = defects.body(defects.load(self.ctx())[0])
-        self.assertIn("```\nrefused: claude-bestpractice: nothing on the board", body)
+        self.assertIn("```\nrefused: vibecode-bestway: nothing on the board", body)
         self.assertIn("word " * 99, body)
 
     def test_the_cli_carries_the_refusal_this_session_was_given(self):
@@ -46,16 +46,16 @@ class TestAReportKeepsWhatWasSaid(RepoCase):
                                         "source": "startup", "cwd": str(self.repo)})
         sessions.touch(self.ctx(), hookio.compose_session_id("s1", str(self.repo)),
                        refusal={"at": 0, "calls": 0,
-                                "said": "claude-bestpractice: nothing on the board covers src/app.py"})
+                                "said": "vibecode-bestway: nothing on the board covers src/app.py"})
         # Its words name what was refused: one that names none carries none (#424-#435).
         proc = subprocess.run(
-            [sys.executable, str(BIN / "claude-bp-report"), "defect",
+            [sys.executable, str(BIN / "vbw-report"), "defect",
              "the gate refused src/app.py, which the card covers by its directory"],
             cwd=str(self.repo), capture_output=True, text=True, timeout=60,
             env={**os.environ, "CLAUDE_CODE_SESSION_ID": "s1"},
         )
         self.assertEqual(0, proc.returncode, proc.stdout + proc.stderr)
-        self.assertEqual("claude-bestpractice: nothing on the board covers src/app.py",
+        self.assertEqual("vibecode-bestway: nothing on the board covers src/app.py",
                          defects.load(self.ctx())[0]["refused"])
 
     def test_a_report_with_no_refusal_is_titled_as_what_went_wrong(self):
@@ -70,7 +70,7 @@ class TestAReportKeepsWhatWasSaid(RepoCase):
 
     def test_a_report_carrying_its_refusal_keeps_the_refusal_title(self):
         defects.observed(self.ctx(), "the gate refused a write the card covers", "pre-tool",
-                         refused="claude-bestpractice: nothing on the board says this session")
+                         refused="vibecode-bestway: nothing on the board says this session")
         report = defects.load(self.ctx())[0]
         self.assertTrue(defects.title(report).startswith("pre-tool refused wrongly: "))
         self.assertTrue(defects.body(report).startswith("`pre-tool` refused the wrong thing."))
@@ -80,12 +80,12 @@ class TestAReportKeepsWhatWasSaid(RepoCase):
         without are one report, counted twice, as they were before the titles parted."""
         what = "the gate refused a write the card covers"
         defects.observed(self.ctx(), what, "pre-tool")
-        defects.observed(self.ctx(), what, "pre-tool", refused="claude-bestpractice: refused X")
+        defects.observed(self.ctx(), what, "pre-tool", refused="vibecode-bestway: refused X")
         self.assertEqual([2], [r["seen"] for r in defects.load(self.ctx())])
 
     def test_outside_a_session_the_report_stands_alone(self):
         proc = subprocess.run(
-            [sys.executable, str(BIN / "claude-bp-report"), "defect",
+            [sys.executable, str(BIN / "vbw-report"), "defect",
              "the gate refused X, which the card covers by its directory"],
             cwd=str(self.repo), capture_output=True, text=True, timeout=60,
             env={key: value for key, value in os.environ.items()

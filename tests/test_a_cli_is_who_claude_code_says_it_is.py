@@ -26,14 +26,14 @@ from unittest import mock
 
 from helpers import LIB, RepoCase, session_record_for, sid
 
-from claude_bestpractice import claude_process, hostos, sessions, worktree
+from vibecode_bestway import claude_process, hostos, sessions, worktree
 
 # A Claude Code CLI as far as a hook can tell: it lists itself in the registry under the
 # conversation it is given ("" lists nothing), and runs the command it is given the way it
 # runs a hook, one shell down with its own pid as CLAUDE_PID.
 STANDS_IN = """
 import json, os, subprocess, sys
-from claude_bestpractice import claude_process
+from vibecode_bestway import claude_process
 session, command = sys.argv[1], sys.argv[2]
 if session:
     registry = claude_process.registry_dir()
@@ -56,7 +56,7 @@ print(json.dumps({"pid": os.getpid(), "out": done.stdout, "err": done.stderr}))
 
 # What a hook asks: the CLI it runs under, and how sure it is.
 ASKS = [sys.executable, "-c",
-        "from claude_bestpractice import sessions; print(*sessions.resolve_owner())"]
+        "from vibecode_bestway import sessions; print(*sessions.resolve_owner())"]
 
 
 def named(name: str, *argv: str) -> list[str]:
@@ -73,7 +73,7 @@ class ProcessCase(unittest.TestCase):
     def setUp(self) -> None:
         import tempfile
 
-        self.tmp = Path(tempfile.mkdtemp(prefix="claude-bp-cli-"))
+        self.tmp = Path(tempfile.mkdtemp(prefix="vbw-cli-"))
         self.addCleanup(hostos.remove_tree, self.tmp)
         self.config = self.tmp / "config"
         (self.tmp / "stands_in.py").write_text(STANDS_IN, encoding="utf-8")
@@ -312,7 +312,7 @@ class TestTheDoctorReadsTheRegistry(RegistryCase):
 
         from helpers import BIN
 
-        loader = importlib.machinery.SourceFileLoader("doctor_reads_cli", str(BIN / "claude-bp-doctor"))
+        loader = importlib.machinery.SourceFileLoader("doctor_reads_cli", str(BIN / "vbw-doctor"))
         spec = importlib.util.spec_from_loader(loader.name, loader)
         module = importlib.util.module_from_spec(spec)
         sys.modules[loader.name] = module

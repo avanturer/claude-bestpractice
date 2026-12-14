@@ -2,7 +2,7 @@
 
 The repository held 27 pytest tests in one folder and a large Vitest suite. The Stop gate's own
 `pytest` went red on branch A, and the test was fixed. On branch B, its CI green, `+merge` was
-refused over that record; `claude-bp verify` there ran nothing and named A. On A it ran pytest:
+refused over that record; `vbw verify` there ran nothing and named A. On A it ran pytest:
 `pytest passed 27 test(s), but this tree declares 1365`, UNVERIFIED, still on record.
 
 Two faults. The count a run of the gate's own is held to was taken over every language, so the
@@ -20,7 +20,7 @@ import time
 
 from helpers import BIN, RepoCase, git
 
-from claude_bestpractice import evidence, witness
+from vibecode_bestway import evidence, witness
 
 PYTHON_TESTS = 6
 VITEST_TESTS = 120
@@ -55,7 +55,7 @@ class MixedCase(RepoCase):
 
     def a_record_from_before(self) -> None:
         """The record 2.8.0 wrote for that run: its count taken over every language."""
-        path = self.repo / ".claude" / "claude-bestpractice" / evidence.RED_SUITE_FILE
+        path = self.repo / ".claude" / "vibecode-bestway" / evidence.RED_SUITE_FILE
         path.write_text(json.dumps({
             "command": ["pytest"], "path": "", "tree_hash": evidence.tree_hash(self.ctx()),
             "executed": PYTHON_TESTS, "declared": PYTHON_TESTS + VITEST_TESTS,
@@ -68,7 +68,7 @@ class MixedCase(RepoCase):
         return evidence._judge_witnessed(self.ctx(), seen, None, "")
 
     def verify(self) -> subprocess.CompletedProcess:
-        return subprocess.run([sys.executable, str(BIN / "claude-bp"), "verify"],
+        return subprocess.run([sys.executable, str(BIN / "vbw"), "verify"],
                               capture_output=True, text=True, cwd=str(self.repo), timeout=300)
 
     def shed(self, python: int = PYTHON_TESTS, vitest: int = VITEST_TESTS) -> None:
@@ -99,7 +99,7 @@ class TestAPytestRunIsHeldToTheTestsPytestRuns(MixedCase):
         """The record already on the founder's machine: it holds 2.8.0's count, and no repair
         rewrites it, so it is read as it was counted."""
         self.a_record_from_before()
-        self.assertIn("claude-bp verify", evidence.red_problem(self.ctx()),
+        self.assertIn("vbw verify", evidence.red_problem(self.ctx()),
                       "precondition: the refusal names a run, rather than no run clearing it")
         self.assertEqual(0, self.verify().returncode)
         self.assertIsNone(evidence.red(self.ctx()))

@@ -16,7 +16,7 @@ from __future__ import annotations
 
 from helpers import sid
 
-from claude_bestpractice import evidence, sessions, store
+from vibecode_bestway import evidence, sessions, store
 
 from test_gates import GateCase
 
@@ -116,7 +116,7 @@ class TestWhatTheOthersAreOwedStillHolds(GateCase):
     work none of them can see, the agents' included."""
 
     def test_work_no_card_names_is_still_put_on_one(self):
-        from claude_bestpractice import plan
+        from vibecode_bestway import plan
 
         self.a_red_suite()
         self.commit("the suite this repository runs")

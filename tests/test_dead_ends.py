@@ -14,7 +14,7 @@ import unittest
 
 from helpers import RepoCase, git, sid
 
-from claude_bestpractice import evidence, gitpolicy, plan, sessions
+from vibecode_bestway import evidence, gitpolicy, plan, sessions
 
 
 class TestStagingTheWholeTree(RepoCase):
@@ -76,7 +76,7 @@ class TestStagingTheWholeTree(RepoCase):
         which is the whole argument for taking them out of git (#219)."""
         plan.add(self.ctx(), "somebody else's card", paths=["src/theirs.py"], done_when="stated")
         foreign, _mine = gitpolicy.whose_work_is_in_the_way(self.ctx(), self.me)
-        self.assertTrue(any(".claude/claude-bestpractice/plan/" in path for path in foreign), foreign)
+        self.assertTrue(any(".claude/vibecode-bestway/plan/" in path for path in foreign), foreign)
 
     def test_a_clean_tree_refuses_nothing(self):
         self.a_sibling_holding("src/theirs.py")
@@ -163,7 +163,7 @@ class TestAFailingRunsOutputIsReadSafely(RepoCase):
         """A test about over-long names printed one; `is_file` raised ENAMETOOLONG out of a
         gate that fails closed, so every Stop said "gate failed (OSError ...)", the counter
         never moved, and the failure itself was never shown."""
-        from claude_bestpractice import sessions
+        from vibecode_bestway import sessions
 
         self.configure(require_task=False, manage_pull_requests=False)
         self.write("store.py", "def accepts(name):\n    return len(name) <= 255\n")
@@ -215,7 +215,7 @@ class TestTheInvariantIsChecked(unittest.TestCase):
         from helpers import BIN
 
         loader = importlib.machinery.SourceFileLoader(
-            "doctor_under_test", str(BIN / "claude-bp-doctor"))
+            "doctor_under_test", str(BIN / "vbw-doctor"))
         spec = importlib.util.spec_from_loader(loader.name, loader)
         module = importlib.util.module_from_spec(spec)
         sys.modules[loader.name] = module
@@ -235,8 +235,8 @@ class TestTheInvariantIsChecked(unittest.TestCase):
         """The bug this check found in itself on its first run: one alternation consumed the
         whole indented line, so the backticked command inside it never matched."""
         found = self.doctor()._runnable_in(
-            '  A GATE refused this; if it is wrong, `claude-bp-report defect "why"` files it.')
-        self.assertEqual(['claude-bp-report defect "why"'], found)
+            '  A GATE refused this; if it is wrong, `vbw-report defect "why"` files it.')
+        self.assertEqual(['vbw-report defect "why"'], found)
 
     def test_prose_alone_is_a_dead_end(self):
         found = self.doctor()._runnable_in(
@@ -244,7 +244,7 @@ class TestTheInvariantIsChecked(unittest.TestCase):
         self.assertEqual([], found)
 
     def test_a_program_that_is_not_installed_here_is_a_dead_end(self):
-        """#216, exactly: the refusal named `claude-bp database`, whose own command died on a
+        """#216, exactly: the refusal named `vbw database`, whose own command died on a
         missing `psql`. A command nobody can run is not an exit."""
         found = self.doctor()._runnable_in("run `definitely-not-a-real-runner --fix` first")
         self.assertEqual([], found)
@@ -260,7 +260,7 @@ class TestTheSweepIsJudgedWhereItWouldRun(RepoCase):
     gate the very thing #220 is about, one level down."""
 
     def test_a_session_in_its_own_tree_is_not_refused_over_the_shared_checkout(self):
-        from claude_bestpractice import worktree
+        from vibecode_bestway import worktree
 
         me = sid(self.repo, "mine")
         them = sid(self.repo, "theirs")
@@ -286,7 +286,7 @@ class TestTheFinishPutsUnclaimedFilesOnACard(RepoCase):
 
     def test_the_finish_demands_no_card_and_files_one(self):
         """Decision 0144: the finish puts the files on a card instead of printing commands."""
-        from claude_bestpractice import plan
+        from vibecode_bestway import plan
 
         self.run_hook("session-start", {"session_id": "s1", "hook_event_name": "SessionStart"})
         self.write("src/billing.py", "TOTAL = 1\n")

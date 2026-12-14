@@ -1,6 +1,6 @@
 ---
 title: What regrows is read off the mark its producing tool leaves, and a folder's name is data
-paths: plugin/lib/claude_bestpractice/worktree.py
+paths: plugin/lib/vibecode_bestway/worktree.py
 date: 2026-11-30
 ---
 

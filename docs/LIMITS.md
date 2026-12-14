@@ -125,7 +125,7 @@ Treat macOS and Windows as unverified until someone reports back.
 ## How to check any of this yourself
 
 Every claim above is reproducible in a scratch repository in under a minute. The gate is
-`plugin/bin/evidence-gate`; it reads a JSON event on stdin. `claude-bp doctor` proves the
+`plugin/bin/evidence-gate`; it reads a JSON event on stdin. `vbw doctor` proves the
 gates fire by attempting known-bad actions rather than by reading configuration — but note
 that it builds its own fixture repository, so it tells you the gates work, not that they
 work in *your* repository.

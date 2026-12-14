@@ -1,6 +1,6 @@
 ---
 title: The local trunk follows a merge the gate let through
-paths: plugin/lib/claude_bestpractice/worktree.py, plugin/lib/claude_bestpractice/pullrequest.py, plugin/bin/pr-opened
+paths: plugin/lib/vibecode_bestway/worktree.py, plugin/lib/vibecode_bestway/pullrequest.py, plugin/bin/pr-opened
 date: 2026-12-05
 ---
 

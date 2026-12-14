@@ -1,6 +1,6 @@
 ---
 title: After a review came back, the next one reads what changed
-paths: plugin/lib/claude_bestpractice/mergecheck.py,plugin/bin/subagent-brief,plugin/agents/independent-reviewer.md
+paths: plugin/lib/vibecode_bestway/mergecheck.py,plugin/bin/subagent-brief,plugin/agents/independent-reviewer.md
 date: 2026-12-01
 ---
 

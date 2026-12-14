@@ -1,6 +1,6 @@
 ---
 title: A review finding shown to the founder is theirs to merge past
-paths: plugin/lib/claude_bestpractice/pullrequest.py, plugin/bin/pre-tool
+paths: plugin/lib/vibecode_bestway/pullrequest.py, plugin/bin/pre-tool
 date: 2026-10-30
 ---
 

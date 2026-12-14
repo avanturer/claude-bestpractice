@@ -1,6 +1,6 @@
 ---
 title: A red record is cleared by a run the plugin watches, and one can be asked for
-paths: plugin/lib/claude_bestpractice/evidence.py, plugin/bin/claude-bp
+paths: plugin/lib/vibecode_bestway/evidence.py, plugin/bin/vbw
 date: 2026-11-01
 ---
 

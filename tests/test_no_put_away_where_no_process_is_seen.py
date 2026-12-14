@@ -9,7 +9,7 @@ from unittest import mock
 from helpers import RepoCase, git  # noqa: F401  (RepoCase sets up sys.path for the plugin library)
 from test_a_merged_tree_is_salvaged_on_its_own import PutAwayCase
 
-from claude_bestpractice import hostos, worktree
+from vibecode_bestway import hostos, worktree
 
 ON_ITS_OWN = "on its own within the hour"
 

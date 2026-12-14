@@ -1,6 +1,6 @@
 ---
 title: A clone's trees are made one at a time, and worktree-create answers with a path or a reason
-paths: plugin/bin/worktree-create, plugin/lib/claude_bestpractice/worktree.py
+paths: plugin/bin/worktree-create, plugin/lib/vibecode_bestway/worktree.py
 date: 2026-11-20
 ---
 

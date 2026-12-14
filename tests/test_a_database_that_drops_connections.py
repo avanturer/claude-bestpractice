@@ -17,7 +17,7 @@ from unittest import mock
 from helpers import RepoCase
 from test_a_busy_machine import BROKEN_SETUP, PASSING, GateRunCase
 
-from claude_bestpractice import evidence, hostos, migrate, store, witness
+from vibecode_bestway import evidence, hostos, migrate, store, witness
 
 # A fixture whose server drops the connection every time it is asked, as libpq says it.
 DROPPED = '''import pytest

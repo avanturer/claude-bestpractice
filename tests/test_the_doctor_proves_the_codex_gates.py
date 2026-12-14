@@ -1,4 +1,4 @@
-"""`claude-bp doctor --host=codex` proves the gates of `plugin/hooks/codex.json` as Codex runs them.
+"""`vbw doctor --host=codex` proves the gates of `plugin/hooks/codex.json` as Codex runs them.
 
 What the founder relies on: every handler Codex would run is run, from its own command line, and
 reported by its event and gate; a gate that answers in a shape Codex 0.177.4 refuses (a failed
@@ -23,7 +23,7 @@ from pathlib import Path
 from helpers import BIN, REPO_ROOT
 
 FIXTURES = REPO_ROOT / "tests" / "fixtures" / "codex"
-_LOADER = importlib.machinery.SourceFileLoader("doctor_for_codex", str(BIN / "claude-bp-doctor"))
+_LOADER = importlib.machinery.SourceFileLoader("doctor_for_codex", str(BIN / "vbw-doctor"))
 doctor = importlib.util.module_from_spec(importlib.util.spec_from_loader(_LOADER.name, _LOADER))
 sys.modules[_LOADER.name] = doctor
 _LOADER.exec_module(doctor)
@@ -44,7 +44,7 @@ class TestTheDoctorRunsEveryCodexGate(unittest.TestCase):
         home.mkdir()
         made = scratch / "tmp"
         made.mkdir()
-        proc = subprocess.run([sys.executable, str(BIN / "claude-bp"), "doctor", "--host=codex"],
+        proc = subprocess.run([sys.executable, str(BIN / "vbw"), "doctor", "--host=codex"],
                               capture_output=True, text=True, timeout=600, check=False,
                               env={**os.environ, "HOME": str(home), "TMPDIR": str(made)})
         said = proc.stdout

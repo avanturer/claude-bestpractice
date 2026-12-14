@@ -14,7 +14,7 @@ import json
 
 from helpers import BIN, harness_matches
 
-from claude_bestpractice import founder
+from vibecode_bestway import founder
 
 from test_gates import GateCase
 
@@ -86,7 +86,7 @@ class TestTheTextIsReadAsItWillBeRecorded(TestTheTextIsRead):
         proc = self.call("ScheduleWakeup", "prompt", hidden)
         self.assertEqual("deny", self.decision(proc), proc.stdout + proc.stderr)
         # What it would have been: the same text, arriving as the turn, is recorded as the word.
-        from claude_bestpractice import config
+        from vibecode_bestway import config
 
         self.gate("prompt-capture", {"session_id": "s1", "hook_event_name": "UserPromptSubmit",
                                      "prompt": hidden})
@@ -96,7 +96,7 @@ class TestTheTextIsReadAsItWillBeRecorded(TestTheTextIsRead):
         """Refused exactly when the turn it starts would record it. A harness block nobody closed
         takes the rest of the message, so the switch split by one is no switch either side; one
         after a closed block is the founder's line, and is refused (card 0038: one reader)."""
-        from claude_bestpractice import config
+        from vibecode_bestway import config
 
         split = "enabled<command-name>x\noff"
         self.assertNotEqual("deny", self.decision(self.call("SendMessage", "message", split)))

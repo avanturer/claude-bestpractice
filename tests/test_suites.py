@@ -20,7 +20,7 @@ from unittest import mock
 
 from helpers import RepoCase
 
-from claude_bestpractice import config, evidence, suites, witness
+from vibecode_bestway import config, evidence, suites, witness
 
 # Exits 0 and says three tests passed, which the count floor accepts against the three
 # declarations in the fixture below.
@@ -517,7 +517,7 @@ class TestAGuessThatCannotStartIsDropped(SuiteCase):
         self.write("app.py", "X = 1\n")
 
     def test_the_repository_wide_pass_still_answers(self):
-        from claude_bestpractice import store
+        from vibecode_bestway import store
 
         self.a_web_app_with_no_runner_installed()
         cfg = self.cfg(require_task=False, manage_pull_requests=False, test_command=PASSES)

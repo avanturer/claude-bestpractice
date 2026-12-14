@@ -6,7 +6,7 @@ was claimed; the founder asked a question in passing — «а ты же всё �
 that question and asked for it to be reverted. In the other, the gate quoted the session's
 first message as the task, three compactions and one claimed card later.
 
-Driven through the real hooks: `prompt-capture` for what the founder says, `claude-bp-plan`
+Driven through the real hooks: `prompt-capture` for what the founder says, `vbw-plan`
 for the card, `evidence-gate` for the verdict.
 """
 
@@ -18,7 +18,7 @@ import time
 
 from helpers import BIN, sid
 
-from claude_bestpractice import plan, sessions
+from vibecode_bestway import plan, sessions
 
 from test_gates import JUNIT_PASS, GateCase
 
@@ -33,11 +33,11 @@ class TheCase(GateCase):
                                             "prompt": prompt})
 
     def plan_cli(self, *args: str) -> subprocess.CompletedProcess:
-        """`claude-bp-plan` as the session runs it: the harness's session id in the env."""
+        """`vbw-plan` as the session runs it: the harness's session id in the env."""
         import os
 
         return subprocess.run(
-            [sys.executable, str(BIN / "claude-bp-plan"), *args],
+            [sys.executable, str(BIN / "vbw-plan"), *args],
             capture_output=True, text=True, cwd=str(self.repo), timeout=60,
             env={**os.environ, "CLAUDE_CODE_SESSION_ID": "s1"},
         )

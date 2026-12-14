@@ -12,7 +12,7 @@ from __future__ import annotations
 from helpers import git
 from test_sweep_offers_salvage_only_where_it_takes import DetachedCase
 
-from claude_bestpractice import worktree
+from vibecode_bestway import worktree
 
 
 class TestTheSweepAdviceWorks(DetachedCase):
@@ -68,5 +68,5 @@ class TestTheTypedRemovalNamesTheSwitchFirst(DetachedCase):
 
         said = self.refusal(tree)
 
-        self.assertIn("claude-bp sweep --salvage <dir>", said)
+        self.assertIn("vbw sweep --salvage <dir>", said)
         self.assertNotIn("switch -c", said)

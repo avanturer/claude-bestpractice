@@ -7,7 +7,7 @@ founder — the thing that can close that gap.
 
 The frame these tests pin is undocumented: it comes from the CLI's own `[uds-messaging]`
 log line. That is exactly why it is asserted byte for byte here and proved again by
-`claude-bp-doctor`. If a future release changes it, this goes red rather than the channel
+`vbw-doctor`. If a future release changes it, this goes red rather than the channel
 going quietly dead.
 """
 
@@ -27,7 +27,7 @@ from unittest import mock
 
 from helpers import BIN, RepoCase, session_record_for, sid
 
-from claude_bestpractice import hostos, inbox, sessions
+from vibecode_bestway import hostos, inbox, sessions
 
 
 class Listener:
@@ -260,7 +260,7 @@ class TestTheQueue(RepoCase):
         self.assertEqual(1, told)
 
     def ctx_at(self, tree):
-        from claude_bestpractice.gitctx import resolve
+        from vibecode_bestway.gitctx import resolve
 
         return resolve(tree)
 
@@ -302,10 +302,10 @@ class TestItNeverCostsTheFounderATurn(RepoCase):
 class TestAReindexDoesNotEatTheQueue(RepoCase):
     def test_an_undelivered_note_survives_a_purge(self):
         """Tier B is described as derived, and a queued note is not: the lease conflict
-        that produced it happened at a moment no rescan can reconstruct. `claude-bp
+        that produced it happened at a moment no rescan can reconstruct. `vbw
         reindex` wiping it would be silent and permanent, which is the failure the carried
         list already exists to prevent."""
-        from claude_bestpractice import store
+        from vibecode_bestway import store
 
         ctx = self.ctx()
         inbox.post(ctx, "peer", "another session is blocked on src/a.py")
@@ -376,12 +376,12 @@ class TestAQuestionIsAnObligation(RepoCase):
     """
 
     def ask(self, to: str = "them", frm: str = "me", text: str = "are you still in schemas.py?"):
-        from claude_bestpractice import inbox
+        from vibecode_bestway import inbox
 
         return inbox.ask(self.ctx(), to, text, sender=frm)
 
     def open_for(self, who: str = "them"):
-        from claude_bestpractice import inbox
+        from vibecode_bestway import inbox
 
         return inbox.open_asks(self.ctx(), who)
 
@@ -390,7 +390,7 @@ class TestAQuestionIsAnObligation(RepoCase):
         self.assertEqual(1, len(self.open_for()))
 
     def test_answering_closes_it(self):
-        from claude_bestpractice import inbox
+        from vibecode_bestway import inbox
 
         got = self.ask()
         self.assertTrue(got, "the ask was not queued at all")
@@ -398,7 +398,7 @@ class TestAQuestionIsAnObligation(RepoCase):
         self.assertEqual([], self.open_for())
 
     def test_the_answer_reaches_the_one_who_asked(self):
-        from claude_bestpractice import inbox
+        from vibecode_bestway import inbox
 
         got = self.ask()
         inbox.answer(self.ctx(), "them", got, "committed, take it")
@@ -406,14 +406,14 @@ class TestAQuestionIsAnObligation(RepoCase):
         self.assertTrue(any("committed, take it" in t for t in said), said)
 
     def test_answering_something_nobody_asked_changes_nothing(self):
-        from claude_bestpractice import inbox
+        from vibecode_bestway import inbox
 
         self.ask()
         self.assertFalse(inbox.answer(self.ctx(), "them", "deadbeef", "sure"))
         self.assertEqual(1, len(self.open_for()))
 
     def test_an_empty_answer_is_not_an_answer(self):
-        from claude_bestpractice import inbox
+        from vibecode_bestway import inbox
 
         got = self.ask()
         self.assertFalse(inbox.answer(self.ctx(), "them", got, "   "))
@@ -422,7 +422,7 @@ class TestAQuestionIsAnObligation(RepoCase):
     def test_a_fact_is_not_an_ask(self):
         """`post` must not start holding turns — most of what this channel carries is a
         fact nobody has to reply to."""
-        from claude_bestpractice import inbox
+        from vibecode_bestway import inbox
 
         inbox.post(self.ctx(), "them", "the suite is RED on main", sender="me")
         self.assertEqual([], self.open_for())
@@ -431,12 +431,12 @@ class TestAQuestionIsAnObligation(RepoCase):
 class TestOurOwnFactIsNotTheRecipientsTask(RepoCase):
     """A fact arrives as a user turn, and the prompt reader reads user turns.
 
-    `[claude-bestpractice] another session is blocked on store.py…` is long and it names a
+    `[vibecode-bestway] another session is blocked on store.py…` is long and it names a
     path, so it cleared every test for a statement of work: the note became the recipient's
     task, was quoted back by every drift refusal, named their branch, and added ITS paths to
     their allowed scope. The same defect as #106, #118 and #166 — through the one door this
     plugin built for itself, because its two voice markers had drifted apart by one
-    character: `[claude-bestpractice]` against `claude-bestpractice:`.
+    character: `[vibecode-bestway]` against `vibecode-bestway:`.
     """
 
     def deliver(self, text: str):
@@ -448,12 +448,12 @@ class TestOurOwnFactIsNotTheRecipientsTask(RepoCase):
         )
 
     def record(self):
-        from claude_bestpractice import sessions
+        from vibecode_bestway import sessions
 
         return sessions.get(self.ctx(), sid(self.repo, "s1"))
 
     def test_a_delivered_fact_never_becomes_the_task(self):
-        from claude_bestpractice import inbox
+        from vibecode_bestway import inbox
 
         self.write("store.py", "x = 1\n")
         self.deliver("перепиши store.py так, чтобы запись была атомарной")
@@ -465,7 +465,7 @@ class TestOurOwnFactIsNotTheRecipientsTask(RepoCase):
 
     def test_it_is_not_the_task_of_a_session_that_has_none_either(self):
         """The blank-board fallback keeps «Делай» over nothing. It must not keep ours."""
-        from claude_bestpractice import inbox
+        from vibecode_bestway import inbox
 
         self.deliver(f"{inbox.PREFIX} the suite is RED on main, and you are branched off it")
         self.assertEqual("", self.record().task_statement)
@@ -479,7 +479,7 @@ class TestOurOwnFactIsNotTheRecipientsTask(RepoCase):
         note is exactly the defect this class exists to prevent, re-entered through a
         rename. Every marker, not just the current one, or the next rename repeats this.
         """
-        from claude_bestpractice import inbox
+        from vibecode_bestway import inbox
 
         self.write("store.py", "x = 1\n")
         for marker in inbox.MARKERS:
@@ -494,13 +494,13 @@ class TestOurOwnFactIsNotTheRecipientsTask(RepoCase):
         The sender is already named there, so every column this marker takes is a column
         of the fact the founder does not see without expanding.
         """
-        from claude_bestpractice import inbox
+        from vibecode_bestway import inbox
 
         self.assertLessEqual(len(inbox.PREFIX), 12)
         self.assertEqual(inbox.PREFIX, inbox.MARKERS[0], "the writer emits the newest marker")
 
     def test_the_channel_says_what_it_carried(self):
-        from claude_bestpractice import inbox
+        from vibecode_bestway import inbox
 
         ctx = self.ctx()
         inbox.post(ctx, "them", "the suite is RED on main", sender="me")

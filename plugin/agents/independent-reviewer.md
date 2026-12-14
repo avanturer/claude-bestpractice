@@ -30,7 +30,7 @@ callers" or "safe to rename" needs a search by name that covers the whole reposi
 ## Method
 
 1. **Read the spec first**: the founder's own words, which the brief hands you, and the spec
-   with its numbered criteria, which is the card's body: `claude-bp-plan show <card>` prints
+   with its numbered criteria, which is the card's body: `vbw-plan show <card>` prints
    it, for the card the brief or the prompt names. Check the change against the
    words, not only against the criteria: a criterion that misreads them is a finding, and so is
    a change that is correct but unrelated. You are never given the implementer's report.
@@ -109,7 +109,7 @@ Findings first, ranked by damage. For each: the file and line, the specific fail
 and the input or condition that triggers it; a finding about callers names the search that
 found them. Then one line: `VERDICT: <n> blocking on
 <id>, <n> worth fixing`, where `<id>` is the current diff your brief names, the diff of the
-tree it names. Sent to read another tree, run `claude-bp diff-id` in that tree and name the id it
+tree it names. Sent to read another tree, run `vbw diff-id` in that tree and name the id it
 prints instead. Write the id only when you read that diff; a review of a plan or a design writes `VERDICT: <n> blocking`
 with no id, and counts for no merge.
 

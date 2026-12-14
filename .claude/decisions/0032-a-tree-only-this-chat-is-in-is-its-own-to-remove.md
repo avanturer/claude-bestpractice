@@ -1,6 +1,6 @@
 ---
 title: A tree only this chat is in is its own to remove, where no pid can tell
-paths: plugin/bin/pre-tool, plugin/lib/claude_bestpractice/gitpolicy.py, plugin/lib/claude_bestpractice/sessions.py
+paths: plugin/bin/pre-tool, plugin/lib/vibecode_bestway/gitpolicy.py, plugin/lib/vibecode_bestway/sessions.py
 date: 2026-10-09
 ---
 

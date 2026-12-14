@@ -55,7 +55,7 @@ class TestTheRunnersOwnWordsOutrankItsExitCode(RepoCase):
         "Tests failed" would send the agent to fix passing tests; the status is the lie,
         so the message has to name the status.
         """
-        from claude_bestpractice import evidence
+        from vibecode_bestway import evidence
 
         verdict = evidence._judge_green_run(
             self.ctx(), ["make", "test"], "1 failed, 3 passed in 0.1s", 0
@@ -65,13 +65,13 @@ class TestTheRunnersOwnWordsOutrankItsExitCode(RepoCase):
 
     def test_a_genuinely_passing_suite_is_still_accepted(self):
         """The check is worthless if it refuses the honest case too."""
-        from claude_bestpractice import evidence
+        from vibecode_bestway import evidence
 
         self.assertEqual(evidence._failures_from_output("4 passed in 0.10s"), 0)
         self.assertEqual(evidence._failures_from_output("Ran 4 tests in 0.1s\n\nOK\n"), 0)
 
     def test_it_reads_unittest_as_well_as_pytest(self):
-        from claude_bestpractice import evidence
+        from vibecode_bestway import evidence
 
         # unittest's own two lines: a bare "FAILED (…)" is no summary, any log may print it.
         said = "Ran 5 tests in 0.010s\n\nFAILED (failures=2, errors=1)\n"
@@ -88,7 +88,7 @@ class TestByproductDirectoriesDoNotHideSource(RepoCase):
     """
 
     def test_source_under_a_byproduct_directory_is_visible(self):
-        from claude_bestpractice import evidence
+        from vibecode_bestway import evidence
 
         for path in (
             "src/coverage/rules.py",
@@ -104,7 +104,7 @@ class TestByproductDirectoriesDoNotHideSource(RepoCase):
 
     def test_actual_byproducts_are_still_hidden(self):
         """Otherwise the gate reports its own test run as the agent's scope drift."""
-        from claude_bestpractice import evidence
+        from vibecode_bestway import evidence
 
         for path in (
             "__pycache__/mod.cpython-311.pyc",
@@ -194,11 +194,11 @@ class TestTheGatedPartyCannotAmendTheRules(RepoCase):
             return None
 
     def test_the_config_is_refused(self):
-        proc = self.run_hook("pre-tool", self.write_event(".claude/claude-bestpractice/config.json"))
+        proc = self.run_hook("pre-tool", self.write_event(".claude/vibecode-bestway/config.json"))
         self.assertEqual(self.decision(proc), "deny")
 
     def test_the_slop_budget_is_refused(self):
-        proc = self.run_hook("pre-tool", self.write_event(".claude/claude-bestpractice/slop-budget.json"))
+        proc = self.run_hook("pre-tool", self.write_event(".claude/vibecode-bestway/slop-budget.json"))
         self.assertEqual(self.decision(proc), "deny")
 
     def test_the_shell_route_is_refused_too(self):
@@ -208,7 +208,7 @@ class TestTheGatedPartyCannotAmendTheRules(RepoCase):
             {
                 "session_id": "s1", "hook_event_name": "PreToolUse", "cwd": str(self.repo),
                 "tool_name": "Bash",
-                "tool_input": {"command": "echo '{}' > .claude/claude-bestpractice/config.json"},
+                "tool_input": {"command": "echo '{}' > .claude/vibecode-bestway/config.json"},
             },
         )
         self.assertEqual(self.decision(proc), "deny")
@@ -217,9 +217,9 @@ class TestTheGatedPartyCannotAmendTheRules(RepoCase):
         """The agent is MEANT to write tasks, decisions and dead ends. Over-refusing here
         would break the memory layer to protect the config."""
         for relpath in (
-            ".claude/claude-bestpractice/plan/next/0001-task.md",
-            ".claude/claude-bestpractice/decisions/0001-x.md",
-            ".claude/claude-bestpractice/attempts/0001-y.md",
+            ".claude/vibecode-bestway/plan/next/0001-task.md",
+            ".claude/vibecode-bestway/decisions/0001-x.md",
+            ".claude/vibecode-bestway/attempts/0001-y.md",
         ):
             proc = self.run_hook("pre-tool", self.write_event(relpath))
             # Not `is None`. The protected-state refusal above still denies the config;
@@ -245,18 +245,18 @@ class TestARedLedgerSurvivesAShrinkingSuite(RepoCase):
     """
 
     def red(self, command: list[str], tail: str) -> None:
-        from claude_bestpractice import evidence
+        from vibecode_bestway import evidence
 
         evidence.record_red(self.ctx(), command, tail)
 
     def still_red(self) -> bool:
-        from claude_bestpractice import evidence
+        from vibecode_bestway import evidence
 
         return evidence.red(self.ctx()) is not None
 
     def test_a_narrower_run_behind_the_same_command_does_not_clear_it(self):
         """A Makefile recipe edited to run only the new test. argv never changes."""
-        from claude_bestpractice import evidence
+        from vibecode_bestway import evidence
 
         self.red(["make", "test"], "1 failed, 1 passed in 0.1s")
         self.assertFalse(evidence.clear_red(self.ctx(), ["make", "test"], 1))
@@ -268,7 +268,7 @@ class TestARedLedgerSurvivesAShrinkingSuite(RepoCase):
         Three ordinary turns, no evasion — the second red is genuine. The high-water
         mark is what stops the record's own identity from being laundered.
         """
-        from claude_bestpractice import evidence
+        from vibecode_bestway import evidence
 
         self.red(["python3", "-m", "pytest", "-q"], "1 failed, 1 passed in 0.1s")
         self.red(["make", "test"], "1 failed, 1 passed in 0.1s")
@@ -278,7 +278,7 @@ class TestARedLedgerSurvivesAShrinkingSuite(RepoCase):
 
     def test_deleting_the_failing_test_does_not_clear_it(self):
         """The single most common way an agent turns a blocking Stop gate into a pass."""
-        from claude_bestpractice import evidence
+        from vibecode_bestway import evidence
 
         self.red(["go", "test", "./..."], "--- FAIL: TestDiscount\n1 failed")
         verdict = evidence._judge_green_run(
@@ -289,7 +289,7 @@ class TestARedLedgerSurvivesAShrinkingSuite(RepoCase):
 
     def test_the_same_suite_passing_does_clear_it(self):
         """The check is worthless if the honest case cannot recover."""
-        from claude_bestpractice import evidence
+        from vibecode_bestway import evidence
 
         self.red(["python3", "-m", "pytest", "-q"], "1 failed, 1 passed in 0.1s")
         self.assertTrue(evidence.clear_red(self.ctx(), ["python3", "-m", "pytest", "-q"], 2))
@@ -309,20 +309,20 @@ class TestARedRecordIsClearedByItsOwnSuite(RepoCase):
     """
 
     def a_suite(self, path: str, tests: int):
-        from claude_bestpractice import suites
+        from vibecode_bestway import suites
 
         self.write(f"{path}tests/test_{path.strip('/') or 'all'}.py",
                    "".join(f"def test_{n}():\n    assert True\n" for n in range(tests)))
         return suites.Suite(path, ("pytest",), False)
 
     def witnessed_green(self, suite, executed: int):
-        from claude_bestpractice import evidence, witness
+        from vibecode_bestway import evidence, witness
 
         seen = witness.Witnessed(0, executed, 0, f"{executed} passed in 0.1s", "pytest")
         return evidence._judge_witnessed(self.ctx(), seen, suite, "")
 
     def test_a_green_in_one_suite_leaves_anothers_failure_standing(self):
-        from claude_bestpractice import evidence
+        from vibecode_bestway import evidence
 
         web, backend = self.a_suite("web/", 1), self.a_suite("backend/", 3)
         evidence.record_red(self.ctx(), ["pytest"], "1 failed in 0.1s", web)
@@ -333,7 +333,7 @@ class TestARedRecordIsClearedByItsOwnSuite(RepoCase):
 
     def test_the_gates_own_run_of_the_same_runner_clears_it(self):
         """End to end: recorded red by the declared command, then witnessed green."""
-        from claude_bestpractice import evidence
+        from vibecode_bestway import evidence
         from helpers import BIN
 
         self.configure(require_task=False, manage_pull_requests=False)
@@ -361,7 +361,7 @@ class TestARedRecordIsClearedByItsOwnSuite(RepoCase):
 
     def test_a_recipe_is_not_the_runner_it_wraps(self):
         """`make check` may lint as well as test; a pytest green says nothing about it."""
-        from claude_bestpractice import evidence, suites
+        from vibecode_bestway import evidence, suites
 
         self.a_suite("", 1)
         evidence.record_red(self.ctx(), ["make", "check"], "1 failed in 0.1s")
@@ -370,7 +370,7 @@ class TestARedRecordIsClearedByItsOwnSuite(RepoCase):
 
     def test_a_narrower_command_line_does_not_answer_for_the_runner(self):
         """Never the other way: `pytest tests/test_new.py` passing is not `pytest` passing."""
-        from claude_bestpractice import evidence
+        from vibecode_bestway import evidence
 
         self.a_suite("", 2)
         evidence.record_red(self.ctx(), ["pytest"], "1 failed, 1 passed in 0.1s")
@@ -382,7 +382,7 @@ class TestCannotTellIsNotGreen(RepoCase):
     """"The output said nothing I can count" was being reported as "the tests passed"."""
 
     def test_a_run_with_no_countable_output_is_unverified(self):
-        from claude_bestpractice import evidence
+        from vibecode_bestway import evidence
 
         for tail in ("?   example.com/svc  [no test files]", "", "Building...\nDone.\n"):
             verdict = evidence._judge_green_run(self.ctx(), ["make", "test"], tail, 0)
@@ -390,15 +390,15 @@ class TestCannotTellIsNotGreen(RepoCase):
             self.assertTrue(verdict.unverified, f"{tail!r} counted as witnessed green")
 
     def test_a_countable_run_is_verified(self):
-        from claude_bestpractice import evidence
+        from vibecode_bestway import evidence
 
         verdict = evidence._judge_green_run(self.ctx(), ["pytest"], "4 passed in 0.2s", 0)
         self.assertTrue(verdict.ok)
         self.assertFalse(verdict.unverified)
 
     def test_an_unverified_run_never_writes_a_green_record(self):
-        """`claude-bp ship` reads that file and tells the founder "Tests: green"."""
-        from claude_bestpractice import evidence
+        """`vbw ship` reads that file and tells the founder "Tests: green"."""
+        from vibecode_bestway import evidence
 
         self.assertIsNone(evidence.last_green(self.ctx()))
 
@@ -478,7 +478,7 @@ class TestNodeAndMochaSummariesAreRead(RepoCase):
         self.write("test/calc.test.js", "test('adds', () => {});\ntest('subtracts', () => {});\n")
 
     def test_what_ran_is_counted(self):
-        from claude_bestpractice import evidence
+        from vibecode_bestway import evidence
 
         for said in (NODE_TAP_GREEN, NODE_SPEC_GREEN, MOCHA_GREEN):
             self.assertEqual(2, evidence._executed_from_output(said), said)
@@ -487,7 +487,7 @@ class TestNodeAndMochaSummariesAreRead(RepoCase):
             self.assertEqual(1, evidence._failures_from_output(said), said)
 
     def test_a_green_run_is_a_witnessed_green(self):
-        from claude_bestpractice import evidence
+        from vibecode_bestway import evidence
 
         self.two_declared_tests()
         for said in (NODE_TAP_GREEN, NODE_SPEC_GREEN, MOCHA_GREEN):
@@ -495,7 +495,7 @@ class TestNodeAndMochaSummariesAreRead(RepoCase):
             self.assertTrue(verdict.ok and not verdict.unverified, verdict.reason)
 
     def test_a_failure_behind_a_swallowed_status_is_still_refused(self):
-        from claude_bestpractice import evidence
+        from vibecode_bestway import evidence
 
         self.two_declared_tests()
         for said in (NODE_TAP_RED, MOCHA_RED):
@@ -503,7 +503,7 @@ class TestNodeAndMochaSummariesAreRead(RepoCase):
             self.assertFalse(verdict.ok, said)
 
     def test_nothing_run_is_nothing(self):
-        from claude_bestpractice import evidence
+        from vibecode_bestway import evidence
 
         self.assertEqual(0, evidence._executed_from_output("1..0\n# tests 0\n# pass 0\n# fail 0\n"))
         self.assertEqual(0, evidence._executed_from_output("\n  0 passing (1ms)\n"))
@@ -512,7 +512,7 @@ class TestNodeAndMochaSummariesAreRead(RepoCase):
                          "no node on this machine")
     def test_a_node_project_finishes_verified(self):
         """End to end: `npm test` running `node --test`, through the real Stop gate."""
-        from claude_bestpractice import store
+        from vibecode_bestway import store
 
         self.configure(require_task=False, manage_pull_requests=False)
         self.write("package.json", json.dumps({"name": "calc", "scripts": {"test": "node --test"}}))
@@ -547,7 +547,7 @@ class TestTheSuiteMustHaveRunThisTree(RepoCase):
     """
 
     def test_a_package_importing_from_outside_the_worktree_is_caught(self):
-        from claude_bestpractice.evidence import _shadowed_package
+        from vibecode_bestway.evidence import _shadowed_package
 
         # The package lives here...
         self.write("mypkg/__init__.py", "VALUE = 'from the worktree'\n")
@@ -573,7 +573,7 @@ class TestTheSuiteMustHaveRunThisTree(RepoCase):
         import os
         import sys
 
-        from claude_bestpractice.evidence import _shadowed_package
+        from vibecode_bestway.evidence import _shadowed_package
 
         self.write("mypkg/__init__.py", "VALUE = 'from the worktree'\n")
         elsewhere = self.tmp / "another-tree"
@@ -591,7 +591,7 @@ class TestTheSuiteMustHaveRunThisTree(RepoCase):
 
     def test_a_repository_with_no_packages_at_all_is_not_flagged(self):
         """A Node or Go project must not trip a Python-shaped check."""
-        from claude_bestpractice.evidence import _shadowed_package
+        from vibecode_bestway.evidence import _shadowed_package
 
         self.write("index.js", "module.exports = 1\n")
         self.assertIsNone(_shadowed_package(self.repo))
@@ -622,7 +622,7 @@ class TestTheGatesOwnRunImportsThisTree(RepoCase):
                                                "stop_hook_active": False}, env=env)
 
     def test_a_copy_installed_elsewhere_does_not_make_the_finish_unverified(self):
-        from claude_bestpractice import store
+        from vibecode_bestway import store
 
         proc = self.stop(self.a_package_also_installed_elsewhere(here=1, there=1))
         self.assertEqual(0, proc.returncode, proc.stderr)
@@ -637,7 +637,7 @@ class TestTheGatesOwnRunImportsThisTree(RepoCase):
         self.assertIn("FAILS", proc.stderr)
 
     def test_a_tree_nothing_shadows_is_run_as_it_always_was(self):
-        from claude_bestpractice.evidence import _own_code_first
+        from vibecode_bestway.evidence import _own_code_first
 
         self.write("src/mypkg/__init__.py", "VALUE = 1\n")
         self.assertEqual({}, _own_code_first(self.repo))
@@ -652,7 +652,7 @@ class TestTheProjectsOwnPathSetupIsHonoured(RepoCase):
     would put it."""
 
     def test_a_run_of_this_trees_code_is_not_unverified(self):
-        from claude_bestpractice import store
+        from vibecode_bestway import store
 
         self.configure(require_task=False, manage_pull_requests=False)
         self.write("backend/pyproject.toml", "[tool.pytest.ini_options]\ntestpaths = [\"tests\"]\n")
@@ -680,7 +680,7 @@ def _shadowed_package_with_path(root, extra):
     """`_shadowed_package` under a PYTHONPATH that shadows the tree."""
     import os
 
-    from claude_bestpractice.evidence import _shadowed_package
+    from vibecode_bestway.evidence import _shadowed_package
 
     before = os.environ.get("PYTHONPATH")
     os.environ["PYTHONPATH"] = extra
@@ -702,7 +702,7 @@ class TestWhatAFailingSuitePrintedIsScrubbedBeforeItIsKept(RepoCase):
     are untracked and not ignored. A DSN with a production password went in whole."""
 
     def test_no_file_the_gate_writes_holds_the_password(self):
-        from claude_bestpractice import evidence
+        from vibecode_bestway import evidence
 
         self.configure(require_task=False, manage_pull_requests=False)
         self.write("db.py", "def connect(url):\n    return True\n")
@@ -717,7 +717,7 @@ class TestWhatAFailingSuitePrintedIsScrubbedBeforeItIsKept(RepoCase):
                                             "stop_hook_active": attempt > 0})
 
         self.assertIsNotNone(evidence.red(self.ctx()), "precondition: the failure was recorded")
-        kept = [path for root in (self.repo / ".claude", self.repo / ".git" / "claude-bestpractice")
+        kept = [path for root in (self.repo / ".claude", self.repo / ".git" / "vibecode-bestway")
                 for path in root.rglob("*") if path.is_file()
                 and "Pr0dS3cretPass99" in path.read_text(encoding="utf-8", errors="replace")]
         self.assertEqual([], kept)
@@ -733,27 +733,27 @@ class TestAMissingRunnerIsNotACodeFailure(RepoCase):
     """
 
     def test_it_names_the_missing_tool(self):
-        from claude_bestpractice import evidence
+        from vibecode_bestway import evidence
 
         tail = "/bin/sh: 1: pytest: not found\nmake: *** [Makefile:21: test] Error 127"
         self.assertIn("pytest", evidence._missing_runner(2, tail))
         self.assertIn("not found on PATH", evidence._missing_runner(2, tail))
 
     def test_a_bare_127_is_enough(self):
-        from claude_bestpractice import evidence
+        from vibecode_bestway import evidence
 
         self.assertIn("not on PATH", evidence._missing_runner(127, "opaque wrapper output"))
 
     def test_a_genuine_failure_is_still_a_code_failure(self):
         """The whole point is that the two stay distinguishable."""
-        from claude_bestpractice import evidence
+        from vibecode_bestway import evidence
 
         self.assertEqual(evidence._missing_runner(1, "1 failed, 3 passed in 0.4s"), "")
         self.assertEqual(evidence._missing_runner(0, "4 passed"), "")
 
     def test_an_unrunnable_suite_is_not_filed_as_a_red_suite(self):
         """A ledger entry no amount of fixing the code can clear."""
-        from claude_bestpractice import evidence
+        from vibecode_bestway import evidence
 
         self.write("Makefile", "test:\n\t@definitely-not-a-real-runner\n")
         self.commit("makefile")
@@ -766,7 +766,7 @@ class TestAMissingRunnerIsNotACodeFailure(RepoCase):
     def test_an_interpreter_without_the_runner_is_a_missing_runner(self):
         """`python3 -m pytest`, which this plugin itself detects, on a `python3` whose
         pytest is in somebody's virtualenv: exit 1 rather than 127, and the module named."""
-        from claude_bestpractice import evidence
+        from vibecode_bestway import evidence
 
         said = evidence._missing_runner(1, "/usr/local/bin/python3: No module named pytest",
                                         ["python3", "-m", "pytest", "-q"])
@@ -775,7 +775,7 @@ class TestAMissingRunnerIsNotACodeFailure(RepoCase):
 
     def test_a_test_importing_what_the_tree_lacks_is_still_a_code_failure(self):
         """The same words about any module but the one after `-m` are the code's problem."""
-        from claude_bestpractice import evidence
+        from vibecode_bestway import evidence
 
         command = ["python3", "-m", "pytest", "-q"]
         for tail in ("E   ModuleNotFoundError: No module named 'calc'\n1 error in 0.12s",
@@ -788,7 +788,7 @@ class TestAMissingRunnerIsNotACodeFailure(RepoCase):
     def test_pytest_only_in_the_projects_virtualenv_is_not_a_red_suite(self):
         """End to end, on an interpreter that really has no pytest: refused as the
         environment problem it is, with nothing filed red and nothing sent to the others."""
-        from claude_bestpractice import evidence, inbox, sessions
+        from vibecode_bestway import evidence, inbox, sessions
         from helpers import BIN, session_record_for, sid
 
         bare = self.tmp / "bare"
@@ -835,17 +835,17 @@ class TestAGreenRunReportedByTheHookClearsTheRed(RepoCase):
     """
 
     def red(self, command: list[str], tail: str = "1 failed, 5 passed") -> None:
-        from claude_bestpractice import evidence
+        from vibecode_bestway import evidence
 
         evidence.record_red(self.ctx(), command, tail)
 
     def still_red(self) -> bool:
-        from claude_bestpractice import evidence
+        from vibecode_bestway import evidence
 
         return evidence.red(self.ctx()) is not None
 
     def test_the_same_command_passing_clears_it(self):
-        from claude_bestpractice import evidence
+        from vibecode_bestway import evidence
 
         self.red(["make", "test"])
         self.assertTrue(self.still_red(), "precondition: the branch has to be recorded red")
@@ -856,7 +856,7 @@ class TestAGreenRunReportedByTheHookClearsTheRed(RepoCase):
     def test_a_different_command_passing_does_not(self):
         """The rule the two runner paths already enforce, and it does not relax here: a
         narrower suite passing says nothing about the one that failed."""
-        from claude_bestpractice import evidence
+        from vibecode_bestway import evidence
 
         self.red(["make", "test"])
         self.assertFalse(evidence.record_green(self.ctx(), ["pytest", "tests/test_new.py"]))
@@ -865,7 +865,7 @@ class TestAGreenRunReportedByTheHookClearsTheRed(RepoCase):
     def test_the_age_of_an_unstamped_record_is_not_invented(self):
         """The first version defaulted a missing stamp to zero and announced "20685d ago",
         which is 1970 wearing the clothes of a measurement."""
-        from claude_bestpractice import evidence, store
+        from vibecode_bestway import evidence, store
 
         self.red(["make", "test"])
         path = store.tier_a(self.ctx(), evidence.RED_SUITE_FILE)
@@ -879,7 +879,7 @@ class TestAGreenRunReportedByTheHookClearsTheRed(RepoCase):
 
     def test_the_age_is_how_long_it_has_been_broken(self):
         """`first_seen`, preserved across re-observations — not when it was last noticed."""
-        from claude_bestpractice import evidence, store
+        from vibecode_bestway import evidence, store
 
         self.red(["make", "test"])
         path = store.tier_a(self.ctx(), evidence.RED_SUITE_FILE)
@@ -891,7 +891,7 @@ class TestAGreenRunReportedByTheHookClearsTheRed(RepoCase):
 
     def test_the_green_is_still_recorded_either_way(self):
         """Declining to clear the red must not also throw away the green observation."""
-        from claude_bestpractice import evidence
+        from vibecode_bestway import evidence
 
         self.red(["make", "test"])
         evidence.record_green(self.ctx(), ["pytest", "-q"])
@@ -908,7 +908,7 @@ class TestASuiteSlowerThanTheCeiling(RepoCase):
     timeout to the harness's, where there is no message at all. The ceiling is derived from
     the hook budget now (#158), and a suite that outruns it ends the turn UNVERIFIED: no report
     on the disk is read for it, and its green comes from the pre-push hook or
-    `claude-bp verify` (card 0104).
+    `vbw verify` (card 0104).
     """
 
     def slow_suite(self, seconds: float) -> None:
@@ -923,7 +923,7 @@ class TestASuiteSlowerThanTheCeiling(RepoCase):
         """`ceiling` patches what the gate allows, because there is no setting to turn."""
         from unittest import mock
 
-        from claude_bestpractice import evidence, witness
+        from vibecode_bestway import evidence, witness
 
         run = lambda: evidence.verify(  # noqa: E731 - one call, named by the caller
             self.ctx(), ["tests/test_slow.py"], ["python3", "-m", "pytest", "-q"]
@@ -935,7 +935,7 @@ class TestASuiteSlowerThanTheCeiling(RepoCase):
 
     def test_the_ceiling_comes_from_the_hook_budget(self):
         """Derived, not invented, and never larger than what the harness will wait for."""
-        from claude_bestpractice import witness
+        from vibecode_bestway import witness
 
         budget = witness._stop_hook_budget()
         self.assertGreater(budget, 0, "the manifest must declare a Stop timeout")
@@ -943,7 +943,7 @@ class TestASuiteSlowerThanTheCeiling(RepoCase):
 
     def test_there_is_no_setting_that_pretends_to_lift_it(self):
         """The time is not this plugin's to grant, so offering a knob for it was a lie."""
-        from claude_bestpractice import config
+        from vibecode_bestway import config
 
         self.assertNotIn("witness_timeout_seconds", config.Config().to_dict())
 
@@ -959,7 +959,7 @@ class TestASuiteSlowerThanTheCeiling(RepoCase):
         self.assertTrue(verdict.ok, verdict.reason)
         self.assertTrue(verdict.unverified)
         self.assertIn("longer than the Stop hook lives", verdict.reason)
-        self.assertIn("claude-bp verify", verdict.reason)
+        self.assertIn("vbw verify", verdict.reason)
         self.assertNotIn("junit", verdict.reason.lower(), "a report was asked for or read")
 
     def test_it_does_not_call_a_time_limit_a_missing_artifact(self):
@@ -1007,7 +1007,7 @@ class TestAFileGitIgnoresIsNotTheSuite(RepoCase):
         self.write("data/eval/test_providers.py", "def test_needs_a_key():\n    assert False\n")
 
     def verdict(self):
-        from claude_bestpractice import evidence
+        from vibecode_bestway import evidence
 
         return evidence.verify(self.ctx(), ["python3", "-m", "pytest", "-q"],
                                ["tests/test_ok.py"])
@@ -1029,14 +1029,14 @@ class TestAFileGitIgnoresIsNotTheSuite(RepoCase):
         self.assertFalse(self.verdict().ok)
 
     def test_a_whole_ignored_directory_is_one_exclusion(self):
-        from claude_bestpractice import witness
+        from vibecode_bestway import witness
 
         self.write("data/test_other.py", "def test_other():\n    assert False\n")
         self.assertEqual(["data"], witness.ignored_tests(self.repo))
 
     def test_a_directory_git_tracks_something_in_is_not_one_exclusion(self):
         """It holds a file the suite may need, so only what under it is wholly ignored is."""
-        from claude_bestpractice import witness
+        from vibecode_bestway import witness
 
         self.write("data/schema.json", "{}\n")
         git(["add", "-f", "data/schema.json"], self.repo)
@@ -1059,7 +1059,7 @@ class TestTheProjectsOwnCommandRunsOnTheSameClock(RepoCase):
     def verdict(self, command: list[str], ceiling: float):
         from unittest import mock
 
-        from claude_bestpractice import evidence, suites, witness
+        from vibecode_bestway import evidence, suites, witness
 
         with mock.patch.object(witness, "timeout_for", return_value=ceiling):
             return evidence.verify(self.ctx(), ["src/app.py"], command,
@@ -1068,7 +1068,7 @@ class TestTheProjectsOwnCommandRunsOnTheSameClock(RepoCase):
     def test_it_is_given_what_the_stop_has_left(self):
         from unittest import mock
 
-        from claude_bestpractice import evidence, witness
+        from vibecode_bestway import evidence, witness
 
         given = []
 
@@ -1097,7 +1097,7 @@ class TestTheProjectsOwnCommandRunsOnTheSameClock(RepoCase):
     def test_a_process_it_leaves_behind_does_not_hold_the_gate(self):
         """Still holding the suite's output, it kept the gate waiting until the limit, and a
         run that had finished at once was reported as one that outran the hook."""
-        from claude_bestpractice import evidence
+        from vibecode_bestway import evidence
         from helpers import process_gone
 
         pidfile = self.tmp / "stray.pid"
@@ -1141,7 +1141,7 @@ class TestARedRunInASharedTreeIsNotEverybodysProblemYet(RepoCase):
         return tree
 
     def sibling(self, session_id: str) -> str:
-        from claude_bestpractice import sessions
+        from vibecode_bestway import sessions
         from helpers import session_record_for, sid
 
         ctx = self.ctx()
@@ -1165,14 +1165,14 @@ class TestARedRunInASharedTreeIsNotEverybodysProblemYet(RepoCase):
         )
 
     def test_the_broadcast_waits_for_a_run_nobody_could_perturb(self):
-        from claude_bestpractice import evidence, inbox
+        from vibecode_bestway import evidence, inbox
 
         tree = self.a_failing_suite_in_a_worktree("fuddy")
         watcher = self.sibling("watching")
 
         proc = self.stop_in(tree)
         self.assertEqual(2, proc.returncode, f"the failing suite finished green: {proc.stderr}")
-        from claude_bestpractice.gitctx import resolve
+        from vibecode_bestway.gitctx import resolve
 
         self.assertIsNotNone(evidence.red(resolve(tree)),
                              "precondition: the run has to have been recorded red")
@@ -1184,7 +1184,7 @@ class TestARedRunInASharedTreeIsNotEverybodysProblemYet(RepoCase):
     def test_a_run_in_an_isolated_tree_still_reaches_everybody(self):
         """The other half. Withholding the broadcast from every red suite would be the
         defect this gate exists to prevent, wearing a fix's clothes."""
-        from claude_bestpractice import inbox
+        from vibecode_bestway import inbox
 
         tree = self.a_failing_suite_in_a_worktree("fuddy_hand_made")
         watcher = self.sibling("watching")
@@ -1201,8 +1201,8 @@ class TestTheBannerForAPerturbableRun(RepoCase):
     passes in an isolated tree is what idled ten chats (#182)."""
 
     def red_in(self, tree: Path, database: str, main_database: str = "fuddy") -> None:
-        from claude_bestpractice import evidence
-        from claude_bestpractice.gitctx import resolve
+        from vibecode_bestway import evidence
+        from vibecode_bestway.gitctx import resolve
 
         (self.repo / ".env").write_text(
             f"DATABASE_URL=postgres://localhost/{main_database}\n", encoding="utf-8")
@@ -1211,8 +1211,8 @@ class TestTheBannerForAPerturbableRun(RepoCase):
         evidence.record_red(resolve(tree), ["make", "test"], "1 failed")
 
     def line_in(self, tree: Path) -> str:
-        from claude_bestpractice import evidence
-        from claude_bestpractice.gitctx import resolve
+        from vibecode_bestway import evidence
+        from vibecode_bestway.gitctx import resolve
 
         return evidence.red_line(resolve(tree))
 
@@ -1235,8 +1235,8 @@ class TestTheBannerForAPerturbableRun(RepoCase):
         """The failure is known real. A later run happening somewhere shared says nothing
         about that, and letting it soften the record would hand the agent a way to quiet a
         red suite by running it next to a neighbour."""
-        from claude_bestpractice import evidence
-        from claude_bestpractice.gitctx import resolve
+        from vibecode_bestway import evidence
+        from vibecode_bestway.gitctx import resolve
 
         tree = self.add_worktree("hand-made")
         self.red_in(tree, "fuddy_hand_made")
@@ -1250,8 +1250,8 @@ class TestTheBannerForAPerturbableRun(RepoCase):
         """There is one record per repository and `record_red` overwrites its branch, so
         without the branch test a failure confirmed on one branch would turn the first
         shared run on the next one into a repository-wide stop."""
-        from claude_bestpractice import evidence
-        from claude_bestpractice.gitctx import resolve
+        from vibecode_bestway import evidence
+        from vibecode_bestway.gitctx import resolve
 
         tree = self.add_worktree("hand-made")
         self.red_in(tree, "fuddy_hand_made")
@@ -1270,8 +1270,8 @@ class TestTheBannerForAPerturbableRun(RepoCase):
         nobody has shown to be environmental."""
         import json
 
-        from claude_bestpractice import evidence, store
-        from claude_bestpractice.gitctx import resolve
+        from vibecode_bestway import evidence, store
+        from vibecode_bestway.gitctx import resolve
 
         tree = self.add_worktree("hand-made")
         self.red_in(tree, "fuddy")
@@ -1286,8 +1286,8 @@ class TestTheBannerForAPerturbableRun(RepoCase):
     def test_the_merge_gate_still_refuses_and_says_where_to_re_run(self):
         """Named, never dropped. A merge waved through on "it might have been the
         neighbours" is an assertion accepted in place of a run."""
-        from claude_bestpractice import evidence
-        from claude_bestpractice.gitctx import resolve
+        from vibecode_bestway import evidence
+        from vibecode_bestway.gitctx import resolve
 
         tree = self.add_worktree("hand-made")
         self.red_in(tree, "fuddy")

@@ -14,7 +14,7 @@ from unittest import mock
 
 from helpers import RepoCase
 
-from claude_bestpractice import config, witness
+from vibecode_bestway import config, witness
 
 ONLY_IN_THE_VENV = "only_in_the_project_venv"
 

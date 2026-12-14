@@ -1,7 +1,7 @@
 """`plugin/hooks/hooks.json` carries only keys Claude Code reads.
 
 Claude Code 2.1.329 names every key of it that it does not read at each session start, on the
-founder's machine: `bestpractice: hooks.json: unknown keys "$comment", "$comment" in
+founder's machine: `vibecode-bestway: hooks.json: unknown keys "$comment", "$comment" in
 hooks.SessionStart[0], … ignored`, five of them. `claude plugin validate --strict` passes the same
 file, so `make manifests` cannot see it. The notes those keys held are
 `.claude/rules/hooks-json.md`, which Claude Code hands a session working on the file.

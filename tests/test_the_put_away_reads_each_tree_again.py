@@ -8,7 +8,7 @@ as a secret is kept.
    and right before its removal.
 2. Only a process a Claude Code session started kept a tree; the removal then stopped every other one
    (a dev server the founder started in his terminal among them). The automatic run stops nothing:
-   any process whose directory is in the tree keeps it. `claude-bp sweep` is unchanged.
+   any process whose directory is in the tree keeps it. `vbw sweep` is unchanged.
 3. Only `.env`-shaped names kept a tree from the salvage by name: `.envrc`, `credentials.json`,
    `id_rsa` and `secrets.yaml` went to Tier B unasked when the credential scan flagged nothing in them.
 
@@ -27,8 +27,8 @@ from unittest import mock
 from helpers import session_record_for
 from test_a_merged_tree_is_salvaged_on_its_own import LOG, PutAwayCase
 
-from claude_bestpractice import sessions, worktree
-from claude_bestpractice.gitctx import resolve
+from vibecode_bestway import sessions, worktree
+from vibecode_bestway.gitctx import resolve
 
 PROC = Path("/proc/self/cwd").exists()
 
@@ -158,7 +158,7 @@ class TestTheRunStopsNothingAndReadsItsOwnMove(ReadAgainCase):
     def test_the_removal_never_reaches_the_stopping_path(self):
         # `_release` stops what still runs in a removed tree unless told `stop=False`; the
         # automatic run checks for processes itself and must never call that path, even with
-        # nothing found there (`claude-bp sweep` does).
+        # nothing found there (`vbw sweep` does).
         tree = self.finished_tree()
 
         with mock.patch.object(worktree, "stop_what_ran_in", return_value=[]) as stopping, \

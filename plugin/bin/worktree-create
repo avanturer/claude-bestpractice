@@ -36,12 +36,12 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "lib"))
 
 # An old copy's command runs the newest installed copy's instead, so a chat started
 # before an update is gated by the version on disk (decision 0102).
-from claude_bestpractice import upgrade as _upgrade  # noqa: E402
+from vibecode_bestway import upgrade as _upgrade  # noqa: E402
 
 _upgrade.handover(Path(__file__))
 
-from claude_bestpractice import config, hookio, worktree  # noqa: E402
-from claude_bestpractice.gitctx import resolve  # noqa: E402
+from vibecode_bestway import config, hookio, worktree  # noqa: E402
+from vibecode_bestway.gitctx import resolve  # noqa: E402
 
 def _repositories_below(top: Path, depth: int = 2, cap: int = 8) -> list[str]:
     """The repositories in `top` a session could `cd` into, at most `depth` levels down.
@@ -79,7 +79,7 @@ def main() -> None:
         below = _repositories_below(Path(event.cwd or os.getcwd()))
         hint = (f"Repositories in it: {', '.join(below)}. cd into the one this work is for, "
                 "then ask again." if below else "cd into the repository first, then ask again.")
-        hookio.block(f"claude-bestpractice: no worktree was made: {exc}. {hint}")
+        hookio.block(f"vibecode-bestway: no worktree was made: {exc}. {hint}")
 
     requested = str(event.raw.get("path") or event.raw.get("worktreePath") or "")
     asked = str(event.raw.get("branch") or event.raw.get("ref") or "").strip()
@@ -111,7 +111,7 @@ def main() -> None:
                                          carry=config.profile(ctx) == config.LITE)
     if refused or target is None:
         where = f" at {target}" if target else ""
-        hookio.block(f"claude-bestpractice: no worktree was made for `{branch}`{where}: "
+        hookio.block(f"vibecode-bestway: no worktree was made for `{branch}`{where}: "
                      f"{refused}")
     absolute = str(target)
 

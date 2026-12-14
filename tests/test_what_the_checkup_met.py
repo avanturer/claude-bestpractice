@@ -11,14 +11,14 @@ import os
 import stat
 from unittest import mock
 
-from claude_bestpractice import config, vouch
+from vibecode_bestway import config, vouch
 from helpers import RepoCase
 
 # A PATH holding the system's programs and not this plugin's `bin/`: the hook process's, seen
 # with `--plugin-dir`, where Claude Code puts `bin/` on the session's PATH alone.
 WITHOUT_OUR_BIN = os.pathsep.join(p for p in ("/usr/local/bin", "/usr/bin", "/bin")
                                   if os.path.isdir(p))
-CARD = ".claude/claude-bestpractice/plan/next/9999-fake.md"
+CARD = ".claude/vibecode-bestway/plan/next/9999-fake.md"
 
 
 class OnAPathWithoutOurBin(RepoCase):
@@ -38,41 +38,41 @@ class OnAPathWithoutOurBin(RepoCase):
 
 
 class TestTheRemedyARefusalNamesIsVouchedByItsBareName(OnAPathWithoutOurBin):
-    """`claude-bp-plan claim 0001`, as the card gate prints it, got "This command requires
+    """`vbw-plan claim 0001`, as the card gate prints it, got "This command requires
     approval" three times in acceptEdits mode and the session stopped to ask the founder: the
     bare name was looked up on the hook's PATH, which lacked this plugin's `bin/` (decision
     0017: a gate does not block its own remedy)."""
 
     def test_the_bare_name_a_refusal_prints(self):
-        for line in ("claude-bp-plan claim 0001",
-                     'claude-bp-plan update 0001 --paths src/a.py --done-when "it runs"',
-                     "claude-bp status"):
+        for line in ("vbw-plan claim 0001",
+                     'vbw-plan update 0001 --paths src/a.py --done-when "it runs"',
+                     "vbw status"):
             with self.subTest(line=line):
                 self.assertIn(vouch.OWN, self.vouches(line))
 
     def test_the_real_hook_allows_it(self):
         proc = self.run_hook("pre-tool", {
             "session_id": "s1", "hook_event_name": "PreToolUse", "tool_name": "Bash",
-            "tool_input": {"command": "claude-bp-plan claim 0001"}},
+            "tool_input": {"command": "vbw-plan claim 0001"}},
             env={**os.environ, "PATH": WITHOUT_OUR_BIN})
         self.assertEqual("allow", self.hook_decision(proc), proc.stdout + proc.stderr)
 
     def test_a_name_this_plugin_does_not_ship_is_not_ours(self):
-        self.assertEqual("", self.vouches("claude-bp-nothing-of-ours claim 0001"))
+        self.assertEqual("", self.vouches("vbw-nothing-of-ours claim 0001"))
 
     def test_a_copy_of_the_name_found_first_elsewhere_is_still_not_ours(self):
         elsewhere = self.tmp / "elsewhere"
         elsewhere.mkdir()
-        impostor = elsewhere / "claude-bp-plan"
+        impostor = elsewhere / "vbw-plan"
         impostor.write_text("#!/bin/sh\nexit 0\n")
         impostor.chmod(impostor.stat().st_mode | stat.S_IEXEC)
         with mock.patch.dict(os.environ, {"PATH": f"{elsewhere}{os.pathsep}{WITHOUT_OUR_BIN}"}):
             vouch._in_our_bin.cache_clear()
-            self.assertEqual("", self.vouches("claude-bp-plan claim 0001"))
+            self.assertEqual("", self.vouches("vbw-plan claim 0001"))
 
 
 class TestTheProjectsCheckPipedIntoAReaderIsStillTheCheck(OnAPathWithoutOurBin):
-    """`python3 -m pytest -q 2>&1 | tail -3` got no allow while `claude-bp status` said this
+    """`python3 -m pytest -q 2>&1 | tail -3` got no allow while `vbw status` said this
     project's checks are vouched "in any spelling": `2>&1` was read as a redirection to a file."""
 
     def test_stderr_joined_to_stdout_and_piped_into_a_reader(self):
@@ -112,7 +112,7 @@ class TestTheMainCheckoutRefusalSaysTheCardToo(RepoCase):
         self.assertEqual("deny", self.hook_decision(proc), proc.stdout)
         reason = self.hook_reason(proc)
         self.assertIn("main checkout", reason)
-        self.assertNotIn("claude-bp-plan claim", reason)
+        self.assertNotIn("vbw-plan claim", reason)
 
 
     def test_with_a_card_held_it_says_nothing_of_one(self):

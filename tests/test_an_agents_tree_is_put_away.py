@@ -3,7 +3,7 @@
 Claude Code keeps the tree a WorktreeCreate hook made for a subagent with `isolation: worktree`
 or for a workflow agent, and runs no removal for it: "Remove those worktrees yourself when the
 work is done." This plugin's hook made every such tree and recorded it for no session the reaper
-reads, so each one an agent ran in stayed until the founder ran `claude-bp sweep`.
+reads, so each one an agent ran in stayed until the founder ran `vbw sweep`.
 """
 
 from __future__ import annotations

@@ -1,6 +1,6 @@
 ---
 title: The word names what the message named, and a pull request a chat opened stays its own
-paths: plugin/lib/claude_bestpractice/pullrequest.py, plugin/bin/evidence-gate, plugin/bin/pre-tool
+paths: plugin/lib/vibecode_bestway/pullrequest.py, plugin/bin/evidence-gate, plugin/bin/pre-tool
 date: 2026-11-06
 ---
 

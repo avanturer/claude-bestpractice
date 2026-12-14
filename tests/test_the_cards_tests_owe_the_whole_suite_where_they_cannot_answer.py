@@ -11,7 +11,7 @@ from __future__ import annotations
 
 from helpers import RepoCase
 
-from claude_bestpractice import evidence, suites, witness
+from vibecode_bestway import evidence, suites, witness
 
 PYTEST = ("python3", "-m", "pytest")
 A_TEST = "def test_one():\n    assert True\n"

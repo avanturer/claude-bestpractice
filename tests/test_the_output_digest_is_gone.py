@@ -1,7 +1,7 @@
 """Decision 0203: the output digest is gone, and what it left goes with it.
 
-No Bash result is rewritten (the hooks module's side is `plugin/tests/bestpractice.test.ts`). An
-older hooks module that still asks `claude-bp-mod digest` gets `{}`, which leaves the call as it
+No Bash result is rewritten (the hooks module's side is `plugin/tests/vibecode-bestway.test.ts`). An
+older hooks module that still asks `vbw-mod digest` gets `{}`, which leaves the call as it
 was. A config.json that sets `compress_output` loads with no complaint. Repair
 `0086-drop-the-kept-outputs` removes the whole outputs the digest kept under Tier A `out/` in
 every tree of the clone, and nothing git tracks there.
@@ -16,7 +16,7 @@ import unittest
 
 from helpers import BIN, RepoCase, git
 
-from claude_bestpractice import config, migrate, store
+from vibecode_bestway import config, migrate, store
 
 REPAIR = "0086-drop-the-kept-outputs"
 OUT = f"{store.TIER_A_DIRNAME}/out"
@@ -75,7 +75,7 @@ class TestAnOlderModuleThatAsksForADigest(RepoCase):
         said = {}
         for asked, request in (("digest", {"command": "pytest -v", "stdout": long_run, "session": "s1"}),
                                ("settings", {})):
-            ran = subprocess.run([sys.executable, str(BIN / "claude-bp-mod"), asked], cwd=str(self.repo),
+            ran = subprocess.run([sys.executable, str(BIN / "vbw-mod"), asked], cwd=str(self.repo),
                                  input=json.dumps({**request, "cwd": str(self.repo)}),
                                  capture_output=True, text=True, timeout=60, check=True)
             said[asked] = json.loads(ran.stdout or "{}")

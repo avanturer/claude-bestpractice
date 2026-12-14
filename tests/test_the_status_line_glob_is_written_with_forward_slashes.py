@@ -10,16 +10,16 @@ from __future__ import annotations
 import unittest
 from pathlib import PureWindowsPath
 
-from claude_bestpractice import limits
+from vibecode_bestway import limits
 
-UNPACKED = PureWindowsPath(r"C:\Users\Jane Doe\.claude\plugins\cache\claude-bestpractice"
-                           r"\bestpractice\2.30.0\bin\claude-bp-statusline")
+UNPACKED = PureWindowsPath(r"C:\Users\Jane Doe\.claude\plugins\cache\vibecode-bestway"
+                           r"\vibecode-bestway\2.30.0\bin\vbw-statusline")
 
 
 class TheGlobIsWrittenWithForwardSlashes(unittest.TestCase):
     def test_a_windows_install_path_is_globbed_with_forward_slashes(self):
         command = limits.command(UNPACKED)
-        self.assertIn("'C:/Users/Jane Doe/.claude/plugins/cache/claude-bestpractice/bestpractice'/*/",
+        self.assertIn("'C:/Users/Jane Doe/.claude/plugins/cache/vibecode-bestway/vibecode-bestway'/*/",
                       command)
         self.assertNotIn("\\", command)
 

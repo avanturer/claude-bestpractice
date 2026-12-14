@@ -1,6 +1,6 @@
 ---
 title: A finished background session of this repository is removed by claude rm at a session start
-paths: plugin/lib/claude_bestpractice/background.py,plugin/bin/session-start,plugin/bin/claude-bp
+paths: plugin/lib/vibecode_bestway/background.py,plugin/bin/session-start,plugin/bin/vbw
 date: 2026-12-06
 ---
 

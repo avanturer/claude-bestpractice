@@ -1,6 +1,6 @@
 """A freeze in an agent's tree measures product changes from that tree's base (card 0184).
 
-`claude-bp freeze --refactor` run by a planner agent in its own isolated tree refused: product files
+`vbw freeze --refactor` run by a planner agent in its own isolated tree refused: product files
 "changed since cea6894", the baseline of the chat that started the agent, taken where the chat
 began and 159 commits behind the commit the agent's tree was cut from. The agent's tree had
 changed no product file. The chat's own product commits, made before the tree was cut, are the
@@ -17,8 +17,8 @@ import unittest
 from helpers import BIN, git, session_record_for, sid
 from test_the_tests_are_frozen_before_the_code import OLD_BEHAVIOUR, FrozenCase, _pytest_runs
 
-from claude_bestpractice import freeze, sessions
-from claude_bestpractice.gitctx import resolve
+from vibecode_bestway import freeze, sessions
+from vibecode_bestway.gitctx import resolve
 
 EXTRA = "def old():\n    return 1\n\n\ndef extra():\n    return 3\n"
 
@@ -42,7 +42,7 @@ class AFreezeInAnAgentsTree(FrozenCase):
 
     def freeze_in_the_agents_tree(self, *args: str) -> subprocess.CompletedProcess:
         env = {**os.environ, "CLAUDE_CODE_SESSION_ID": "s1"}
-        return subprocess.run([sys.executable, str(BIN / "claude-bp"), "freeze", *args],
+        return subprocess.run([sys.executable, str(BIN / "vbw"), "freeze", *args],
                               cwd=str(self.agent), capture_output=True, text=True, timeout=300,
                               env=env)
 
@@ -93,7 +93,7 @@ class AFreezeInATreeOlderThanItsChat(FrozenCase):
 
     def freeze_in_the_tree(self) -> subprocess.CompletedProcess:
         return subprocess.run(
-            [sys.executable, str(BIN / "claude-bp"), "freeze", "--refactor", self.card,
+            [sys.executable, str(BIN / "vbw"), "freeze", "--refactor", self.card,
              "tests/test_old.py"], cwd=str(self.tree), capture_output=True, text=True,
             timeout=300, env={**os.environ, "CLAUDE_CODE_SESSION_ID": "s1"})
 

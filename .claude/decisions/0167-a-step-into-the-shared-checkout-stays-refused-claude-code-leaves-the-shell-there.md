@@ -1,6 +1,6 @@
 ---
 title: A step into the shared checkout stays refused, as Claude Code leaves the shell there
-paths: plugin/bin/pre-tool,plugin/lib/claude_bestpractice/gitpolicy.py
+paths: plugin/bin/pre-tool,plugin/lib/vibecode_bestway/gitpolicy.py
 date: 2026-12-02
 ---
 

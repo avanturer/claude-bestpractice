@@ -1,6 +1,6 @@
 ---
 title: Sessions talk through the inbox a hook writes
-paths: plugin/lib/claude_bestpractice/inbox.py, plugin/bin/pre-tool, plugin/bin/evidence-gate
+paths: plugin/lib/vibecode_bestway/inbox.py, plugin/bin/pre-tool, plugin/bin/evidence-gate
 date: 2026-08-23
 supersedes: 
 ---

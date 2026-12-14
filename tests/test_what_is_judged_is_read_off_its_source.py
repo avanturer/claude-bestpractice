@@ -21,8 +21,8 @@ from unittest import mock
 
 from helpers import REPO_ROOT, RepoCase, a_session_created, git
 
-from claude_bestpractice import manifests, migrate, subagents, worktree
-from claude_bestpractice.gitctx import resolve
+from vibecode_bestway import manifests, migrate, subagents, worktree
+from vibecode_bestway.gitctx import resolve
 
 try:
     import tomllib
@@ -91,7 +91,7 @@ class TestTheSafetyNetReadsTheSameManifests(RepoCase):
     """`safetynet.shape` read a server framework as a word anywhere in a manifest's text."""
 
     def test_a_framework_is_a_dependency_not_a_word(self):
-        from claude_bestpractice import safetynet
+        from vibecode_bestway import safetynet
 
         self.write("requirements.txt", "requests  # a flask app used to live here\n")
         self.write("pyproject.toml", '[project]\ndescription = "not django"\ndependencies = []\n')
@@ -354,7 +354,7 @@ class TestAPluginsAgentIsResolvedThroughThePlugin(RepoCase):
 
     def test_the_running_plugin_is_found_by_its_own_name(self):
         with mock.patch.dict(os.environ, {"CLAUDE_PLUGIN_ROOT": str(REPO_ROOT / "plugin")}):
-            self.assertIn("Write", subagents.tools_of(self.ctx(), "bestpractice:planner", self.home))
+            self.assertIn("Write", subagents.tools_of(self.ctx(), "vibecode-bestway:planner", self.home))
             self.assertIsNone(subagents.tools_of(self.ctx(), "planner", self.home),
                               "a bare name read the plugin's agents")
 

@@ -22,7 +22,7 @@ import sys
 
 from helpers import BIN, RepoCase, git, session_record_for, sid
 
-from claude_bestpractice import gitctx, plan, sessions
+from vibecode_bestway import gitctx, plan, sessions
 
 THIS_PROCESS = os.getpid()
 # What the founder had last said to the chat whose agent wrote, word for word.
@@ -46,7 +46,7 @@ class AnotherChatsCard(RepoCase):
 
     def cli(self, cwd, session, *args):
         env = {**os.environ, "CLAUDE_CODE_SESSION_ID": session}
-        return subprocess.run([sys.executable, str(BIN / "claude-bp-plan"), *args],
+        return subprocess.run([sys.executable, str(BIN / "vbw-plan"), *args],
                               capture_output=True, text=True, cwd=str(cwd), env=env, timeout=120)
 
     def intake_tree(self):
@@ -56,7 +56,7 @@ class AnotherChatsCard(RepoCase):
         return tree
 
     def filed(self, session, where, title, paths) -> plan.Task:
-        """A planned card `session` files from `where` with `claude-bp-plan add`, waiting in `next`."""
+        """A planned card `session` files from `where` with `vbw-plan add`, waiting in `next`."""
         added = self.cli(where, session, "add", title, "--paths", ",".join(paths),
                          "--done-when", "what the card says is done")
         self.assertEqual(0, added.returncode, added.stderr)
@@ -100,7 +100,7 @@ class AnotherChatsCard(RepoCase):
     def agent_writes(self, tree, rel):
         return self.hook("pre-tool", tree, "S", hook_event_name="PreToolUse", tool_name="Write",
                          tool_input={"file_path": str(tree / rel), "content": "x = 1\n"},
-                         agent_id="a6d5ae18d9e4e5dce", agent_type="bestpractice:planner")
+                         agent_id="a6d5ae18d9e4e5dce", agent_type="vibecode-bestway:planner")
 
     def assert_claimed(self, card: plan.Task, proc) -> None:
         """The write went, on this card, and the card is in `doing`."""
@@ -194,6 +194,6 @@ class TestTheWriteGoesOnACardOfTheChatsOwn(AnotherChatsCard):
         other = self.filed_by_another_chat(self.intake_tree(), "src/web", "tests", "docs")
         self.agent_writes(self.agents_tree(), NEW_TEST)
         brief = self.hook("subagent-brief", self.repo, "S", hook_event_name="SubagentStart",
-                          agent_id="a1", agent_type="bestpractice:independent-reviewer").stdout
+                          agent_id="a1", agent_type="vibecode-bestway:independent-reviewer").stdout
         self.assertNotIn(f"works under card {other.id}", brief)
         self.assertNotIn(f"holds card {other.id}", brief)

@@ -1,6 +1,6 @@
 ---
 title: Build output and logs regrow, and the sweep says why it keeps a tree
-paths: plugin/lib/claude_bestpractice/worktree.py, plugin/bin/claude-bp
+paths: plugin/lib/vibecode_bestway/worktree.py, plugin/bin/vbw
 date: 2026-10-31
 ---
 

@@ -19,7 +19,7 @@ import unittest
 from helpers import RepoCase, add_origin, git
 from test_closing_the_work import TreeCase
 
-from claude_bestpractice import worktree
+from vibecode_bestway import worktree
 
 
 class CleanupCase(TreeCase):
@@ -145,7 +145,7 @@ class TestARemovalAskedForByHand(CleanupCase):
     """The command that strands the session, and what the gate does with it instead."""
 
     def a_live_session(self, tree) -> None:
-        from claude_bestpractice import sessions
+        from vibecode_bestway import sessions
 
         record = self.session_record("s1")
         record.worktree = tree.as_posix()
@@ -326,7 +326,7 @@ class TestFinishingWhatWasLeftBehind(CleanupCase):
         self.assertTrue(tree.is_dir())
 
     def test_the_upgrade_runs_it_once_and_says_what_it_did(self):
-        from claude_bestpractice import migrate
+        from vibecode_bestway import migrate
 
         tree, branch = self.a_tree()
         self.work_in(tree)
@@ -355,7 +355,7 @@ class TestACheckpointDoesNotPinItsTree(TreeCase):
         self.assertEqual(0, proc.returncode, proc.stderr)
 
     def test_a_compaction_in_the_tree_leaves_it_clean(self):
-        from claude_bestpractice import store
+        from vibecode_bestway import store
 
         tree, _branch = self.a_tree()
 

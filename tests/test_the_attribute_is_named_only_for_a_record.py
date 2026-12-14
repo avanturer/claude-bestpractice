@@ -16,7 +16,7 @@ from unittest import mock
 from test_a_merge_is_judged_by_its_diff import DiffCase
 from test_the_attribute_is_named_only_for_data import RECORD, code, json_lines
 
-from claude_bestpractice import mergecheck, pullrequest
+from vibecode_bestway import mergecheck, pullrequest
 
 # A known config name anywhere, and any file at the repository root.
 NOT_RECORDS = ("package.json", "web/package.json", "web/package-lock.json", "tsconfig.json",

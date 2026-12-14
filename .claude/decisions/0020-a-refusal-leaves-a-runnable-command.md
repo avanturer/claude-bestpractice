@@ -1,6 +1,6 @@
 ---
 title: Every refusal leaves at least one command that runs on this machine
-paths: plugin/bin/claude-bp-doctor, plugin/bin/pre-tool
+paths: plugin/bin/vbw-doctor, plugin/bin/pre-tool
 date: 2026-09-21
 ---
 

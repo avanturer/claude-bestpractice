@@ -17,7 +17,7 @@ from unittest import mock
 
 from helpers import BIN, RepoCase, sid
 
-from claude_bestpractice import migrate, plan, redact, sessions
+from vibecode_bestway import migrate, plan, redact, sessions
 
 # No capital И: its second UTF-8 byte, 0x98, is the one cp1251 leaves undefined, and an older
 # hook given it raised instead of keeping it wrong.
@@ -42,7 +42,7 @@ def a_cp1251_machine() -> dict:
 
 class TestEveryCommandSpeaksUTF8(RepoCase):
     def test_what_a_command_reads_and_writes_comes_through_whole(self):
-        code = ("import sys; sys.path.insert(0, sys.argv[1]); import claude_bestpractice; "
+        code = ("import sys; sys.path.insert(0, sys.argv[1]); import vibecode_bestway; "
                 "sys.stdout.write(sys.stdin.read()); sys.stderr.write('—')")
         ran = subprocess.run([sys.executable, "-c", code, str(BIN.parent / "lib")],
                              input=SAID.encode("utf-8"), capture_output=True,
@@ -63,7 +63,7 @@ class TestEveryCommandSpeaksUTF8(RepoCase):
 
     def test_a_listing_of_the_plan_reaches_the_session_whole(self):
         plan.add(self.ctx(), "Починить импорт каталога — пустые цены")
-        ran = subprocess.run([sys.executable, str(BIN / "claude-bp-plan"), "list"],
+        ran = subprocess.run([sys.executable, str(BIN / "vbw-plan"), "list"],
                              capture_output=True, cwd=str(self.repo), env=a_cp1251_machine(),
                              timeout=180, check=True)
         self.assertIn("Починить импорт каталога — пустые цены", ran.stdout.decode("utf-8"))
@@ -153,7 +153,7 @@ class TestWhatAnOlderVersionKeptWrongIsPutBack(RepoCase):
     def test_the_code_page_is_the_locales_in_utf8_mode_too(self):
         """`locale.getpreferredencoding` says utf-8 under `PYTHONUTF8=1` on any machine."""
         code = ("import sys; sys.path.insert(0, sys.argv[1]); "
-                "from claude_bestpractice import migrate; print(migrate._ansi_code_page())")
+                "from vibecode_bestway import migrate; print(migrate._ansi_code_page())")
         env = {**os.environ, "PYTHONUTF8": "1", "LC_ALL": "C", "LANG": "C"}
         ran = subprocess.run([sys.executable, "-c", code, str(BIN.parent / "lib")],
                              capture_output=True, text=True, env=env, timeout=60)

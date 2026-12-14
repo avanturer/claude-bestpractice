@@ -10,7 +10,7 @@ from __future__ import annotations
 import test_a_merge_is_judged_by_its_diff as judged
 from test_a_review_finding_is_fixed_and_pushed import CI, forbids_pushing
 
-from claude_bestpractice import mergecheck, pullrequest
+from vibecode_bestway import mergecheck, pullrequest
 
 
 class OnlyTheFoundersCase(judged.DiffCase):

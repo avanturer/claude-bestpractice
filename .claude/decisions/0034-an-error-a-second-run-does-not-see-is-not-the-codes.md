@@ -1,6 +1,6 @@
 ---
 title: An ERROR a second run does not see is not the code's, and a passing report sends a remembered failure back
-paths: plugin/lib/claude_bestpractice/witness.py, plugin/lib/claude_bestpractice/evidence.py
+paths: plugin/lib/vibecode_bestway/witness.py, plugin/lib/vibecode_bestway/evidence.py
 date: 2026-10-15
 ---
 

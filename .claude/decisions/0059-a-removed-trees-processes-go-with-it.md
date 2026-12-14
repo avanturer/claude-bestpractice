@@ -1,6 +1,6 @@
 ---
 title: A removed tree's processes go with it
-paths: plugin/lib/claude_bestpractice/worktree.py
+paths: plugin/lib/vibecode_bestway/worktree.py
 date: 2026-10-30
 ---
 

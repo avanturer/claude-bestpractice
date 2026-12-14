@@ -66,7 +66,7 @@ class StartupCase(RepoCase):
         return path
 
     def _crowd(self) -> None:
-        from claude_bestpractice import attempts, board, plan
+        from vibecode_bestway import attempts, board, plan
 
         ctx = self.ctx()
         for n in range(12):
@@ -79,7 +79,7 @@ class StartupCase(RepoCase):
 
 class TestTheFirstRequestIsItemised(StartupCase):
     def test_each_part_is_read_off_the_rows_before_the_first_answer(self):
-        from claude_bestpractice import startup
+        from vibecode_bestway import startup
 
         found = startup.read(self.transcript("s1", _start()))
         self.assertIsNotNone(found)
@@ -96,14 +96,14 @@ class TestTheFirstRequestIsItemised(StartupCase):
         self.assertEqual(found.deferred[0], 2)
 
     def test_a_file_this_cannot_read_as_a_start_is_no_start(self):
-        from claude_bestpractice import startup
+        from vibecode_bestway import startup
 
         no_listing = [row for row in _start() if '"skill_listing"' not in row]
         self.assertIsNone(startup.read(self.transcript("s2", no_listing)))
         self.assertIsNone(startup.read(self.transcript("s3", _start()[:-1])), "no answer yet")
 
     def test_the_newest_start_is_the_one_reported(self):
-        from claude_bestpractice import startup
+        from vibecode_bestway import startup
 
         old = self.transcript("old", _start())
         os.utime(old, (time.time() - 3600, time.time() - 3600))
@@ -115,11 +115,11 @@ class TestTheFirstRequestIsItemised(StartupCase):
 
 
 class TestTheStatusAndRulesSayTheStart(StartupCase):
-    """#480: `claude-bp status` and `claude-bp rules` ended in NameError where a session's start
+    """#480: `vbw status` and `vbw rules` ended in NameError where a session's start
     was found, since card 0105 removed the helper both summed sizes with."""
 
     def test_status_line_names_the_hooks_share_of_the_first_request(self):
-        from claude_bestpractice import startup
+        from vibecode_bestway import startup
 
         self.transcript("s1", _start())
         said = startup.status_line(self.ctx(), self.home)
@@ -128,7 +128,7 @@ class TestTheStatusAndRulesSayTheStart(StartupCase):
         self.assertIn(f"~{startup.tokens(hooks):,} of them SessionStart hook output", said)
 
     def test_an_uncalled_server_is_named_with_what_its_instructions_cost(self):
-        from claude_bestpractice import startup
+        from vibecode_bestway import startup
 
         self.transcript("s1", _start())
         found = startup.latest(self.ctx(), self.home)
@@ -142,8 +142,8 @@ class TestTheStatusAndRulesSayTheStart(StartupCase):
 
 
 class TestEveryReadOnlyCommandRunsWhereASessionStarted(StartupCase):
-    """#480: BTclaude-bp statusBT ended in NameError on any repository with a session transcript,
-    and no test ran it on one. Each read-only subcommand of BTclaude-bpBT, from its parser, runs here
+    """#480: BTvbw statusBT ended in NameError on any repository with a session transcript,
+    and no test ran it on one. Each read-only subcommand of BTvbwBT, from its parser, runs here
     on a repository whose home holds a session's start, and has to end without a crash. One that
     writes (init, sweep, verify, answer, database, set, and the write flags) is not run."""
 
@@ -159,7 +159,7 @@ class TestEveryReadOnlyCommandRunsWhereASessionStarted(StartupCase):
         env = {**os.environ, "HOME": str(self.home), "USERPROFILE": str(self.home)}
         for words in self.READ_ONLY:
             with self.subTest(command=" ".join(words)):
-                proc = subprocess.run([sys.executable, str(BIN / "claude-bp"), *words],
+                proc = subprocess.run([sys.executable, str(BIN / "vbw"), *words],
                                       cwd=self.repo, env=env, capture_output=True, text=True,
                                       timeout=120)
                 said = proc.stdout + proc.stderr
@@ -169,12 +169,12 @@ class TestEveryReadOnlyCommandRunsWhereASessionStarted(StartupCase):
 
 class TestAServerIsCalledOnlyByACall(StartupCase):
     def test_a_call_by_name_or_inside_a_script_counts_and_the_listing_does_not(self):
-        from claude_bestpractice import startup
+        from vibecode_bestway import startup
 
         called = json.dumps({"type": "assistant", "message": {"content": [
             {"type": "tool_use", "name": "mcp__claude_ai_Exa__web_search_exa", "input": {}},
             {"type": "tool_use", "name": "REPL",
-             "input": {"code": "await tools.mcp__plugin_bestpractice_parallel__search({})"}}]}})
+             "input": {"code": "await tools.mcp__plugin_vibecode-bestway_parallel__search({})"}}]}})
         self.transcript("s1", _start(called))
         found = startup.called_servers(self.ctx(), home=self.home)
         self.assertTrue(startup.was_called("claude.ai Exa", found))
@@ -185,7 +185,7 @@ class TestAServerIsCalledOnlyByACall(StartupCase):
 
 class TestATranscriptIsReadOnce(StartupCase):
     def test_an_unchanged_transcript_is_not_read_again_and_a_grown_one_is(self):
-        from claude_bestpractice import startup
+        from vibecode_bestway import startup
 
         call = json.dumps({"type": "assistant", "message": {"content": [
             {"type": "tool_use", "name": "mcp__claude_ai_Exa__web_search_exa", "input": {}}]}})
@@ -200,9 +200,9 @@ class TestATranscriptIsReadOnce(StartupCase):
                                            startup.called_servers(self.ctx(), home=self.home)))
 
     def test_transcripts_are_read_with_the_lock_free(self):
-        """A second `claude-bp rules` waited for the lock while the first re-read every changed
+        """A second `vbw rules` waited for the lock while the first re-read every changed
         transcript, seconds of a founder's 5.1 GB, and died on `LockTimeout`."""
-        from claude_bestpractice import startup, store
+        from vibecode_bestway import startup, store
 
         self.transcript("s1", _start())
         calls = store.tier_b(self.ctx(), startup.CALLS_FILE)
@@ -222,18 +222,18 @@ class TestATranscriptIsReadOnce(StartupCase):
 
 class TestTheBoardFitsItsBudget(StartupCase):
     def test_whole_parts_go_least_needed_first_and_the_board_says_where_they_are(self):
-        from claude_bestpractice import board
+        from vibecode_bestway import board
 
         self._crowd()
         # A budget smaller than this crowd needs, the board's own caps keeping each part short.
         shown = board.render(self.ctx(), self.session_record("s1"), [], 0, {}, budget=1_400)
         self.assertLessEqual(board.size(shown), 1_400)
         self.assertIn("health:", shown.splitlines()[-1])
-        self.assertIn("left off for room: what was tried here (`claude-bp-attempt list`)", shown)
+        self.assertIn("left off for room: what was tried here (`vbw-attempt list`)", shown)
         self.assertNotIn("ALREADY TRIED", shown)
 
     def test_a_session_start_with_everything_to_say_stays_inside_the_budget(self):
-        from claude_bestpractice import board
+        from vibecode_bestway import board
 
         self._crowd()
         proc = self.run_hook("session-start", {"session_id": "s1", "hook_event_name": "SessionStart",
@@ -247,14 +247,14 @@ def _session_start():
     spec = importlib.util.spec_from_loader("session_start", loader)
     assert spec is not None
     module = importlib.util.module_from_spec(spec)
-    with mock.patch.dict(os.environ, {"CLAUDE_BESTPRACTICE_NO_HANDOVER": "1"}):
+    with mock.patch.dict(os.environ, {"VIBECODE_BESTWAY_NO_HANDOVER": "1"}):
         loader.exec_module(module)
     return module
 
 
 class TestAPullRequestIsNamedOnce(StartupCase):
     def test_one_the_board_names_is_not_named_again_as_idle(self):
-        from claude_bestpractice import config, pullrequest
+        from vibecode_bestway import config, pullrequest
 
         start = _session_start()
         shown = [{"number": 1097, "branch": "feat/a"}]
@@ -269,7 +269,7 @@ class TestAPullRequestIsNamedOnce(StartupCase):
 
 class TestTheRulesSaySectionsPastTheLine(StartupCase):
     def test_sections_are_counted_by_heading_and_a_fence_is_no_heading(self):
-        from claude_bestpractice import rulescope
+        from vibecode_bestway import rulescope
 
         fence = "```"
         text = f"---\npaths: []\n---\nintro\n## One\nтекст\n{fence}\n## not a heading\n{fence}\n### Two\nx\n"

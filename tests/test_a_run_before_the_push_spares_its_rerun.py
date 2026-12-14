@@ -4,13 +4,13 @@ push its run.
 Live in fuddy on 05.12 (мск): the session committed, ran `make ci` by hand in its Bash tool
 (00:25:42-00:30:09, green), then `git push` ran `make check` (which is `ci`) again in the
 pre-push hook for nine minutes (00:30:11-00:39:01). The hook skips only when
-`claude-bp-ci green-covers-tree` finds a green on record for the tree, and the only green that
+`vbw-ci green-covers-tree` finds a green on record for the tree, and the only green that
 branch ever had is the one the hook itself wrote at 00:38:59. Nothing in this plugin reads a Bash
 call's outcome (the one PostToolUse Bash hook is `gh pr *`), a session's own run is no evidence
-(decision 0063), `record-green` is the hook's alone (`ci.HOOK_ONLY`), `claude-bp verify` runs
+(decision 0063), `record-green` is the hook's alone (`ci.HOOK_ONLY`), `vbw verify` runs
 nothing with nothing red, and no Stop came between the commit and the push.
 
-`claude-bp-ci run` is a run this plugin makes and watches, as the hook does: its pass is on record
+`vbw-ci run` is a run this plugin makes and watches, as the hook does: its pass is on record
 for the tree it ran on, and the push of that tree skips its run.
 """
 
@@ -28,7 +28,7 @@ from unittest import mock
 
 from helpers import BIN, REPO_ROOT, RepoCase, git
 
-CLI = BIN / "claude-bp-ci"
+CLI = BIN / "vbw-ci"
 
 
 class PushCheckCase(RepoCase):
@@ -64,7 +64,7 @@ class PushCheckCase(RepoCase):
                               cwd=str(self.repo), timeout=180)
 
     def assert_the_run_spares_the_push(self) -> None:
-        """`claude-bp-ci run` passes, its check ran once, and the push of this tree runs it no more."""
+        """`vbw-ci run` passes, its check ran once, and the push of this tree runs it no more."""
         ran = self.cli("run")
         self.assertEqual(0, ran.returncode, ran.stdout + ran.stderr)
         self.assertEqual(["check"], self.counted(), "the check did not run")
@@ -83,7 +83,7 @@ class TestARunBeforeThePushSparesIt(PushCheckCase):
     def test_a_failed_run_spares_nothing_and_is_on_record(self):
         """Criterion 2: its output is shown, it exits non-zero, the failure is on record as a
         failed push run is, and the push still runs the check."""
-        from claude_bestpractice import evidence
+        from vibecode_bestway import evidence
 
         self.makefile("check:\n" + self.counts("check") + "\t@echo red-check; exit 1\n")
         ran = self.cli("run")
@@ -99,7 +99,7 @@ class TestARunBeforeThePushSparesIt(PushCheckCase):
 class TestItRunsWhatTheHookRuns(PushCheckCase):
     def test_the_fast_gate_the_makefile_names_is_the_one_it_runs(self):
         """Criterion 3: `check-fast` where the Makefile has it, as the hook picks (#383)."""
-        from claude_bestpractice import evidence
+        from vibecode_bestway import evidence
 
         self.makefile("check:\n" + self.counts("check") + "check-fast:\n" + self.counts("fast"))
         ran = self.cli("run")
@@ -112,7 +112,7 @@ class TestItRunsWhatTheHookRuns(PushCheckCase):
     def test_without_a_check_target_it_runs_the_test_command_the_hook_runs(self):
         """Criterion 3: no `check` in a Makefile, the founder's test command, as the hook's
         baked tier runs it."""
-        from claude_bestpractice import evidence
+        from vibecode_bestway import evidence
 
         script = f"open({str(self.count)!r}, 'a').write('suite\\n')"
         self.configure(test_command=[sys.executable, "-c", script])
@@ -163,10 +163,10 @@ class TestItIsTheMachinesOneHeavyRun(PushCheckCase):
     @unittest.skipIf(os.name == "nt", "no fcntl there: a heavy run goes at once, as the hook's does")
     def test_it_waits_for_the_heavy_run_before_it(self):
         """Criterion 6, decision 0120: the push's check runs one per machine, under the lock
-        `claude-bp-ci one-at-a-time` takes."""
+        `vbw-ci one-at-a-time` takes."""
         import fcntl
 
-        from claude_bestpractice import ci
+        from vibecode_bestway import ci
 
         self.makefile("check:\n" + self.counts("check"))
         cache = self.tmp / "cache"
@@ -203,7 +203,7 @@ class TestAStoppedRunLeavesNothingRunning(PushCheckCase):
         self.stopped_by(signal.SIGINT)
 
     def stopped_by(self, sig: int) -> None:
-        from claude_bestpractice import evidence
+        from vibecode_bestway import evidence
 
         self.makefile("check:\n" + self.counts("started") + "\t@sleep 3\n" + self.counts("finished"))
         started = subprocess.Popen([sys.executable, str(CLI), "run"], cwd=str(self.repo),
@@ -229,7 +229,7 @@ class TestASessionIsToldWhichRunCounts(RepoCase):
         })
         self.assertEqual("deny", self.hook_decision(proc))
         said = self.hook_reason(proc)
-        self.assertIn("claude-bp-ci run", said)
+        self.assertIn("vbw-ci run", said)
         self.assertIn("by hand", said, "it does not say a run by hand is no such run")
         self.assertIn("not on record", said, "it does not say a run by hand is not on record")
 
@@ -243,7 +243,7 @@ class TestASessionIsToldWhichRunCounts(RepoCase):
         rest = skill[skill.index(opening):]
         bullet = " ".join(re.split(r"\n\s*- ", rest, maxsplit=1)[0].split())
         integrating = bullet.split("On a card with no planner", 1)[0]
-        self.assertIn("claude-bp-ci run", integrating)
+        self.assertIn("vbw-ci run", integrating)
         self.assertIn("by hand", integrating, "it does not say a run by hand is no such run")
         self.assertIn("not on record", integrating,
                       "it does not say a run by hand is not on record")

@@ -19,7 +19,7 @@ ROOT = pathlib.Path(__file__).resolve().parent.parent
 # fallback the tests hold to it: `tomllib` (3.11), read below it by `manifests._Toml`.
 _STDLIB_LATER = {"tomllib"}
 
-LOCAL = {"claude_bestpractice", "helpers"}
+LOCAL = {"vibecode_bestway", "helpers"}
 
 
 def python_files() -> list[pathlib.Path]:

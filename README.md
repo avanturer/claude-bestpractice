@@ -1,10 +1,10 @@
 <div align="center">
 
-# claude-bestpractice
+# vibecode-bestway
 
 **Memory, coordination and enforcement for building products with several Claude Code sessions at once.**
 
-[![version](https://img.shields.io/badge/version-3.8.5-black)](https://github.com/avanturer/claude-bestpractice/releases)
+[![version](https://img.shields.io/badge/version-4.0.0-black)](https://github.com/avanturer/vibecode-bestway/releases)
 [![python](https://img.shields.io/badge/python-3.10%2B-blue)](#requirements)
 [![dependencies](https://img.shields.io/badge/dependencies-none-blue)](#requirements)
 [![license](https://img.shields.io/badge/license-MIT-lightgrey)](LICENSE)
@@ -16,15 +16,15 @@
 Already in a Claude Code session — the shortest path, no terminal:
 
 ```
-/plugin marketplace add avanturer/claude-bestpractice
-/plugin install bestpractice
+/plugin marketplace add avanturer/vibecode-bestway
+/plugin install vibecode-bestway
 ```
 
 From a terminal, the same thing:
 
 ```sh
-claude plugin marketplace add avanturer/claude-bestpractice
-claude plugin install bestpractice@claude-bestpractice
+claude plugin marketplace add avanturer/vibecode-bestway
+claude plugin install vibecode-bestway@vibecode-bestway
 ```
 
 If that first line reaches for `git@github.com:` and stops on a missing SSH key, pass the
@@ -32,7 +32,7 @@ URL instead of the shorthand — reported from a real install, where the shortha
 to SSH on a machine that had no key:
 
 ```sh
-claude plugin marketplace add https://github.com/avanturer/claude-bestpractice
+claude plugin marketplace add https://github.com/avanturer/vibecode-bestway
 ```
 
 One thing that will not fix: a global `url.git@github.com:.insteadOf https://github.com/`
@@ -42,7 +42,7 @@ whether you have one.
 Or, to have the gates proven on your machine **before** anything is registered:
 
 ```sh
-curl -fsSL https://raw.githubusercontent.com/avanturer/claude-bestpractice/HEAD/install.sh | bash
+curl -fsSL https://raw.githubusercontent.com/avanturer/vibecode-bestway/HEAD/install.sh | bash
 ```
 
 The two are not equivalent, and the difference matters on your first day:
@@ -50,7 +50,7 @@ The two are not equivalent, and the difference matters on your first day:
 |  | `claude plugin install` | `install.sh` |
 |---|---|---|
 | Gates fire in a session | yes | yes |
-| `claude-bp` in **your own terminal** | no | yes (symlinks into `~/.local/bin`) |
+| `vbw` in **your own terminal** | no | yes (symlinks into `~/.local/bin`) |
 | Doctor run before anything is registered | no | yes |
 
 Claude Code puts the plugin's `bin/` on the Bash tool's PATH automatically, so on the
@@ -59,7 +59,7 @@ in your shell.
 
 The push gate does not wait for either of them. The first session started in a repository
 that has no `pre-push` hook installs one, and says so on the board; after that it stays
-quiet. `claude-bp-ci off` removes it — from your own terminal, or from a session once you
+quiet. `vbw-ci off` removes it — from your own terminal, or from a session once you
 have said `pre_push off` — and the removal sticks: the next session will not put it back.
 It arms itself rather than waiting for a command because a gate that only fires when
 someone remembers to run something is the gate this whole project exists to replace —
@@ -69,8 +69,8 @@ with nothing on it.
 In any repository afterwards — from your terminal, or by asking Claude to run them:
 
 ```sh
-claude-bp init      # derive what it can from your code; ask you for what it cannot
-claude-bp status    # everything at once
+vbw init      # derive what it can from your code; ask you for what it cannot
+vbw status    # everything at once
 ```
 
 The installer runs the doctor **before** registering anything and refuses to install if
@@ -79,7 +79,7 @@ any gate fails to fire. Gates that silently do nothing are worse than no gates.
 Read that claim narrowly, because it is narrow: the doctor builds its own throwaway
 repository and attacks that. It proves **the gates work**, not that they are correctly
 wired into *your* project — so "All checks passed" is a statement about this software,
-never a clean bill of health for your repository. `claude-bp status` is the one that
+never a clean bill of health for your repository. `vbw status` is the one that
 looks at yours.
 
 ---
@@ -169,7 +169,7 @@ sessions finishing on one 24-thread machine used to start them all at once, and 
 pass alone were filed red under the load.
 
 Every session is named the way `SendMessage` addresses it: on the board, in
-`claude-bp status`, as a card's owner, on a pull request's row, and in every refusal that
+`vbw status`, as a card's owner, on a pull request's row, and in every refusal that
 sends one session to another. The name is asked of Claude Code (`claude agents --json`)
 once per session start, never per tool call, and a conversation that `/clear` or `/resume`
 left behind in a running CLI is reaped rather than listed as live.
@@ -203,7 +203,7 @@ request, so it costs no tokens. A session counts as live by its process, as the 
 
 ### A work ledger that merges
 
-`.claude/claude-bestpractice/plan/{next,doing,done}/` — one file per task, state encoded in the
+`.claude/vibecode-bestway/plan/{next,doing,done}/` — one file per task, state encoded in the
 directory, so a transition is `git mv`. Five worktrees produce five clean adds instead of
 five conflicting hunks in one JSON blob. Ids allocate against every sibling worktree,
 because worktrees share the namespace before their files are ever committed.
@@ -246,7 +246,7 @@ Vitest suite beside them. Its pass clears the record of its own red run; tests o
 language that nothing the gate drove ran keep the finish unverified, and the verdict names them.
 
 **A repository with two projects has two suites.** `test_commands` in
-`.claude/claude-bestpractice/config.json` maps a path to a command, a subproject carrying a
+`.claude/vibecode-bestway/config.json` maps a path to a command, a subproject carrying a
 runner of its own is detected without being named, and a turn is judged by the suites its
 diff actually reaches — so a mobile-only change is not refused over a backend test it never
 touched, and the jest run that does cover it counts. A detected suite has to declare tests of
@@ -260,7 +260,7 @@ since sends it back to be run instead; the report itself clears nothing.
 
 **Only a run this plugin watches clears a red suite.** A `pytest` in the session's own shell is
 not one, whatever it prints, and every refusal over a red suite says so and names the run that
-is: `claude-bp verify` makes it now — your own `test_command`, or the suite's `test_commands`
+is: `vbw verify` makes it now — your own `test_command`, or the suite's `test_commands`
 entry, where you declared one, run exactly as you wrote it, and the gate's own run of that suite
 where you did not. Its pass clears the record under the same count guards, and it runs only
 where a pass could: not with nothing on record, and not for a record another branch left in the
@@ -278,7 +278,7 @@ is never asked twice. Tests that ERROR because the connection to a database or s
 use was lost or refused, and do again, are no verdict on the code either way: nothing is filed
 red or green, and the finish is UNVERIFIED, for your `+merge` to decide. A red run names its
 first broken test and keeps its report under
-`.claude/claude-bestpractice/test-reports/`, out of git. Every suite the gate starts runs on
+`.claude/vibecode-bestway/test-reports/`, out of git. Every suite the gate starts runs on
 at most `witness_cpus` CPUs, four unless you say otherwise (`0` is all of them), so one Stop
 does not start a jest worker per core while the other sessions on the machine run theirs.
 
@@ -297,7 +297,7 @@ It also escalates rather than wedging: after four blocked attempts it lets the t
 UNVERIFIED, writing nothing down, because a gate that blocks a founder's workflow forever is
 a gate that gets uninstalled. So does a suite longer than the Stop hook lives, and a
 repository with no runner the gate can find and no `test_command`: nothing is verified, and
-the green a merge needs comes from `git push` with the pre-push hook or `claude-bp verify`.
+the green a merge needs comes from `git push` with the pre-push hook or `vbw verify`.
 
 **A pause is not a finish.** Tell a session to stop before the work is done and it pauses its
 card with your words as the blocker; the turn ends there, with no suite run, nothing filed as
@@ -435,7 +435,7 @@ that is done, or never got a prompt (known by its state and the absence of a tra
 the words Claude Code shows), two hours after it finished, to Claude Code's own `claude rm
 <id>`, one at a time in a process nobody waits on: the conversation stays in `claude --resume`,
 and Claude Code keeps a session with unpushed work or one still attached, which a start asks about
-again after six hours. Blocked, working and failed sessions stay. `claude-bp sweep` does it at
+again after six hours. Blocked, working and failed sessions stay. `vbw sweep` does it at
 once and says what went and what was kept, and why; `{"remove_finished_background_sessions":
 false}` stops the start's part.
 
@@ -445,7 +445,7 @@ here has seen, and a pull request nothing has moved in a week. All three lines a
 the steady state, which is the state the removal produces.
 
 A tree counts as finished when its branch's work is in the trunk by ancestry, by patch or by
-content, which is what a squash merge leaves; asked for, `claude-bp sweep` removes the trees
+content, which is what a squash merge leaves; asked for, `vbw sweep` removes the trees
 the board names, the same way and on the same proofs, and names each one it keeps with why. Once a tree is gone, the processes still
 running in it — a dev server, Metro, uvicorn — are stopped before its database is dropped, and
 the removal names them. And a session that starts in the main checkout fast-forwards it to the
@@ -551,9 +551,9 @@ The shipped GitHub Actions workflow is **gated behind a repository variable**, s
 costs nothing until you ask for it:
 
 ```sh
-claude-bp-ci status     # what runs where
-claude-bp-ci github     # switch hosted CI on (sets the variable via gh)
-claude-bp-ci off        # remove the pre-push hook
+vbw-ci status     # what runs where
+vbw-ci github     # switch hosted CI on (sets the variable via gh)
+vbw-ci off        # remove the pre-push hook
 ```
 
 Both can run at once — a pre-push hook only binds machines that installed it, so a
@@ -594,15 +594,15 @@ process and says nothing.
 names, which is what keeps a large instruction layer out of sessions that never go near its
 subject, and a new file is written before its rule loads. A Write of a file that does not exist
 yet is told, in one line, the rule files its path falls under.
-`claude-bp rules` says what each instruction file costs and what is wrong with the scoping, and
-`/bestpractice:scope-rules`, which only you start, moves what only some files need out of every
-turn, every line kept, and proves it with `claude-bp rules --since` and `--probe`.
+`vbw rules` says what each instruction file costs and what is wrong with the scoping, and
+`/vibecode-bestway:scope-rules`, which only you start, moves what only some files need out of every
+turn, every line kept, and proves it with `vbw rules --since` and `--probe`.
 
 Each is a switch you say: `subagent_min_model off`, `lint_on_edit off`.
 
 ### It takes over what fights it
 
-`claude-bp adopt` finds other tools contesting the events this owns, quarantines their
+`vbw adopt` finds other tools contesting the events this owns, quarantines their
 hook entries into a labelled block with a backup, and tells you exactly which competing
 plugins to disable. Reversible with `--restore`. It never deletes another tool's
 configuration silently. It suggests no `claudeMdExcludes`: every file Claude Code loads as
@@ -617,7 +617,7 @@ loads a `.cursorrules` or `.windsurfrules` only where one of them imports it.
 wanted: a landing page or interface that does not read as machine-generated.
 
 ```sh
-claude plugin install landing-not-slop@claude-bestpractice
+claude plugin install landing-not-slop@vibecode-bestway
 ```
 
 The skill packs and `curated`, which brought them to every session, left with 2.29.0 (decision
@@ -629,33 +629,33 @@ The skill packs and `curated`, which brought them to every session, left with 2.
 
 | | |
 |---|---|
-| `claude-bp status` | Sessions, plan, knowledge, memory health, every skill a session can load and how often each was read, conflicts, next action |
-| `claude-bp rules` | What each instruction file costs per turn (yours, `~/.claude/rules`, MEMORY.md as loaded), what is wrong with how they are scoped; `--since <commit>` names every line gone or moved, `--probe` asks headless sessions whether each scoped rule loads |
-| `claude-bp init` | Derive the knowledge layer from your code |
-| `claude-bp adopt` | Take over events another tool is contesting |
-| `claude-bp sweep` | Remove the trees nobody is in whose work is already in the trunk |
-| `claude-bp safetynet` | Each piece of the safety net `make ci` should carry (semgrep, gitleaks, a 401 test, migration round trips, smoke, e2e, screenshots): whether it applies here, whether it is there, and the card filed for it |
-| `claude-bp spend` | Where this repository's sessions spent their tokens, read off their transcripts, how much of the context the cache served (and which conversations it stopped serving), and what a ceiling on the context would have left of it |
-| `claude-bp verify` | Make, where the plugin watches it, the run that clears a red suite record: your own test command where you declared one |
-| `claude-bp freeze` | Freeze a card's acceptance tests by blob before the code; they must fail first. Nothing refuses a later write: at the merge a reviewer reads any change to a frozen test, a test the trunk had or a runner's section, and a weakened test blocks it |
-| `claude-bp database` | Create this worktree's own database, if the server has not got it (needs `psql`; otherwise `worktree_setup`) |
-| `claude-bp database --orphans` | List the databases on the server this clone recorded for trees that are gone, each with its `drop database` statement, and apart, with none, those only named the way this clone's trees are (a clone of the same name on the same server names its own so); drops none. With no `psql`, `--python <interpreter>` lists through that interpreter's `psycopg` or `psycopg2`, and the command naming the virtualenv that has one is given |
-| `claude-bp set` | Change a gate switch you asked for in your own words |
-| `claude-bp profile [lite\|full]` | Show the clone's profile, or switch it (below) |
-| `claude-bp policy` | Tell auto mode what this repository is; name rules that no longer fire |
-| `claude-bp statusline` | The bridge that lets a session see the account's own limits |
-| `claude-bp doctor` | Prove each gate by attempting a known-bad action |
-| `claude-bp-plan` | The work ledger: `add`, `list`, `claim`, `done` |
-| `claude-bp-ingest` | Sanitise production errors into files an agent reads as data (`.claude/signals/`) |
-| `claude-bp-knowledge` | Validate the decided layer, refresh its index; `decision "<title>"` writes a new record under the next number the clone's counter gives |
-| `claude-bp-reindex` | Drop and rebuild everything derived |
-| `claude-bp-ci` | Where the checks run: local pre-push by default, hosted CI opt-in |
-| `claude-bp-attempt` | The dead-end ledger: what was tried, and why it failed |
-| `claude-bp-options` | Record a decision as a scored comparison of alternatives |
-| `claude-bp-ship` | What this branch delivered, for someone who never reads code (`--pr` opens one; `--stack` names the one next step in landing a stack of pull requests) |
-| `claude-bp-report` | Defects this plugin hit here, or outside every repository; `defect "…"` records a gate that refused the wrong thing |
+| `vbw status` | Sessions, plan, knowledge, memory health, every skill a session can load and how often each was read, conflicts, next action |
+| `vbw rules` | What each instruction file costs per turn (yours, `~/.claude/rules`, MEMORY.md as loaded), what is wrong with how they are scoped; `--since <commit>` names every line gone or moved, `--probe` asks headless sessions whether each scoped rule loads |
+| `vbw init` | Derive the knowledge layer from your code |
+| `vbw adopt` | Take over events another tool is contesting |
+| `vbw sweep` | Remove the trees nobody is in whose work is already in the trunk |
+| `vbw safetynet` | Each piece of the safety net `make ci` should carry (semgrep, gitleaks, a 401 test, migration round trips, smoke, e2e, screenshots): whether it applies here, whether it is there, and the card filed for it |
+| `vbw spend` | Where this repository's sessions spent their tokens, read off their transcripts, how much of the context the cache served (and which conversations it stopped serving), and what a ceiling on the context would have left of it |
+| `vbw verify` | Make, where the plugin watches it, the run that clears a red suite record: your own test command where you declared one |
+| `vbw freeze` | Freeze a card's acceptance tests by blob before the code; they must fail first. Nothing refuses a later write: at the merge a reviewer reads any change to a frozen test, a test the trunk had or a runner's section, and a weakened test blocks it |
+| `vbw database` | Create this worktree's own database, if the server has not got it (needs `psql`; otherwise `worktree_setup`) |
+| `vbw database --orphans` | List the databases on the server this clone recorded for trees that are gone, each with its `drop database` statement, and apart, with none, those only named the way this clone's trees are (a clone of the same name on the same server names its own so); drops none. With no `psql`, `--python <interpreter>` lists through that interpreter's `psycopg` or `psycopg2`, and the command naming the virtualenv that has one is given |
+| `vbw set` | Change a gate switch you asked for in your own words |
+| `vbw profile [lite\|full]` | Show the clone's profile, or switch it (below) |
+| `vbw policy` | Tell auto mode what this repository is; name rules that no longer fire |
+| `vbw statusline` | The bridge that lets a session see the account's own limits |
+| `vbw doctor` | Prove each gate by attempting a known-bad action |
+| `vbw-plan` | The work ledger: `add`, `list`, `claim`, `done` |
+| `vbw-ingest` | Sanitise production errors into files an agent reads as data (`.claude/signals/`) |
+| `vbw-knowledge` | Validate the decided layer, refresh its index; `decision "<title>"` writes a new record under the next number the clone's counter gives |
+| `vbw-reindex` | Drop and rebuild everything derived |
+| `vbw-ci` | Where the checks run: local pre-push by default, hosted CI opt-in |
+| `vbw-attempt` | The dead-end ledger: what was tried, and why it failed |
+| `vbw-options` | Record a decision as a scored comparison of alternatives |
+| `vbw-ship` | What this branch delivered, for someone who never reads code (`--pr` opens one; `--stack` names the one next step in landing a stack of pull requests) |
+| `vbw-report` | Defects this plugin hit here, or outside every repository; `defect "…"` records a gate that refused the wrong thing |
 
-In a session: `/bestpractice:status` · `/bestpractice:plan` · `/bestpractice:review`
+In a session: `/vibecode-bestway:status` · `/vibecode-bestway:plan` · `/vibecode-bestway:review`
 
 The main session of every project runs the plugin's **Orchestrator** output style
 (`plugin/output-styles/orchestrator.md`, forced, coding instructions kept): it leads and integrates;
@@ -709,21 +709,21 @@ over to the newest installed copy, so every gate in every chat runs the version 
 Claude Code itself loaded for a chat, its list of skills and commands and the board pane,
 comes with the next chat, or with `/reload-plugins` if you type it. Claude Code takes that
 command from your keyboard only: asked by a plugin, it answers that it "isn't available over
-a remote connection", measured on 2.1.325. `claude-bp status` says when the last update ran
+a remote connection", measured on 2.1.325. `vbw status` says when the last update ran
 and what each step answered.
 
-To keep the old behaviour, set `CLAUDE_BESTPRACTICE_NO_SELF_UPDATE=1` (no updates),
-`CLAUDE_BESTPRACTICE_NO_HANDOVER=1` (each copy runs its own code), or this marketplace's
+To keep the old behaviour, set `VIBECODE_BESTWAY_NO_SELF_UPDATE=1` (no updates),
+`VIBECODE_BESTWAY_NO_HANDOVER=1` (each copy runs its own code), or this marketplace's
 `autoUpdate` to `false`. Claude Code's own `DISABLE_AUTOUPDATER` and `DISABLE_UPDATES` stop it
 too. Updating by hand still works:
 
 ```sh
-claude plugin marketplace update claude-bestpractice
-claude plugin update bestpractice@claude-bestpractice
+claude plugin marketplace update vibecode-bestway
+claude plugin update vibecode-bestway@vibecode-bestway
 ```
 
 The second command uses the **qualified** `name@marketplace` form. `install` accepted the
-short name and `update` did not — the short form failed with `Plugin "claude-bestpractice"
+short name and `update` did not — the short form failed with `Plugin "vibecode-bestway"
 not found` while the plugin was installed and enabled, which reads as a broken install
 rather than a wrong argument. Verified by upgrading 1.0.1 to 1.0.2 on a real install.
 2.1.289 takes the short form too; the qualified one works on both.
@@ -734,8 +734,8 @@ marketplace's and stops there. Measured, not inferred: a local marketplace, an i
 changed file with the version left alone, then
 
 ```
-$ claude plugin update claude-bestpractice@claude-bestpractice
-claude-bestpractice is already at the latest version (1.0.0).
+$ claude plugin update vibecode-bestway@vibecode-bestway
+vibecode-bestway is already at the latest version (1.0.0).
 ```
 
 The changed file never reached the cache. There is no observable difference between "up to
@@ -752,6 +752,54 @@ Installed with `install.sh` instead? Run it again. The clone is only the source:
 runs a copy in its own plugin cache, so `git pull` in the clone updates the terminal commands
 and leaves every session's gates on the old code. The installer fetches, runs the doctor,
 and refreshes that copy.
+
+### From 3.x to 4.0: one name
+
+4.0.0 renames everything to `vibecode-bestway` (decision 0209): the marketplace `claude-bestpractice`
+and the plugin `bestpractice` are `vibecode-bestway`, its id `vibecode-bestway@vibecode-bestway`, the
+repository `avanturer/vibecode-bestway` (the old URL redirects), the commands `claude-bp*` are
+`vbw*` (`claude-bp-plan` is `vbw-plan`), the environment `CLAUDE_BESTPRACTICE_<X>` and `CLAUDE_BP_<X>` is
+`VIBECODE_BESTWAY_<X>` and `VBW_<X>`, the in-session commands `/vibecode-bestway:…`, and the state
+folders `.claude/vibecode-bestway/` and `<git dir>/vibecode-bestway/`.
+
+Nothing of what you set under the old names stops working: `claude-bp*` still runs, as an alias
+of its `vbw*` namesake; `CLAUDE_BESTPRACTICE_NO_SELF_UPDATE=1` and every other old variable is
+still read when the new one is unset; `enabledPlugins` `false` under `bestpractice@claude-bestpractice`
+still switches it off. The aliases and the old variables go in a later release: switch your scripts
+to the new names.
+
+Each repository moves its committed part once, as work: until it does, its `.claude/claude-bestpractice/`
+is read and written where it is, and every session start there names one command. Run it in a worktree
+and commit what it stages in your next pull request:
+
+```sh
+vbw move-here
+```
+
+It moves `.claude/claude-bestpractice/` to `.claude/vibecode-bestway/` (the cards it holds go with it and
+stay out of git) and re-keys `.claude/settings.json` (`enabledPlugins`, `pluginConfigs`,
+`extraKnownMarketplaces`) to the new ids, keeping every value. Once the move is merged, the main
+checkout's cards follow it at the next start. The git directory's state moves by itself at the first start.
+
+The machine moves once, by one command: Claude Code cannot rename a marketplace, and removing
+`claude-bestpractice` uninstalls its plugins and deletes their data. Close every chat of Claude Code
+and Codex, then in a terminal:
+
+```sh
+python3 <a 4.0 checkout>/plugin/bin/vbw move-install --dry-run   # names every item; changes nothing
+python3 <a 4.0 checkout>/plugin/bin/vbw move-install
+```
+
+It keeps a backup in `~/.vibecode-bestway-move-<time>/`, adds `vibecode-bestway` (a GitHub source
+renamed, a directory kept), carries the plugin's data and held records, installs at every scope the
+old one had (project and local from their folders), removes `claude-bestpractice` only once all of
+those are in, and puts every value back under the new keys: `enabledPlugins` (a `false` stays
+`false`), `pluginConfigs`, `extraKnownMarketplaces`, a `vbw` twin beside each permission rule
+naming `claude-bp*`, and the status line. A settings file git tracks is not written: it is named,
+and a session in that repository moves it with `vbw move-here`. Codex moves with it. It refuses
+while a chat is running (`--force` overrides), and a second run finds nothing to move. Re-running
+`install.sh` or `install.ps1` does all of this too, and moves `~/.claude-bestpractice` to
+`~/.vibecode-bestway` with your commits in it. Until the machine moves, every session start says so.
 
 ### From 1.x to 2.0: one install, once
 
@@ -791,7 +839,7 @@ quiet rather than loud, which is why they are written down:
 
 Two directories, and the difference matters:
 
-**`.claude/claude-bestpractice/` — commit this.** Decisions, dead ends, the
+**`.claude/vibecode-bestway/` — commit this.** Decisions, dead ends, the
 config the gates read. The task ledger lives here too and is deliberately NOT tracked — its
 cards are written by every session in the clone, and tracking them put a dozen branches'
 board files in one shared `git status` (decision 0018).
@@ -801,10 +849,10 @@ follow a branch switch is worse than none. One file per item, so five worktrees 
 five clean adds rather than five conflicting hunks in one blob. Nothing in it varies
 between runs, so it does not turn up as a diff every time a gate fires.
 
-**`.git/claude-bestpractice/` — ignore it, git already does.** Live sessions, leases, the
+**`.git/vibecode-bestway/` — ignore it, git already does.** Live sessions, leases, the
 call counter, the test receipt. It lives in the git common directory because that is the
 only path shared by every worktree of one clone, invisible to git, surviving branch
-switches, and dying with the clone. `claude-bp-reindex` drops and rebuilds it, keeping byte for
+switches, and dying with the clone. `vbw-reindex` drops and rebuilds it, keeping byte for
 byte the few records nothing can rebuild (`store.CARRIED`: the inbox, the founder's words, the
 repairs ledger and the like); that path is tested rather than assumed.
 
@@ -816,7 +864,7 @@ and uninstall the plugin — nothing else on your machine is touched.
 Claude Code's `/plugin` panel shows what a plugin adds to your context window every
 turn, which makes this a number you can compare rather than a claim you have to take.
 
-claude-bestpractice holds its always-on context under a self-imposed ceiling of 400 tokens;
+vibecode-bestway holds its always-on context under a self-imposed ceiling of 400 tokens;
 `make budget` prints the current count. `make check` fails the build if it goes over, and the
 ceiling has been held by trimming descriptions rather than by raising it — twice.
 
@@ -834,8 +882,8 @@ counterfactual and invisible, which is a trade a founder should get to audit.
 
 ## Lite and full
 
-One profile a clone, every tree of it, kept in `.git/claude-bestpractice/profile.json`. Since 3.6.0
-a clone runs lite unless that file pins `full` (`claude-bp profile full`), which is everything above;
+One profile a clone, every tree of it, kept in `.git/vibecode-bestway/profile.json`. Since 3.6.0
+a clone runs lite unless that file pins `full` (`vbw profile full`), which is everything above;
 no file, an unreadable one or any other name is lite. **Lite** keeps the orchestration — cards claimed on a write, the
 board, the planner and its frozen tests, the implementer in its own tree, the secret scan — and drops
 what costs time: no checks or demands at the Stop, no merge gate or `protect_trunk`, no worktree for
@@ -844,14 +892,14 @@ cards, no auto-mode facts. Switching changes that one file, so the cards, trees 
 pull requests are where they were when you switch back.
 
 ```
-claude-bp profile            # profile: lite
-claude-bp profile lite       # in a session, say `profile lite` first
-claude-bp profile full
+vbw profile            # profile: lite
+vbw profile lite       # in a session, say `profile lite` first
+vbw profile full
 ```
 
-From your own terminal `claude-bp` is not on the PATH; run the installed copy:
-`python3 ~/.claude/plugins/cache/claude-bestpractice/bestpractice/<version>/bin/claude-bp profile lite`,
-on Windows `%USERPROFILE%\.claude\plugins\cache\claude-bestpractice\bestpractice\<version>\bin\claude-bp.cmd profile lite`.
+From your own terminal `vbw` is not on the PATH; run the installed copy:
+`python3 ~/.claude/plugins/cache/vibecode-bestway/vibecode-bestway/<version>/bin/vbw profile lite`,
+on Windows `%USERPROFILE%\.claude\plugins\cache\vibecode-bestway\vibecode-bestway\<version>\bin\vbw.cmd profile lite`.
 There it needs no word, and where the plugin is off for the project none is asked either, so a
 project can be switched to lite before the plugin is turned on there.
 
@@ -867,7 +915,7 @@ also writes the gates into `~/.codex/hooks.json` as user hooks and trusts them, 
 (planner, implementer, independent-reviewer, web-researcher, explorer) to `~/.codex/agents` and
 holds the sandbox, approval and compaction keys it owns (a hand edit of one is written back, and
 said). The gates' entries name one launcher that runs the version Codex loads, so an update never
-leaves an open Codex chat untrusted; `claude-bp codex remove` takes them out and lets the keys go.
+leaves an open Codex chat untrusted; `vbw codex remove` takes them out and lets the keys go.
 
 **Binding in Codex as in Claude Code:** the secret scan on `apply_patch` and shell writes, every
 pre-tool rule (protected paths, card before code, leases, other trees, push to trunk, the merge
@@ -889,14 +937,14 @@ Every gate names its own switch in the refusal it makes, and one line stands the
 plugin down — on the next tool call, not after a restart:
 
 ```
-enabled off          # then: claude-bp set enabled off
-pre_push off         # then: claude-bp-ci off   (the pre-push hook only)
+enabled off          # then: vbw set enabled off
+pre_push off         # then: vbw-ci off   (the pre-push hook only)
 ```
 
 Or, in the project's `.claude/settings.json`, the harness's own entry:
 
 ```json
-{"enabledPlugins": {"bestpractice@claude-bestpractice": false}}
+{"enabledPlugins": {"vibecode-bestway@vibecode-bestway": false}}
 ```
 
 The key it had before 2.0.0, the same with `claude-` in front, still counts.

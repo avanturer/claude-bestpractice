@@ -1,6 +1,6 @@
 ---
 title: The Python floor follows python.org once no project pins below it, and the model raises it
-paths: plugin/lib/claude_bestpractice/__init__.py,plugin/lib/claude_bestpractice/upgrade.py,.github/workflows/release.yml,.github/workflows/check.yml,install.sh
+paths: plugin/lib/vibecode_bestway/__init__.py,plugin/lib/vibecode_bestway/upgrade.py,.github/workflows/release.yml,.github/workflows/check.yml,install.sh
 date: 2026-12-02
 ---
 

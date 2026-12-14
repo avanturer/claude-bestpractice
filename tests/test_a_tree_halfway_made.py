@@ -15,11 +15,11 @@ import unittest
 
 from helpers import RepoCase, a_tree_halfway_made, gate_module, session_record_for, sid
 
-from claude_bestpractice import (
+from vibecode_bestway import (
     attempts, gitpolicy, knowledge, migrate, plan, sessions, store, worktree,
 )
-from claude_bestpractice.gitctx import GitError, resolve
-from claude_bestpractice import hostos
+from vibecode_bestway.gitctx import GitError, resolve
+from vibecode_bestway import hostos
 
 
 class TestTheMainCheckoutIsKnownWithoutTheListing(RepoCase):

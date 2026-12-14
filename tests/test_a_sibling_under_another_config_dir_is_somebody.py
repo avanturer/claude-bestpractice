@@ -17,7 +17,7 @@ from pathlib import Path
 
 from test_a_gate_refuses_only_what_it_rightly_refuses import IsolatedCase
 
-from claude_bestpractice import claude_process
+from vibecode_bestway import claude_process
 
 
 @unittest.skipUnless(Path("/proc/self/stat").is_file(), "processes are read through /proc")

@@ -1,7 +1,7 @@
 """What the founder sees beside the chat: the board as one status line and a pane (decision 0076).
 
 The hooks module draws it under the prompt, in the terminal and in VS Code, and never sends it
-to the model. The library answers what it says, through `bin/claude-bp-mod board`.
+to the model. The library answers what it says, through `bin/vbw-mod board`.
 """
 
 from __future__ import annotations
@@ -15,7 +15,7 @@ from unittest import mock
 
 from helpers import BIN, git, sid
 
-from claude_bestpractice import board, evidence, plan, pullrequest, store
+from vibecode_bestway import board, evidence, plan, pullrequest, store
 
 from test_gates import GateCase
 
@@ -113,12 +113,12 @@ class TestTheGlance(GateCase):
 
     def test_alone_it_says_so(self):
         self.start("s1")
-        self.assertEqual("bestpractice · no other session", board.glance(self.ctx(), "s1")["line"])
+        self.assertEqual("vibecode-bestway · no other session", board.glance(self.ctx(), "s1")["line"])
 
 
 class TestTheBridge(GateCase):
     def ask(self, cwd: str) -> dict:
-        proc = subprocess.run([sys.executable, str(BIN / "claude-bp-mod"), "board"],
+        proc = subprocess.run([sys.executable, str(BIN / "vbw-mod"), "board"],
                               input=json.dumps({"cwd": cwd, "session": "s1"}),
                               capture_output=True, text=True, timeout=60)
         self.assertEqual(0, proc.returncode, proc.stderr)

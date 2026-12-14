@@ -21,7 +21,7 @@ from unittest import mock
 
 from helpers import stub_program
 
-from claude_bestpractice import hostos
+from vibecode_bestway import hostos
 from test_the_doctor_leaves_windows_as_it_was import (
     DOCTOR, DOCTORS, ONEDRIVE, TempDirCase, doctor_driver, fake_winreg, force_remove, repair_step,
     shortcut)
@@ -85,7 +85,7 @@ class TestAFixtureWhosePythonHasNoPytest(unittest.TestCase):
         import tempfile
         from pathlib import Path
 
-        self.tmp = Path(tempfile.mkdtemp(prefix="claude-bestpractice-test-"))
+        self.tmp = Path(tempfile.mkdtemp(prefix="vibecode-bestway-test-"))
         self.addCleanup(force_remove, self.tmp)
 
     def test_the_fabricated_evidence_check_starts_no_python_from_the_path(self):

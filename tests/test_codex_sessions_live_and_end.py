@@ -6,7 +6,7 @@ many threads. So a Codex record is live while no SessionEnd came since its last 
 process still runs with its start time; it is dead once that process is gone, as a Claude record
 is once its CLI is. Only where the owner cannot be read does the rollout, written within the dead
 ceiling, keep it.
-A CLI a Codex shell call starts learns its session from `CLAUDE_BP_SESSION_ID`, which pre-tool
+A CLI a Codex shell call starts learns its session from `VBW_SESSION_ID`, which pre-tool
 sets on a line that runs one of the plugin's own CLIs.
 """
 
@@ -24,7 +24,7 @@ from unittest import mock
 from helpers import BIN, LIB, sid
 from test_codex_gates_answer_as_codex_reads import FIXTURES, CodexCase, codex_refusal
 
-from claude_bestpractice import claude_process, codex_process, hookio, hostos, plan, sessions, store
+from vibecode_bestway import claude_process, codex_process, hookio, hostos, plan, sessions, store
 
 THREAD = json.loads((FIXTURES / "SessionStart.json").read_text(encoding="utf-8"))["session_id"]
 LONG_AGO = sessions.HEARTBEAT_DEAD_SECONDS + 3600
@@ -116,7 +116,7 @@ class TestADeadCodexChatIsReaped(CodexChat):
 class TestACliACodexShellCallStartsKnowsItsSession(CodexChat):
     def test_a_card_the_cli_files_is_the_chats(self):
         self.started()
-        line = f"{shlex.quote(str(BIN / 'claude-bp-plan'))} add 'filed from codex'"
+        line = f"{shlex.quote(str(BIN / 'vbw-plan'))} add 'filed from codex'"
         proc = self.codex("pre-tool", "PreToolUse.Bash.json", tool_input={"command": line})
         self.assertEqual("", codex_refusal("PreToolUse", proc), proc.stdout + proc.stderr)
         said = json.loads(proc.stdout)["hookSpecificOutput"]
@@ -138,8 +138,8 @@ class TestACliACodexShellCallStartsKnowsItsSession(CodexChat):
 class TestTheSessionIsSaidInTheShellCodexRuns(unittest.TestCase):
     def test_powershell_sets_it_with_its_own_syntax(self):
         with mock.patch.object(hostos, "windows", return_value=True):
-            line = hookio.told_its_session("claude-bp-plan list", "it's")
-        self.assertEqual("$env:CLAUDE_BP_SESSION_ID='it''s'; claude-bp-plan list", line)
+            line = hookio.told_its_session("vbw-plan list", "it's")
+        self.assertEqual("$env:VBW_SESSION_ID='it''s'; vbw-plan list", line)
 
     def test_a_cli_reads_it_before_claude_codes(self):
         with mock.patch.dict(os.environ, {hookio.SESSION_ENV: "codex-thread",
@@ -154,7 +154,7 @@ class TestTheCodexAboveAHook(unittest.TestCase):
         codex = tmp / "codex"
         os.symlink(sys.executable, codex)
         probe = (f"import json, os, sys; sys.path.insert(0, {str(LIB)!r}); "
-                 "from claude_bestpractice import claude_process, codex_process; "
+                 "from vibecode_bestway import claude_process, codex_process; "
                  "print(json.dumps([list(codex_process.owner()), os.getppid(), "
                  "claude_process.start_time(os.getppid())]))")
         relay = "import subprocess, sys; sys.exit(subprocess.run(sys.argv[1:]).returncode)"
