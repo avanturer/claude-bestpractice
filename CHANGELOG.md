@@ -7,6 +7,7 @@
 - Every new name, and what still answers to the old ones: README, "From 3.x to 4.0".
 - On Codex a `spawn_agent` of a plugin role (planner, implementer, independent-reviewer, web-researcher, explorer) without `fork_turns: "none"` is refused with that fix (card 0320): Codex's default copies the chat's whole history, and in one chat 9 spawns of 9 left it out, two independent reviewers started at 101k and 178k tokens and agents worked on the chat's tree paths. Refused rather than rewritten through `updatedInput`, which no real Codex has been seen to apply to a spawn. The Codex start says `fork_turns` `none` beside the roles. Other agent types and Claude Code are unchanged.
 - A Codex agent's brief opens in Codex's terms (card 0320): its roles by Codex's names, `spawn_agent` with fork_turns `none`, and a compound git line said to go to Codex's approvals reviewer; it opened with Claude Code's `vibecode-bestway:` names, Explore and "which Claude Code refuses". Claude Code's brief is unchanged.
+- The Codex start says to wait on a running cell once, `wait` with yield_time_ms set to its expected run time, and to put independent operations in one `exec` with Promise.all (card 0320): in one chat 266 cell waits were 17% of its cost, 50 of them of 5 s or less, and about 5% of execs batched.
 - `install.sh` no longer takes out the 1.x id `claude-bestpractice@claude-bestpractice`: every id under the old marketplace is the machine move's to take.
 
 ## v3.8.5
