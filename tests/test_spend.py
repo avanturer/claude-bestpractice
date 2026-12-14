@@ -497,6 +497,17 @@ class TestCodexSpend(RepoCase):
         self.assertIn("incomplete", report.lower())
         self.assertNotIn("PRIVATE", report)
 
+    def test_excessively_nested_rollout_rows_are_skipped_and_reported(self):
+        self.rollout("mine", [self.usage("mine", "m")])
+        path = self.sessions / "mine.jsonl"
+        with path.open("a", encoding="utf-8") as stream:
+            row = {"timestamp": "2020-01-02T03:04:05Z", "type": "token_usage_record",
+                   "payload": self.usage("mine", "deep")[1]}
+            stream.write(json.dumps(row)[:-1] + ', "extra": ' + "[" * 3000 + "]" * 3000 + "}\n")
+        report = self.report("--days", "0")
+        self.assertIn("15 tokens", report)
+        self.assertIn("incomplete", report.lower())
+
     def test_explicit_interval_is_utc_and_excludes_the_upper_bound(self):
         self.rollout("mine", [self.usage("mine", "m")])
         report = self.report("--between", "2020-01-02T03:04:05", "2020-01-02T03:05:00Z")
