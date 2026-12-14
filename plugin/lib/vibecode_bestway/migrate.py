@@ -176,8 +176,8 @@ def follow_the_rename(ctx: GitContext) -> list[str]:
 
 def _moved_into(before: Path, now: Path) -> bool:
     """Everything under the folder `before` brought under `now`, and `before` gone: renamed whole where
-    `now` is not there, else each file `now` lacks moved and the rest, copies `now` holds, dropped.
-    Whether there was such a folder. One a file left open keeps the rest for the next start."""
+    `now` is not there, else each file carried as `_carry` says. Whether there was such a folder. One a
+    file left open keeps the rest for the next start."""
     if hostos.is_symlink(before) or not hostos.is_dir(before):
         return False
     if not hostos.exists(now):
@@ -186,17 +186,40 @@ def _moved_into(before: Path, now: Path) -> bool:
             return True
     whole = True
     for path in list(store.files_under(before)):
-        target = now / path.relative_to(before)
-        if os.path.lexists(target):
-            continue
         try:
-            target.parent.mkdir(parents=True, exist_ok=True)
-            hostos.replace(path, target)
+            _carry(path, now / path.relative_to(before), path.relative_to(before).parts[0])
         except OSError:
             whole = False
     if whole:
         hostos.remove_tree(before)
     return True
+
+
+def _carry(path: Path, target: Path, under: str) -> None:
+    """One file of the old folder into the new: moved where the new lacks it. Where both hold it, what a
+    3.x chat still running wrote after the move: the lines it appended to a `.jsonl` (its words, the
+    founder's) that the new copy lacks, appended in order; its own record (`sessions/<id>.json`, rewritten
+    at every hook), the copy written last. Anything else is the new folder's copy, which this version
+    keeps, and the old one is dropped with the folder."""
+    from .sessions import SESSIONS_DIR
+
+    if not os.path.lexists(target):
+        target.parent.mkdir(parents=True, exist_ok=True)
+        hostos.replace(path, target)
+    elif path.suffix == ".jsonl":
+        _append_what_it_lacks(path, target)
+    elif under == SESSIONS_DIR and path.stat().st_mtime > target.stat().st_mtime:
+        hostos.replace(path, target)
+
+
+def _append_what_it_lacks(path: Path, target: Path) -> None:
+    """The lines of `path` that `target` does not hold, appended to it in their order, each once."""
+    held = target.read_bytes()
+    seen = set(held.splitlines())
+    lacking = [line for line in dict.fromkeys(path.read_bytes().splitlines()) if line.strip() and line not in seen]
+    if lacking:
+        with open(target, "ab") as handle:
+            handle.write((b"" if not held or held.endswith(b"\n") else b"\n") + b"\n".join(lacking) + b"\n")
 
 
 def _tracks_nothing_under(tree: Path, folder: str) -> bool:
