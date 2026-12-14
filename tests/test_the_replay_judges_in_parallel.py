@@ -12,6 +12,7 @@ from __future__ import annotations
 import importlib.util
 import json
 import os
+import shutil
 import subprocess
 import sys
 import tempfile
@@ -21,6 +22,7 @@ from pathlib import Path
 # First: it puts the plugin's library on the path, as `helpers` does.
 from test_the_replay_runs_once_per_gate_sources import ROOT, SOURCES, _git, clone_with_gates
 
+from vibecode_bestway import formerly
 from vibecode_bestway.hostos import remove_tree
 
 
@@ -187,6 +189,41 @@ class TestTheReplayJudgesInParallel(unittest.TestCase):
 
     def common(self) -> Path:
         return self.repo / ".git"
+
+
+class TestATrunkFromBeforeTheRenameIsJudged(unittest.TestCase):
+    """The trunk a renamed tree is first replayed against is 3.x: its package and its Tier B go by the
+    names `formerly` keeps. Judged under this tree's names it failed every worker on the import."""
+
+    def test_each_tree_is_judged_under_its_own_names(self):
+        gate = ("import os\n\n\ndef guarded_state_named(line, here, tier_b):\n"
+                "    with open(os.environ['REPLAY_LOG'], 'a', encoding='utf-8') as out:\n"
+                "        out.write(tier_b.name + '\\n')\n"
+                "    return ''\n")
+        repo = clone_with_gates(self, gate)
+        _git(repo, "mv", "plugin/lib/vibecode_bestway", f"plugin/lib/{formerly.PACKAGE}")
+        _git(repo, "commit", "-qm", "the trunk, before the rename")
+        _git(repo, "update-ref", "refs/remotes/origin/main", "HEAD")
+        _git(repo, "mv", f"plugin/lib/{formerly.PACKAGE}", "plugin/lib/vibecode_bestway")
+        shutil.copy(ROOT / "plugin" / "lib" / "vibecode_bestway" / "formerly.py",
+                    repo / "plugin" / "lib" / "vibecode_bestway" / "formerly.py")
+        _git(repo, "add", "-A")
+        _git(repo, "commit", "-qm", "the rename")
+        config = Path(tempfile.mkdtemp())
+        self.addCleanup(remove_tree, config)
+        transcript = config / "projects" / "p" / "s.jsonl"
+        transcript.parent.mkdir(parents=True)
+        transcript.write_text(json.dumps({"cwd": str(repo), "message": {"content": [
+            {"type": "tool_use", "name": "Bash", "input": {"command": "ls"}}]}}) + "\n")
+        log = config / "log"
+        log.write_text("")
+
+        done = subprocess.run([sys.executable, "tools/replay.py", "--sources", *SOURCES], cwd=repo,
+                              capture_output=True, text=True,
+                              env={**os.environ, "CLAUDE_CONFIG_DIR": str(config), "REPLAY_LOG": str(log)})
+
+        self.assertEqual(0, done.returncode, done.stdout + done.stderr)
+        self.assertEqual({formerly.STATE_DIRNAME, "vibecode-bestway"}, set(log.read_text().split()))
 
 
 class TestWorkersFitTheMachine(unittest.TestCase):

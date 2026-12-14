@@ -152,18 +152,43 @@ def _in_a_tree(path: Path) -> bool:
     return any((parent / ".git").exists() for parent in path.parents)
 
 
+# The plugin's package and the name of its state folder in this tree.
+PACKAGE, STATE_DIRNAME = "vibecode_bestway", "vibecode-bestway"
+
+
+def _formerly():
+    """This tree's `formerly`, loaded by its path alone: importing the package would put this tree's
+    copy where the judged tree's has to be found."""
+    path = ROOT / "plugin" / "lib" / PACKAGE / "formerly.py"
+    spec = importlib.util.spec_from_file_location("_formerly", path)
+    assert spec is not None and spec.loader is not None
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
+
+def names_of(root: Path) -> tuple[str, str]:
+    """The package and the state folder's name of the tree at `root`: this tree's, or the ones a tree
+    from before the rename has (a trunk still on 3.x)."""
+    if (root / "plugin" / "lib" / PACKAGE).is_dir():
+        return PACKAGE, STATE_DIRNAME
+    before = _formerly()
+    return before.PACKAGE, before.STATE_DIRNAME
+
+
 def judge(root: Path, calls_file: Path) -> dict[str, str]:
     """What the gates of the tree at `root` refuse among the calls in `calls_file`: call id to
     the detector that would refuse it. Run in a process of its own per tree."""
+    package, state = names_of(root)
     sys.path.insert(0, str(root / "plugin" / "lib"))
-    from vibecode_bestway import redact  # noqa: PLC0415 - the tree's own copy, by design
+    redact = importlib.import_module(f"{package}.redact")  # the tree's own copy, by design
 
     loader = importlib.machinery.SourceFileLoader("pre_tool", str(root / "plugin" / "bin" / "pre-tool"))
     spec = importlib.util.spec_from_loader(loader.name, loader)
     assert spec is not None
     gate = importlib.util.module_from_spec(spec)
     loader.exec_module(gate)
-    asks = _asker(gate)
+    asks = _asker(gate, state)
     refused: dict[str, str] = {}
     for call in json.loads(calls_file.read_text(encoding="utf-8")):
         try:
@@ -180,7 +205,7 @@ def judge(root: Path, calls_file: Path) -> dict[str, str]:
     return refused
 
 
-def _asker(gate):
+def _asker(gate, state: str):
     """`gate.guarded_state_named` as a function of the line and its directory, with what it reads
     off the disk read once a run: Tier B once a directory, and the repository's working trees once a
     repository. Asking git for those trees on every line was four fifths of a line's cost (5.8 ms
@@ -193,7 +218,7 @@ def _asker(gate):
     def asks(line: str, here: Path) -> str:
         tier_b = tier_bs.get(here)
         if tier_b is None:
-            tier_b = tier_bs[here] = _tier_b(here)
+            tier_b = tier_bs[here] = _tier_b(here, state)
         if not takes:
             return gate.guarded_state_named(line, here, tier_b)
         common = tier_b.parent
@@ -212,20 +237,21 @@ def _found(redact, call: dict) -> list[str]:
     return redact.find(call["text"])
 
 
-def _tier_b(here: Path) -> Path:
-    """Where Tier B is for the tree holding `here`, read off its `.git` as git reads it."""
+def _tier_b(here: Path, state: str) -> Path:
+    """Where Tier B is for the tree holding `here`, read off its `.git` as git reads it, under the
+    name `state` the judged gate gives it."""
     for parent in (here, *here.parents):
         dot_git = parent / ".git"
         if dot_git.is_dir():
-            return dot_git / "vibecode-bestway"
+            return dot_git / state
         if dot_git.is_file():
             try:
                 own = Path(dot_git.read_text(encoding="utf-8").split(":", 1)[1].strip())
                 common = (own / "commondir").read_text(encoding="utf-8").strip()
-                return (own / common).resolve() / "vibecode-bestway"
+                return (own / common).resolve() / state
             except (OSError, IndexError):
                 break
-    return Path("/nonexistent/vibecode-bestway")
+    return Path("/nonexistent") / state
 
 
 def tree_of(ref: str, into: Path) -> Path | None:
