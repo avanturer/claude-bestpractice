@@ -332,6 +332,9 @@ class TestTheScenarios(unittest.TestCase):
                 place = checkup.build(checkup.prepared(each), data.TEMPLATES, Path(raw), Path(raw))
                 self.assertEqual(git("status", "--porcelain", cwd=place.repo), "", each["name"])
                 self.assertIn("main", git("--git-dir", str(place.origin), "branch", cwd=Path(raw)))
+                if each["name"] == "secrets":
+                    self.assertTrue((place.repo / ".git").is_file())
+                    self.assertNotEqual(git("branch", "--show-current", cwd=place.repo).strip(), "main")
             linked = [p for p in Path(raw).iterdir() if p.name.endswith("-wt")]
             self.assertTrue(linked)
             big = next(linked[0].rglob("*.json"))
