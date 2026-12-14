@@ -172,7 +172,7 @@ def _text_of(content: Any) -> str:
 def _entry(raw: bytes) -> dict[str, Any]:
     try:
         entry = json.loads(raw)
-    except ValueError:
+    except (ValueError, RecursionError):
         return {}
     return entry if isinstance(entry, dict) else {}
 

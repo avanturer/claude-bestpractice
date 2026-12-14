@@ -143,7 +143,7 @@ class _Report:
                         if payload.get("thread_id", thread.ident) == thread.ident:
                             found = True
                             self.request(thread, payload, _utc(entry.get("timestamp")))
-                except (ValueError, OverflowError, RecursionError):
+                except (ValueError, OverflowError):
                     self.incomplete = True
         self.incomplete |= not found
 
@@ -190,7 +190,7 @@ def _files(sessions: Path, result: _Report) -> list[_Thread]:
             continue
         try:
             item = _header(path)
-        except (ValueError, OSError, RecursionError):
+        except (ValueError, OSError):
             result.incomplete = True
             continue
         if item is not None:
