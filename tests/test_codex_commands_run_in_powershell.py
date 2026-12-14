@@ -19,7 +19,7 @@ from helpers import BIN
 from test_codex_gates_answer_as_codex_reads import FIXTURES, TOKEN, CodexCase
 from test_codex_powershell_writes import PowerShellCase
 
-from vibecode_bestway import defects, hookio
+from vibecode_bestway import defects, hookio, hostos
 
 # The Stop gate's words in the live session (s6a-red.rollout.jsonl), as it said them.
 STOP_SAID = ("If the founder asked to stop before this is finished, pause the card with their words "
@@ -54,6 +54,21 @@ class TestPowerShellRunsWhatItIsTold(unittest.TestCase):
 
 class TestARefusalUnderCodexOnWindows(PowerShellCase):
     relax_git_policy = False
+
+    def test_a_planner_without_a_card_on_the_board_gets_both_launchers_and_its_tree(self):
+        payload = json.loads((FIXTURES / "SubagentStart.json").read_text(encoding="utf-8"))
+        payload.update(cwd=str(self.repo), agent_type="planner")
+        proc = subprocess.run([sys.executable, str(BIN / "subagent-brief"), "--host=codex"],
+                              input=json.dumps(payload), capture_output=True, text=True,
+                              cwd=str(self.repo), timeout=180, check=False)
+        self.assertEqual(0, proc.returncode, proc.stdout + proc.stderr)
+        lead, _, data = json.loads(proc.stdout)["hookSpecificOutput"]["additionalContext"].partition(
+            hookio.PROVENANCE)
+        for cli in ("vbw", "vbw-plan"):
+            self.assertIn(shim(cli), lead)
+        self.assertEqual(1, lead.count("require_escalated"))
+        self.assertIn(payload["agent_id"].replace("-", "")[-16:], data)
+
     def test_its_footer_runs_in_powershell_escalated(self):
         proc = self.pwsh(f'Set-Content -Path .env -Value "GITHUB_TOKEN={TOKEN}"')
         self.assertEqual("deny", self.hook_decision(proc), proc.stdout + proc.stderr)
@@ -76,6 +91,15 @@ class TestARefusalUnderCodexOnWindows(PowerShellCase):
 
 
 class TestElsewhereNothingChanges(CodexCase):
+    @unittest.skipIf(hostos.windows(), "Windows runs the PowerShell launchers")
+    def test_a_posix_writer_can_find_the_installed_commands_without_path(self):
+        proc = self.codex("subagent-brief", "SubagentStart.json", agent_type="implementer")
+        self.assertEqual(0, proc.returncode, proc.stdout + proc.stderr)
+        lead = json.loads(proc.stdout)["hookSpecificOutput"]["additionalContext"].split(hookio.PROVENANCE)[0]
+        self.assertIn(str(BIN), lead)
+        self.assertNotIn(".cmd", lead)
+        self.assertNotIn("require_escalated", lead)
+
     def test_a_codex_refusal_on_a_posix_host_keeps_its_heredoc(self):
         proc = self.codex("pre-tool", "PreToolUse.Bash.json",
                           tool_input={"command": f'echo "GITHUB_TOKEN={TOKEN}" > .env'})

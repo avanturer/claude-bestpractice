@@ -36,14 +36,13 @@ shows it. A fixed bug gets one regression test where the project has a test runn
 2. **A bug with no known cause: find the cause first.** Reproduce it, and write the test that
    reproduces it. The fix is the implementer's.
 3. **Write the spec onto the card** (with no card, the spec goes in your report), the one place the
-   implementer and the reviewer read it: on stdin to `vbw-plan update <card> --note -` (a
-   quoted heredoc, `<<'SPEC'`, keeps quotes and backticks as written), never in the repository or
-   as a quoted argument. It
-   replaces the card's body, which holds 20,000 characters; `vbw-plan show <card>` reads
-   it back. Run each `vbw-plan` write as a command of its own, no `cd` before it and nothing
-   chained after it, or feed it a file: `vbw-plan update <card> --note - < <file>`; Claude
-   Code refuses a line that chains git after it or steps into another tree, and the write never
-   runs. The spec: the founder's words as given; numbered criteria, each a sentence the founder
+   implementer and the reviewer read it. Send it on stdin to `vbw-plan update <card> --note -`,
+   never in the repository or as a quoted argument. In Bash use a quoted heredoc (`<<'SPEC'`)
+   or redirect a file. In PowerShell set `$OutputEncoding = [Text.UTF8Encoding]::new($false)`
+   and pipe a single-quoted here-string into the command. This replaces the card's body
+   (20,000 characters). Read it back with `vbw-plan show <card>`. Run each `vbw-plan` write
+   on its own, without `cd` or chained commands, which Claude Code refuses.
+   The spec: the founder's words as given; numbered criteria, each a sentence the founder
    could check by looking at the product, in their language; non-goals; at most three
    assumptions, each with the default you took. Then the context pack: the files, routes,
    payloads and test ids the implementer needs, and the project rules that bind this work,
