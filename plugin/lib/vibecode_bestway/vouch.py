@@ -460,16 +460,28 @@ def _walk(here: Path, root: Path, argv: list[str], clone: Path | None = None) ->
     unable to be told, without a prompt, how to step back. Reads and writes are still
     judged against the session's OWN root, so a `cd` elsewhere buys nothing beyond the
     move itself.
+
+    `pushd DIR` moves as `cd DIR` does. `popd`, and a `pushd` that rotates the stack or takes
+    a flag, land where a stack this line does not show says: nowhere this can name.
     """
-    if _program(argv) != "cd":
+    program = _program(argv)
+    if program not in ("cd", "pushd", "popd"):
         return here
     targets = _arguments(argv)
-    if not targets:
+    if not targets or _lands_on_the_stack(argv):
         return None
     moved = _resolve(here, targets[0])
     if moved is None:
         return None
     return moved if _inside(root, moved) or (clone and _inside(clone, moved)) else None
+
+
+def _lands_on_the_stack(argv: list[str]) -> bool:
+    """`popd`, or a `pushd` with a flag, more than one word, or a `+N` rotation."""
+    if _program(argv) == "popd":
+        return True
+    words = argv[1:]
+    return _program(argv) == "pushd" and (len(words) != 1 or words[0].startswith(("+", "-")))
 
 
 def for_bash(ctx: GitContext, line: str, test_command: list[str], cwd: Path | None = None, *,
@@ -590,17 +602,17 @@ def _escalated(root: Path, here: Path, argv: list[str], asked: _Escalation) -> s
         return PUSH
     if arguments == ["branch", "--show-current"]:
         return READ
-    if _fetches_a_remote(here, arguments):
+    if _fetches_a_remote(root, here, arguments):
         return FETCH
     return BRANCH if asked.linked and _creates_a_branch(root, here, arguments) else ""
 
 
-def _fetches_a_remote(here: Path, arguments: list[str]) -> bool:
-    """`git fetch` or `git fetch <remote>` of a remote this clone names: no flag, no refspec, no address."""
-    if arguments == ["fetch"]:
-        return True
-    return (len(arguments) == 2 and arguments[0] == "fetch"
-            and arguments[1] in _run(["remote"], here, check=False).split())
+def _fetches_a_remote(root: Path, here: Path, arguments: list[str]) -> bool:
+    """`git fetch` or `git fetch <remote>` of a remote this clone names: no flag, no refspec, no
+    address, run in the tree `root` itself, where a repository nested in it names its own remotes."""
+    if arguments[:1] != ["fetch"] or len(arguments) > 2 or _top_of(here) != root:
+        return False
+    return len(arguments) == 1 or arguments[1] in _run(["remote"], here, check=False).split()
 
 
 def _creates_a_branch(root: Path, here: Path, arguments: list[str]) -> bool:
