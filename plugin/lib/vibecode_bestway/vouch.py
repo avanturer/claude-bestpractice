@@ -96,6 +96,8 @@ MERGE = (
 # Moving around is not doing anything, and the founder's real commands are compound:
 # `cd <tree> && ruff check` is the shape the measurements are full of.
 _NAVIGATION = {"cd", "pwd", "pushd", "popd", "true", ":"}
+# The navigation that changes the directory; PowerShell's Set-Location and Push-Location read as cd.
+_MOVES = {"cd", "pushd", "popd"}
 
 _WORKTREE_VERBS = {"add", "remove", "list"}
 
@@ -511,8 +513,8 @@ def for_bash(ctx: GitContext, line: str, test_command: list[str], cwd: Path | No
     asked = _Escalation(trunk(ctx).name, ctx.is_worktree) if escalation else None
 
     reasons: list[str] = []
-    for argv in parsed:
-        here, reason = _judge(root, here, clone, argv, test_command, may_commit, asked)
+    for argv, asked_here in zip(parsed, _unmoved(parsed, asked)):
+        here, reason = _judge(root, here, clone, argv, test_command, may_commit, asked_here)
         if here is None:
             return ""
         if reason and reason not in reasons:
@@ -522,6 +524,20 @@ def for_bash(ctx: GitContext, line: str, test_command: list[str], cwd: Path | No
     # the founder was asked to authorise a session walking back into the tree this gate had
     # ordered it into (#123).
     return "\n".join(reasons) if reasons else MOVE
+
+
+def _unmoved(parsed: list[list[str]], asked: _Escalation | None) -> list[_Escalation | None]:
+    """`asked` for each segment until one changes directory, None from there on.
+
+    Escalated git runs only in the request's own directory: once a line has moved, a failed `cd`,
+    a symlink's `..` or a stack only the shell holds says where it runs, not this walk.
+    """
+    each: list[_Escalation | None] = []
+    for argv in parsed:
+        each.append(asked)
+        if _program(_without_duplications(argv)) in _MOVES:
+            asked = None
+    return each
 
 
 def _may_commit(ctx: GitContext, parsed: list[list[str]], require_worktree: bool,
