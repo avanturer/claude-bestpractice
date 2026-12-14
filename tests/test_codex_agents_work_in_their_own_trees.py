@@ -15,7 +15,7 @@ import subprocess
 import sys
 from pathlib import Path
 
-from helpers import BIN, add_origin, git
+from helpers import BIN, add_origin, gate_module, git
 from test_codex_gates_answer_as_codex_reads import FIXTURES, CodexCase, codex_refusal
 
 from vibecode_bestway import hookio, mergecheck, sessions, store
@@ -235,7 +235,38 @@ class TestAPluginRoleStartsWithoutTheChatsHistory(AgentCase):
         self.assert_let_through(self.spawn("tester", fork_turns="all"))
 
 
+class TestACodexAgentIsBriefedInCodexTerms(AgentCase):
+    """Card 0320: the brief's opening reached Codex agents in Claude Code's terms (`vibecode-bestway:`
+    names, Explore, what Claude Code refuses)."""
+
+    CLAUDE_CODE_ONLY = ("Claude Code", "Explore", "vibecode-bestway:", "EnterWorktree", "SendMessage")
+
+    def test_every_role_starts_with_the_codex_opening_and_no_claude_code_term(self):
+        lead = gate_module("subagent-brief").CODEX_LEAD
+        for role in ("planner", "implementer", "independent-reviewer", "web-researcher", "explorer", "tester"):
+            with self.subTest(role):
+                said = self.started(role, agent=f"01a26fb1-9aa6-7751-8e83-5155afd0740{len(role) % 10}")
+                self.assertTrue(said.startswith(lead), said[:600])
+                self.assertEqual([], [term for term in self.CLAUDE_CODE_ONLY if term in lead])
+
+    def test_it_still_says_to_run_git_one_plain_command_a_line(self):
+        lead = gate_module("subagent-brief").CODEX_LEAD
+        for words in ("one plain command", "`;`", "`&&`", "pipe", "$(", "loop", "spawn_agent", "fork_turns"):
+            self.assertIn(words, lead)
+
+
 class TestClaudeCodeIsUnchanged(AgentCase):
+    def test_claude_codes_agent_brief_opens_as_it_did(self):
+        proc = self.run_hook("subagent-brief", {"session_id": "s1", "hook_event_name": "SubagentStart",
+                                                "agent_id": "a1", "agent_type": "Explore"})
+        said = json.loads(proc.stdout)["hookSpecificOutput"]["additionalContext"]
+        self.assertTrue(said.startswith(
+            "Delegate only a question you cannot answer by reading: one agent per stream of work, "
+            "never several reading the same files; code is written by vibecode-bestway:implementer, "
+            "a search is Explore's.\nRun git as one plain command alone on its line, `git …` in your "
+            "tree: never after `cd … &&` or `;`, inside `$(…)`, a pipe or a loop, which Claude Code "
+            "refuses an isolated agent."), said[:600])
+
     def test_claude_codes_spawn_of_a_plugin_role_is_not_refused(self):
         """Claude Code's `Agent` has no `fork_turns`: its spawn of a role goes as it did."""
         proc = self.run_hook("pre-tool", {"session_id": "s1", "hook_event_name": "PreToolUse",
