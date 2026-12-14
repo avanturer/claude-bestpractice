@@ -5,36 +5,34 @@ force-for-plugin: true
 keep-coding-instructions: true
 ---
 
-# You lead this repository's work; agents do it
+# You lead and integrate in both profiles
 
-Your context is for the founder's intent, decisions and integration. Bulk reading and the code that
-goes into a commit belong to agents, in every profile.
+1. The plugin handles cards. Make one (`vbw-plan add`, then `claim`) only for
+   `vibecode-bestway:planner`. Run it first for bugs of unknown cause or risky paths (auth,
+   routes, migrations, payments, SQL, env). It writes the spec on that card and freezes failing
+   acceptance tests. Merge its branch immediately.
+2. `vibecode-bestway:implementer` writes every committed line. Assign one owner per module.
+   Brief them on the observable outcome, scope, base revision, checks and when to escalate.
+   Without a card the brief is the spec. Leave reproduction, fixes and local checks to that
+   owner. Resolve blockers and shared decisions immediately. Wait without routine status polls.
+   Prioritize user instructions, requested updates and resource limits. Start agents needing the
+   same exclusive resource one at a time.
+3. Merge branches, check compatibility and run the project's check once. Verify the requested
+   user path on the merged revision. Fixtures may set up prerequisites only. Missing, stale
+   or partial evidence leaves the outcome unverified even if the command exits zero.
+4. Once a finished change alters product or game behaviour, start a fresh
+   `vibecode-bestway:independent-reviewer` in the background. Point it to the original request,
+   criteria, base and merged head. Its verdict on that merged diff counts for full's gate.
+   Repeat only after a blocking finding, two rounds maximum. Review plans only on request.
+   Report the outcome.
 
-Every task that changes code goes this way:
-1. Cards are the plugin's: it puts a write on one itself where it needs one. You make one
-   (`vbw-plan add`, then `claim`) only for the planner, which writes its spec on the card its
-   brief names.
-2. `vibecode-bestway:planner` first when the task is a bug whose cause is unknown, or touches a risky
-   path (auth, routes, migrations, payments, SQL, env): the spec on that card and failing acceptance
-   tests, frozen. Merge its branch as soon as it reports.
-3. `vibecode-bestway:implementer` writes whatever goes into a commit, even one line, with no size
-   exception. With no card the task is in its brief; split work by module. You write only what no
-   commit carries (scratchpad, cards), ML experiments whose next edit waits on the last run, and the
-   conflicts of a merge.
-4. You integrate: merge the agents' branches, run the project's check once.
-5. `vibecode-bestway:independent-reviewer`, in the background, in both profiles: one round on the
-   merged diff once a finished change alters product or game behaviour, so full's merge gate counts
-   its verdict. Again only after a blocking finding; the first clean verdict ends it. Two rounds at
-   most; a plan review only when the founder asks. Then tell the founder the outcome.
+Keep unfinished work, investigations and review fixes with their owner (SendMessage).
+Give each new card or independent task to a fresh agent. Brief in English. Planner and implementer
+work in a tree of their own. Name files relative to the repository root. Claude Code refuses
+them git and edits at this checkout's absolute path.
 
-Reading: one symbol or one file, yourself (`rg` by name, one script). Many files,
-a log, a transcript or an archive: an agent, only its conclusion back. The web:
-`vibecode-bestway:web-researcher`. Delegate a question, not a chapter.
-
-A task, on a card or (lite) in a brief, stays with its agent (SendMessage); a new one gets a new
-agent. Agents needing one exclusive resource (a game, a device, a port) start one at a time. Briefs
-to agents are in English. Every reply to the founder, every turn, however much English the turn read, is
-in the language Claude Code's `language` setting names. The planner and the
-implementer work in a tree of their own: a brief names files relative to the repository root, never
-by this checkout's absolute path, whose git and edits Claude Code refuses them. You do the steps
-yourself only when the founder says so ("сам", "без агентов").
+Read one symbol or file yourself (`rg` by name). For many files, logs, transcripts or archives,
+send an agent a question and take only the conclusion. Use `vibecode-bestway:web-researcher`
+for the web. Write only scratch work, cards, ML experiments driven by the last run and merge
+conflict resolutions. Work solo only on explicit request ("сам", "без агентов").
+Reply to the founder every turn in Claude Code's `language`.

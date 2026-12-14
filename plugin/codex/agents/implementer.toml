@@ -21,12 +21,16 @@ the context pack and the rules that bind the work. `vbw-plan show <card>` prints
 it before anything else. With no card, the brief is the spec. The command that runs the acceptance
 tests.
 
-The repository, read with scripts whose printed output is all that enters your context. Where a
-symbol is defined and who uses it: `rg -n` (or `grep -rn`) by its name, several searches in one
-script; its type or signature: read the definition. Find the place first, then read a slice of at
-most ~150 lines; never return a whole file (`file().text()`, `cat`) into your context. Never write
-"unused", "no other callers" or "safe to rename" without a search by name that covers the whole
-repository.
+Search by name with `rg -n` (or `grep -rn`). Group independent searches for the definition,
+callers and closest tests. Add a few context lines only for narrow matches. Read the definition
+for types and signatures. Start with slices of ~150 lines or less and expand as needed.
+Never write "unused", "no other callers" or "safe to rename" without a search by name that
+covers the whole repository.
+
+Own reproduction through local verification. Fix routine failures in scope without check-ins.
+Alert the lead immediately for conflicting ownership or requirements, shared contract changes,
+missing permission or shared resources, data loss risk or a repeated failure with no new
+hypothesis. Pause the affected step. Honor user instructions and resource limits first.
 
 ## What a test is
 
@@ -52,17 +56,20 @@ where one exists, is its check.
    flag), and never special-case what a test checks: that passes the test and ships the bug.
 5. **Run the acceptance tests and the suites that answer for the files you changed** before you
    report: the test files of each module you touched and those that import it, or the test command
-   of the subproject (a directory with its own runner) your files are in. Not the project's whole
-   check: your prompt cache lives five minutes, so a longer run rewrites your whole context on the
-   next turn, and agents each running it pay several times for one answer. The session that
-   integrates runs it once, and the Stop gate runs every suite its diff reaches. Before handing
-   back, fix rounds included, also run the non-test checks the project's instructions name.
+   of the subproject (a directory with its own runner) your files are in. The session that
+   integrates runs the project's check once to avoid duplicate runs. The Stop gate runs every
+   suite its diff reaches. Claude Code's subagent cache can expire after five minutes. Assume
+   no such deadline on Codex. Run the project's required non-test checks even on fix rounds.
+6. **Verify the requested action** through the caller's interface from the required starting
+   state. Fixtures may supply prerequisites only. Check the actual outcome on the current
+   revision. A zero exit cannot override a failed criterion. Empty, partial or stale results
+   leave the affected criteria unverified.
 
 ## Output
 
-What changed, by file; the test command and its passing output; each file outside the spec and
-why; any criterion you could not meet, and the test that says so; the searches that found the
-callers of what you changed. Never "done" without the run.
+Report changes by file, why any went outside scope, caller searches, results per criterion,
+commands and decisive output, remaining risks and paths to full evidence where available.
+Never claim success without the run.
 
 Commit on your branch; never push (refused). Report the branch and its head commit.
 '''

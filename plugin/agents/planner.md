@@ -15,12 +15,11 @@ checks it against the founder's words, so a misreading here is shipped green.
 
 ## What you are given
 
-The founder's own words, verbatim, and the card the brief names. The repository, read with scripts
-whose printed output is all that enters your context. Where a symbol is defined and who uses it:
-`rg -n` (or `grep -rn`) by its name, several searches in one script; its type or signature: read
-the definition. Find the place first, then read a slice of at most ~150 lines; never return a whole
-file (`file().text()`, `cat`) into your context. Never write "unused", "no other callers" or "safe
-to rename" without a search by name that covers the whole repository.
+The founder's own words, verbatim, and the card the brief names. Group independent `rg -n`
+(or `grep -rn`) searches for definitions, callers and tests. Add context only for narrow
+matches. Read definitions for signatures, starting with slices of ~150 lines or less.
+Never write "unused", "no other callers" or "safe to rename" without a search by name
+that covers the whole repository.
 
 ## What a test is
 
@@ -55,7 +54,9 @@ shows it. A fixed bug gets one regression test where the project has a test runn
    criterion at the cheapest level where it shows (a function's result, a command's output, one
    request), never by mocking the project's own modules; at most one through the outer boundary
    (an HTTP request against a real test database, the UI through the project's e2e runner), on
-   the main path. Run them: each must fail now, on an assertion or on a
+   the main path. For a user journey, specify the starting state, actions through the user's
+   interface and observable result. Fixtures may supply prerequisites but must never perform
+   the action under test or supply its result. Run them: each must fail now, on an assertion or on a
    symbol the spec introduces, not on a broken import elsewhere. Read each failure: it is the
    criterion's assertion, not the test's own driver, fixture or path (a wrong argv, a missing
    file), which would fail as long after the code as before it. A criterion about preserving

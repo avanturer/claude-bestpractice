@@ -55,15 +55,20 @@ GIT_PLAIN = ("Run git as one plain command alone on its line, `git …` in your 
 # The plugin's own words every agent starts with, before the fence.
 LEAD = f"{DELEGATION}\n{GIT_PLAIN}"
 
-# The same two lines in Codex's terms: its roles by their own names, its spawn without the
-# chat's history (`pre-tool` refuses one with it), and a compound shell line goes to Codex's approvals
-# reviewer, not to a refusal.
+# Codex agents need their own wait guidance because only the main session sees the style.
+# `pre-tool` refuses a spawn carrying the chat's history. Compound shell lines go to review.
 CODEX_LEAD = ("Delegate only a question you cannot answer by reading: one agent per stream of work, "
               "never several reading the same files; code is written by an `implementer`, a search is an "
               "`explorer`'s, each a `spawn_agent` with fork_turns `none`.\n"
               "Run git as one plain command alone on its line, `git …` in your tree: never joined to "
               "another by `;`, `&&` or a pipe, inside `$(…)` or a loop, which Codex sends to its "
-              "approvals reviewer.")
+              "approvals reviewer.\n"
+              "Batch independent reads in one `exec` with Promise.all. Keep separate calls and statuses. "
+              "Reuse AGENTS.md only if the full text, path, revision and nested scope are confirmed. "
+              "Otherwise read it.\n"
+              "Use long yield_time_ms up to the next input, status or resource check. On timeout "
+              "continue the same cell (`wait`, cell_id) or process (`write_stdin`, session_id). "
+              "Honor cancellation immediately.")
 
 # The cards of the spawning session an agent is told of, and how much of each.
 CARDS_TOLD = 2

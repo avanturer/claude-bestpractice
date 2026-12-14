@@ -254,6 +254,11 @@ class TestACodexAgentIsBriefedInCodexTerms(AgentCase):
         for words in ("one plain command", "`;`", "`&&`", "pipe", "$(", "loop", "spawn_agent", "fork_turns"):
             self.assertIn(words, lead)
 
+    def test_a_worker_gets_the_cell_and_process_wait_apis_before_the_repository_data(self):
+        lead = self.started("implementer").split(hookio.PROVENANCE, 1)[0]
+        for name in ("wait", "cell_id", "write_stdin", "session_id", "yield_time_ms", "Promise.all"):
+            self.assertIn(name, lead)
+
 
 class TestClaudeCodeIsUnchanged(AgentCase):
     def test_claude_codes_agent_brief_opens_as_it_did(self):
