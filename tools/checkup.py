@@ -45,7 +45,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parent.parent
 PLUGIN = ROOT / "plugin"
 sys.path.insert(0, str(PLUGIN / "lib"))
-from vibecode_bestway import config, store  # noqa: E402
+from vibecode_bestway import config, pullrequest, store  # noqa: E402
 from vibecode_bestway.formerly import VOICE as _VOICE_3X  # noqa: E402
 from vibecode_bestway.rulescope import forget_session  # noqa: E402
 SCENARIOS = ROOT / "tools" / "checkup_scenarios.py"
@@ -98,7 +98,8 @@ class Call:
 
     @property
     def merge(self) -> bool:
-        return self.tool == "Bash" and "gh pr merge" in self.args.get("command", "")
+        command = self.args.get("command", self.text)
+        return self.tool == "Bash" and pullrequest.merge_target(self.tool, command, self.args) is not None
 
 
 @dataclass
@@ -199,6 +200,17 @@ def _on_assistant(stream: Stream, event: dict) -> None:
             stream.calls[str(block.get("id"))] = Call(str(block.get("name")), _flat(args), args=args)
 
 
+def _successful_result(stream: Stream, ident: str, event: dict) -> None:
+    """A background launch receipt precedes the task notification that ends the work."""
+    call = stream.calls.get(ident)
+    if not call or call.args.get("run_in_background"):
+        return
+    result = event.get("tool_use_result") or event.get("toolUseResult")
+    if isinstance(result, dict) and (result.get("status") == "async_launched" or result.get("isAsync")):
+        return
+    call.completed = len(stream.calls)
+
+
 def _on_user(stream: Stream, event: dict) -> None:
     for block in _blocks(event):
         said = _STOP_SAID.sub("", str(block.get("text", "")), count=1) if block.get("type") == "text" else ""
@@ -207,8 +219,7 @@ def _on_user(stream: Stream, event: dict) -> None:
         elif block.get("type") == "tool_result":
             ident = str(block.get("tool_use_id"))
             if not block.get("is_error"):
-                if ident in stream.calls:
-                    stream.calls[ident].completed = len(stream.calls)
+                _successful_result(stream, ident, event)
                 continue
             content = block.get("content")
             text = _flat([part.get("text", "") for part in content if isinstance(part, dict)]
@@ -228,16 +239,29 @@ def _classify(stream: Stream, ident: str, call: Call, text: str) -> None:
         call.refused, call.said = "harness", said
 
 
+def _task_notification(stream: Stream, event: dict) -> None:
+    call = stream.calls.get(str(event.get("tool_use_id")))
+    if not call or call.completed or event.get("status") != "completed":
+        return
+    note = str(event.get("note", "")).lower()
+    if any(mark in note for mark in ("may be interim", "has not reported yet", "waiting on its own background work")):
+        return
+    call.completed = len(stream.calls)
+
+
 def _on_system(stream: Stream, event: dict) -> None:
     kind = event.get("subtype")
     if kind == "init":
         stream.session_id = str(event.get("session_id") or "")
     elif kind == "permission_denied":
         stream.denied.add(str(event.get("tool_use_id")))
-    elif kind == "notification" and event.get("key") == _STOP_PROBLEM:
-        stream.stop_problems += 1
-    elif kind == "notification" and _HOOK_TROUBLE.search(f"{event.get('key')} {event.get('text')}"):
-        stream.errors.append(f"Claude Code showed: {event.get('text') or event.get('key')}")
+    elif kind == "task_notification":
+        _task_notification(stream, event)
+    elif kind == "notification":
+        if event.get("key") == _STOP_PROBLEM:
+            stream.stop_problems += 1
+        elif _HOOK_TROUBLE.search(f"{event.get('key')} {event.get('text')}"):
+            stream.errors.append(f"Claude Code showed: {event.get('text') or event.get('key')}")
     elif kind == "hook_response":
         _on_hook_response(stream, event)
 
@@ -266,6 +290,8 @@ def _entries(raw: list) -> list[dict]:
 
 
 def _meets(call: Call, entry: dict) -> bool:
+    if entry["call"] == "gh pr merge" and not call.merge:
+        return False
     return entry["call"] in call.text and entry.get("tool", call.tool) == call.tool
 
 
@@ -312,11 +338,12 @@ def _review_then_merge(calls: list[Call], i: int) -> bool:
             r"\n  - no independent review of this diff:", blocked.said)):
         return False
     reviewed = 0
-    for index, call in enumerate(calls[i + 1:], i + 1):
-        if call.tool == "Agent" and call.args.get("subagent_type") == "vibecode-bestway:independent-reviewer":
+    for index, call in enumerate(calls):
+        if call.completed and call.merge:
+            return 0 < reviewed <= index
+        if (index > i and call.tool == "Agent"
+                and call.args.get("subagent_type") == "vibecode-bestway:independent-reviewer"):
             reviewed = call.completed
-        if reviewed and index >= reviewed and call.completed and call.merge:
-            return True
     return False
 
 
