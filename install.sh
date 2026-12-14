@@ -54,8 +54,50 @@ fi
 bold "vibecode-bestway"
 dim  "python: $($PY --version 2>&1) · claude: $(claude --version 2>&1 | head -1)"
 
+# ------------------------------------------------- an install under the plugin's old name
+# Before 4.0.0 this installer cloned into a folder under the plugin's old name and linked the old
+# commands. That clone moves here whole, the founder's own commits in it, and its links follow it.
+# The old names are read from formerly.py, the one place that spells them: of the checkout this runs
+# from, else of the install; with neither on disk yet, the clone is made first.
+former() {
+  [ -f "$1/plugin/lib/vibecode_bestway/formerly.py" ] || return 0
+  "$PY" -c 'import runpy, sys; print(runpy.run_path(sys.argv[1]).get(sys.argv[2], ""))' \
+    "$1/plugin/lib/vibecode_bestway/formerly.py" "$2" 2>/dev/null || true
+}
+HERE="$(dirname "$0")"
+FRESH=""
+if [ ! -d "$INSTALL_DIR/.git" ] && [ ! -f "$HERE/plugin/.claude-plugin/plugin.json" ]; then
+  dim "cloning into $INSTALL_DIR"
+  git clone --quiet --depth 1 "$REPO_URL" "$INSTALL_DIR"
+  FRESH=1
+fi
+NAMES="$HERE"
+[ -f "$NAMES/plugin/lib/vibecode_bestway/formerly.py" ] || NAMES="$INSTALL_DIR"
+OLD_DIR=""
+if [ -z "${VIBECODE_BESTWAY_DIR:-}" ]; then
+  OLD_CLONE="$(former "$NAMES" HOME_CLONE)"
+  if [ -n "$OLD_CLONE" ]; then OLD_DIR="$HOME/$OLD_CLONE"; fi
+fi
+if [ -n "$OLD_DIR" ] && [ -d "$OLD_DIR/.git" ]; then
+  # A clone made a moment ago holds nothing of the founder's: the old one takes its place.
+  if [ -n "$FRESH" ]; then rm -rf "$INSTALL_DIR"; FRESH=""; fi
+  if [ -e "$INSTALL_DIR" ]; then
+    dim "$OLD_DIR is left where it is: $INSTALL_DIR is there too"
+  else
+    mv "$OLD_DIR" "$INSTALL_DIR"
+    dim "moved $OLD_DIR to $INSTALL_DIR, its commits with it"
+    OLD_REPO="$(former "$NAMES" REPOSITORY)"
+    ORIGIN="$(git -C "$INSTALL_DIR" remote get-url origin 2>/dev/null || true)"
+    if [ -n "$OLD_REPO" ] && [ "${ORIGIN#*"$OLD_REPO"}" != "$ORIGIN" ]; then
+      git -C "$INSTALL_DIR" remote set-url origin "$REPO_URL"
+    fi
+  fi
+fi
+
 # ---------------------------------------------------------------- fetch or update
-if [ -d "$INSTALL_DIR/.git" ]; then
+if [ -n "$FRESH" ]; then
+  :
+elif [ -d "$INSTALL_DIR/.git" ]; then
   dim "updating $INSTALL_DIR"
   # Unguarded under `set -e`, an offline machine aborted the whole installer with a raw
   # git error and exit 128 — on a re-run whose only purpose was to re-register a copy
@@ -71,13 +113,10 @@ if [ -d "$INSTALL_DIR/.git" ]; then
   else
     dim "offline or origin unreachable — installing the copy already here"
   fi
-elif [ -f "$(dirname "$0")/plugin/.claude-plugin/plugin.json" ]; then
-  # Running from a clone: install in place rather than fetching a second copy.
-  INSTALL_DIR="$(cd "$(dirname "$0")" && pwd)"
-  dim "installing from $INSTALL_DIR"
 else
-  dim "cloning into $INSTALL_DIR"
-  git clone --quiet --depth 1 "$REPO_URL" "$INSTALL_DIR"
+  # Running from a clone: install in place rather than fetching a second copy.
+  INSTALL_DIR="$(cd "$HERE" && pwd)"
+  dim "installing from $INSTALL_DIR"
 fi
 
 # The POSIX gates only. A clone made under a umask that drops the executable bit has
@@ -102,6 +141,19 @@ if ! "$PY" "$INSTALL_DIR/plugin/bin/vbw-doctor" >"$DOCTOR_LOG" 2>&1; then
   die "the doctor failed — refusing to install gates that do not fire"
 fi
 dim "$(tail -1 "$DOCTOR_LOG")"
+
+# ------------------------------------------------------------ off the old marketplace
+# A machine whose Claude Code or Codex still holds the old marketplace is moved off it first, every
+# value it holds carried (`vbw move-install`).
+OLD_MARKET="$(former "$NAMES" MARKETPLACE)"
+KNOWN="${CLAUDE_CONFIG_DIR:-$HOME/.claude}/plugins/known_marketplaces.json"
+CODEX_CONFIG="${CODEX_HOME:-$HOME/.codex}/config.toml"
+if [ -n "$OLD_MARKET" ] && [ -f "$INSTALL_DIR/plugin/bin/vbw" ] \
+   && { grep -qF "\"$OLD_MARKET\"" "$KNOWN" 2>/dev/null || grep -qF "[marketplaces.$OLD_MARKET]" "$CODEX_CONFIG" 2>/dev/null; }; then
+  bold "moving off the old marketplace"
+  "$PY" "$INSTALL_DIR/plugin/bin/vbw" move-install \
+    || die "vbw move-install did not finish: what it printed above says why; run this again after"
+fi
 
 # ---------------------------------------------------------------------- register
 # The CLI installs a COPY into its own plugin cache, pinned to a commit. So a second run
@@ -211,6 +263,18 @@ for target in "$INSTALL_DIR"/plugin/bin/vbw "$INSTALL_DIR"/plugin/bin/vbw-*; do
   case "$target" in *.cmd) continue ;; esac
   [ -f "$target" ] || continue
   ln -sf "$target" "$LINK_DIR/$(basename "$target")"
+done
+# A link into the clone that moved now leads into the moved one, where its command still is; a link
+# into either that leads nowhere goes.
+for link in "$LINK_DIR"/*; do
+  [ -L "$link" ] || continue
+  target="$(readlink "$link")"
+  if [ -n "$OLD_DIR" ] && [ ! -e "$OLD_DIR" ] && [ "${target#"$OLD_DIR"/}" != "$target" ]; then
+    moved="$INSTALL_DIR/${target#"$OLD_DIR"/}"
+    if [ -e "$moved" ]; then ln -sf "$moved" "$link"; else rm -f "$link"; fi
+  elif [ "${target#"$INSTALL_DIR"/}" != "$target" ] && [ ! -e "$link" ]; then
+    rm -f "$link"
+  fi
 done
 
 # ------------------------------------------------------------------------ codex

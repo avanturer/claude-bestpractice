@@ -17,7 +17,7 @@ from unittest import mock
 
 from helpers import BIN, RepoCase  # (sandbox HOME before anything reads it)
 
-from vibecode_bestway import config
+from vibecode_bestway import config, formerly
 from vibecode_bestway import globalsettings as gs
 
 
@@ -246,6 +246,15 @@ class TestRollback(SettingsCase):
         original = {"modelSettings": {"claude-opus-5-5": {"effortLevel": "low"}},
                     "env": {"CLAUDE_AUTOCOMPACT_PCT_OVERRIDE": "60"}, "theme": "dark"}
         self.given(original)
+        self.apply()
+        gs.rollback(home=self.home)
+        self.assertEqual(original, self.settings())
+
+    def test_a_record_kept_under_the_3x_name_still_puts_back_what_the_first_apply_found(self):
+        original = {"maxEffortLevel": "max", "theme": "dark"}
+        self.given(original)
+        self.apply()
+        (self.file.parent / gs.HELD).rename(self.file.parent / formerly.HELD)
         self.apply()
         gs.rollback(home=self.home)
         self.assertEqual(original, self.settings())

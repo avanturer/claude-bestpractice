@@ -1095,6 +1095,29 @@ def _in_the_repository(args, ctx) -> int:
     return cmd_status(ctx)
 
 
+def _on_this_machine(args) -> int | None:
+    """The commands about this machine rather than a repository, each run from anywhere; None for any
+    other. The doctor builds throwaway repositories of its own; the status line, the prune and the
+    global defaults touch only the settings in the home directory (decision 0117: run from a project
+    folder that was not yet a repository, `vbw settings` was refused and none was applied); Codex and
+    the move off the old marketplace touch only the machine's own installs."""
+    if args.command == "doctor":
+        return cmd_doctor()
+    if args.command == "statusline":
+        return cmd_statusline(args.install)
+    if args.command == "policy" and args.prune:
+        return cmd_prune()
+    if args.command == "settings":
+        return cmd_settings(args.action)
+    if args.command == "codex":
+        return cmd_codex(args.action, args.source)
+    if args.command == "move-install":
+        from vibecode_bestway import moveinstall
+
+        return moveinstall.run(args.dry_run, args.force, args.source)
+    return None
+
+
 def main() -> int:
     parser = argparse.ArgumentParser(prog="vbw", description="vibecode-bestway control plane")
     # The version the founder is actually running, from the one place that holds it.
@@ -1167,6 +1190,13 @@ def main() -> int:
     codex.add_argument("action", nargs="?", default="status", choices=("status", "install", "remove"))
     codex.add_argument("--source", default="", help="the marketplace source to add (default: where "
                                                     "this copy came from)")
+    moved = sub.add_parser(
+        "move-install", help="move this machine off the old marketplace onto vibecode-bestway, losing "
+                             "nothing; every chat closed, --dry-run first")
+    moved.add_argument("--dry-run", action="store_true", help="name every item it would carry; change nothing")
+    moved.add_argument("--force", action="store_true", help="move while a chat of this plugin is running")
+    moved.add_argument("--source", default="", help="the new marketplace's source (default: the old one's, "
+                                                    "its repository renamed)")
     sub.add_parser(
         "diff-id", help="the id of this tree's diff that a reviewer's verdict names, not a commit sha")
     since = sub.add_parser(
@@ -1203,22 +1233,8 @@ def main() -> int:
     elif extra:
         parser.error("unrecognized arguments: " + " ".join(extra))
 
-    # Commands about this machine rather than a repository: the doctor builds throwaway
-    # repositories of its own, and the status line and the prune touch only the settings in
-    # the home directory. Each refused outside a repository, which none of them needs.
-    if args.command == "doctor":
-        return cmd_doctor()
-    if args.command == "statusline":
-        return cmd_statusline(args.install)
-    if args.command == "policy" and args.prune:
-        return cmd_prune()
-    # The global defaults live in the home directory (decision 0117): run from a project folder
-    # that was not yet a repository, `vbw settings` was refused and none was applied.
-    if args.command == "settings":
-        return cmd_settings(args.action)
-    if args.command == "codex":
-        return cmd_codex(args.action, args.source)
-    return _in_the_repository(args, resolve_for_cli())
+    on_this_machine = _on_this_machine(args)
+    return on_this_machine if on_this_machine is not None else _in_the_repository(args, resolve_for_cli())
 
 
 if __name__ == "__main__":

@@ -781,6 +781,26 @@ stay out of git) and re-keys `.claude/settings.json` (`enabledPlugins`, `pluginC
 `extraKnownMarketplaces`) to the new ids, keeping every value. Once the move is merged, the main
 checkout's cards follow it at the next start. The git directory's state moves by itself at the first start.
 
+The machine moves once, by one command: Claude Code cannot rename a marketplace, and removing
+`claude-bestpractice` uninstalls its plugins and deletes their data. Close every chat of Claude Code
+and Codex, then in a terminal:
+
+```sh
+python3 <a 4.0 checkout>/plugin/bin/vbw move-install --dry-run   # names every item; changes nothing
+python3 <a 4.0 checkout>/plugin/bin/vbw move-install
+```
+
+It keeps a backup in `~/.vibecode-bestway-move-<time>/`, adds `vibecode-bestway` (a GitHub source
+renamed, a directory kept), carries the plugin's data and held records, installs at every scope the
+old one had (project and local from their folders), removes `claude-bestpractice` only once all of
+those are in, and puts every value back under the new keys: `enabledPlugins` (a `false` stays
+`false`), `pluginConfigs`, `extraKnownMarketplaces`, a `vbw` twin beside each permission rule
+naming `claude-bp*`, and the status line. A settings file git tracks is not written: it is named,
+and a session in that repository moves it with `vbw move-here`. Codex moves with it. It refuses
+while a chat is running (`--force` overrides), and a second run finds nothing to move. Re-running
+`install.sh` or `install.ps1` does all of this too, and moves `~/.claude-bestpractice` to
+`~/.vibecode-bestway` with your commits in it. Until the machine moves, every session start says so.
+
 ### From 1.x to 2.0: one install, once
 
 Claude Code 2.1.289 reserves plugin names that start `claude-`, so 2.0.0 took `claude-` off

@@ -29,13 +29,14 @@ beside it first, the file read again, and replaced only if it has not moved.
 
 from __future__ import annotations
 
+import contextlib
 import json
 import os
 import secrets
 from dataclasses import dataclass, field
 from pathlib import Path
 
-from . import hostos, store
+from . import formerly, hostos, store
 
 # key path -> the plugin's value. The effort of the main session per model (Fable a long run's
 # orchestrator at high, xhigh by the founder's own `/effort`), `max` never, the ceiling at
@@ -147,7 +148,7 @@ def apply(home: Path | None = None, mirrors: list[Path] | None = None,
 
 def _apply_to(path: Path, applied: Applied, is_main: bool) -> None:
     """One file under its lock: what is due written, what to say noted on `applied`."""
-    held = path.parent / HELD
+    held = _record_in(path.parent)
     record = store.read_json(held, default={}) or {}
     if record.get("rolled_back"):
         return
@@ -169,6 +170,17 @@ def _apply_to(path: Path, applied: Applied, is_main: bool) -> None:
     if is_main:
         _say_model(record, applied, _read(path)[1] or {})
     store.write_json(held, record)
+
+
+def _record_in(directory: Path) -> Path:
+    """`HELD` in `directory`, the record 3.x kept there under the old name moved to it first: read
+    as no record, it made the next apply a first one, which took the plugin's own values for the
+    founder's and lost what `rollback` puts back."""
+    held, former = directory / HELD, directory / formerly.HELD
+    if not hostos.exists(held) and hostos.exists(former):
+        with contextlib.suppress(OSError):
+            hostos.replace(former, held)
+    return held
 
 
 # What `_write_due` did: wrote what was due, found nothing due, lost every compare-and-swap to
@@ -294,7 +306,7 @@ _RESTORED = "restored"
 
 def _roll_back(path: Path) -> str:
     """`_RESTORED`, "" where nothing is held there, or why what is held was not put back."""
-    held = path.parent / HELD
+    held = _record_in(path.parent)
     record = store.read_json(held, default={}) or {}
     if record.get("rolled_back") or not record.get("before"):
         return ""

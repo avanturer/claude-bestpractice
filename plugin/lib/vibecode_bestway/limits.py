@@ -24,7 +24,7 @@ import shlex
 import time
 from pathlib import Path
 
-from . import store
+from . import formerly, store
 from .gitctx import GitContext
 
 FILE = "rate-limits.json"
@@ -196,14 +196,14 @@ def install(command: str, home=None) -> tuple:
     this plugin write FACTS about the repository into that file; somebody's status bar is
     neither a fact nor a grant, and taking it over unasked is how a tool gets uninstalled.
 
-    Ours is brought up to date when it differs: written before its path was quoted, it split
+    Ours, under this name or the 3.x one, is brought up to date when it differs: written before its path was quoted, it split
     at the first space in an install path and showed nothing, and calling that installed
     left the founder no way to repair it.
     """
     from . import policy
 
     current = installed(home)
-    if current and "vbw-statusline" not in current:
+    if current and not _ours(current):
         return False, current
     if current == command:
         return True, current
@@ -217,6 +217,11 @@ def install(command: str, home=None) -> tuple:
     settings[SETTING] = {"type": "command", "command": command}
     policy.write(settings, home)
     return True, command
+
+
+def _ours(current: str) -> bool:
+    """Whether a status line command runs this plugin's script, under its name or its 3.x one."""
+    return SCRIPT in current or formerly.command(SCRIPT) in current
 
 
 def unpin(home=None) -> str:
