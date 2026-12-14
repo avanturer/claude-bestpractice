@@ -655,6 +655,24 @@ class TestCodexChoosesItsCompactionLimit(CodexHomeCase):
         self.assertTrue(self.sync()["ok"])
         self.assertEqual(400000, self.config().get(self.key))
 
+    def test_a_sync_that_forgot_the_limit_kept_the_proof_of_what_it_replaced(self):
+        # A 3.8.1 sync after 3.8.2 replaced only "written" (card 0309).
+        held = self.codex_home / codexinstall.HELD
+        for remove in (False, True):
+            for prior, current, expected in ((None, 400000, None), (600000, 400000, 600000),
+                                             (400000, 400000, 400000), (600000, 700000, 700000)):
+                with self.subTest(remove=remove, prior=prior, current=current):
+                    self.config({**FOUNDERS_CONFIG, **({self.key: prior} if prior else {})})
+                    self.installed_with_limit()
+                    record = json.loads(held.read_text(encoding="utf-8"))
+                    record["written"] = {"approval_policy": "on-request", "approvals_reviewer": "auto_review",
+                                         "sandbox_mode": "workspace-write"}
+                    held.write_text(json.dumps(record), encoding="utf-8")
+                    self.config({**self.config(), self.key: current})
+                    done = codexinstall.remove(home=self.home, timeout=30) if remove else self.sync()
+                    self.assertTrue(done["ok"], done["said"])
+                    self.assertEqual(expected, self.config().get(self.key))
+
 
 class TestAHandEditOfAHeldKeyIsWrittenBack(CodexHomeCase):
     """The plugin's own settings win over a hand edit, on Codex as on Claude Code, and each time it

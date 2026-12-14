@@ -414,6 +414,10 @@ def _restore_limit(user: dict[str, object], record: dict[str, object]) -> dict[s
     if not isinstance(before, dict) or not isinstance(written, dict):
         return {}
     original, applied = before.get(_OLD_LIMIT), written.get(_OLD_LIMIT)
+    # A completed 3.8.1 sync rewrote `written` with these three keys, preserving `before`
+    # (card 0309). The only limit the plugin ever applied was 400k.
+    if record.get("pending") is False and written == OWNED:
+        applied = 400_000
     if not isinstance(applied, int) or user.get(_OLD_LIMIT) != applied:
         return {}
     if not isinstance(original, dict) or (original and not isinstance(original.get("value"), int)):
