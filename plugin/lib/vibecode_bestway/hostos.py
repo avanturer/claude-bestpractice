@@ -118,6 +118,31 @@ def exists_error(exc: OSError) -> bool:
     return exc.errno == errno.EEXIST or (windows() and exc.errno == errno.EACCES)
 
 
+def lock_exclusive(fd: int, *, wait: bool) -> None:
+    """Hold a lock file until close or process exit. Raise BlockingIOError if busy and not waiting."""
+    if not windows():
+        import fcntl
+
+        fcntl.flock(fd, fcntl.LOCK_EX if wait else fcntl.LOCK_EX | fcntl.LOCK_NB)
+        return
+
+    import msvcrt
+
+    # Lock byte zero even in an empty file. LK_LOCK gives up after ten tries, while a
+    # check can take minutes. Retry only contention and stay interruptible between tries.
+    os.lseek(fd, 0, os.SEEK_SET)
+    while True:
+        try:
+            msvcrt.locking(fd, msvcrt.LK_NBLCK, 1)
+            return
+        except OSError as exc:
+            if exc.errno != errno.EACCES:
+                raise
+            if not wait:
+                raise BlockingIOError(errno.EAGAIN, exc.strerror) from exc
+            time.sleep(0.1)
+
+
 # --------------------------------------------------------------------------- paths
 
 # A path built from a word of a shell line or from a tool's input may be no file's name at all:

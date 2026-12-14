@@ -22,8 +22,10 @@ import shlex
 import signal
 import subprocess
 import sys
+import tempfile
 import time
 import unittest
+from pathlib import Path
 from unittest import mock
 
 from helpers import BIN, REPO_ROOT, RepoCase, git
@@ -159,8 +161,38 @@ class TestOnlyTheTreeItRanOnIsSpared(PushCheckCase):
         self.assert_the_run_spares_the_push()
 
 
+class TestOneHeavyCommandAtATime(unittest.TestCase):
+    def test_a_second_directory_waits_and_gets_its_own_exit_code(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            other = root / "other"
+            other.mkdir()
+            env = dict(os.environ, XDG_CACHE_HOME=tmp)
+            run = [sys.executable, str(CLI), "one-at-a-time", "--", sys.executable, "-c"]
+            hold = "import sys; print('ready', flush=True); sys.stdin.read()"
+            check = "from pathlib import Path; Path('ran').touch(); raise SystemExit(23)"
+            with subprocess.Popen([*run, hold], cwd=root, env=env, stdin=subprocess.PIPE,
+                                  stdout=subprocess.PIPE) as first:
+                self.assertTrue(first.stdout.readline())
+                with (root / "log").open("wb") as log, subprocess.Popen(
+                    [*run, check], cwd=other, env=env, stderr=log
+                ) as second:
+                    try:
+                        # Wait for the second runner to report contention or finish.
+                        deadline = time.monotonic() + 30
+                        while second.poll() is None and not log.tell():
+                            self.assertLess(time.monotonic(), deadline)
+                            time.sleep(0.02)
+                        self.assertFalse((other / "ran").exists())
+                    finally:
+                        first.communicate(timeout=30)
+                    self.assertEqual(0, first.returncode)
+                    self.assertEqual(23, second.wait(timeout=30))
+                    self.assertTrue((other / "ran").exists())
+
+
 class TestItIsTheMachinesOneHeavyRun(PushCheckCase):
-    @unittest.skipIf(os.name == "nt", "no fcntl there: a heavy run goes at once, as the hook's does")
+    @unittest.skipIf(os.name == "nt", "this test takes the POSIX lock directly")
     def test_it_waits_for_the_heavy_run_before_it(self):
         """Criterion 6, decision 0120: the push's check runs one per machine, under the lock
         `vbw-ci one-at-a-time` takes."""
