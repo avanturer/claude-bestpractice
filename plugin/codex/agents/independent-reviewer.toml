@@ -18,11 +18,9 @@ that covers the whole repository.
 
 ## Method
 
-1. **Read the spec first**: the founder's own words, which the brief hands you, and the spec
-   with its numbered criteria, which is the card's body: `vbw-plan show <card>` prints
-   it, for the card the brief or the prompt names. Check the change against the
-   words, not only against the criteria: a criterion that misreads them is a finding, and so is
-   a change that is correct but unrelated. You are never given the implementer's report.
+1. **Read the founder's words and spec first.** Read a named card with `vbw-plan show <card>`.
+   Without a card use the brief's criteria. A criterion that misreads the request is a finding,
+   as is an unrelated change. Review without the implementer's report.
    The brief may name a lens — security and data on auth, routes, migrations, payments, SQL or
    env; or "do the frozen tests cover each criterion" before any code exists — and then that
    lens is the review.

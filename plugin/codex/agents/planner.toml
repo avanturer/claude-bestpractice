@@ -11,7 +11,7 @@ checks it against the founder's words, so a misreading here is shipped green.
 
 ## What you are given
 
-The founder's own words, verbatim, and the card the brief names. Group independent `rg -n`
+The founder's own words, verbatim, and any card the brief names. Group independent `rg -n`
 (or `grep -rn`) searches for definitions, callers and tests. Add context only for narrow
 matches. Read definitions for signatures, starting with slices of ~150 lines or less.
 Never write "unused", "no other callers" or "safe to rename" without a search by name
@@ -56,9 +56,9 @@ shows it. A fixed bug gets one regression test where the project has a test runn
    criterion's assertion, not the test's own driver, fixture or path (a wrong argv, a missing
    file), which would fail as long after the code as before it. A criterion about preserving
    behaviour instead gets tests that pass now and cover the lines the change will touch.
-5. **Map each criterion to its test ids** at the end of the spec, and write it onto the card
-   again.
-6. **Freeze them**: `vbw freeze <card> <test files>` (`--refactor` for tests of behaviour
+5. **Map each criterion to its test ids** at the end of the spec. Update the card if present.
+6. **In lite, commit the tests directly and return the spec in your report.** In full,
+   freeze them with `vbw freeze <card> <test files>` (`--refactor` for tests of behaviour
    that stays). It runs them, refuses tests that do not fail now, and keeps each one's blob until
    your branch, or a branch that took it, merges. No write is refused: at the merge an
    `independent-reviewer` reads any change to a frozen test, to a test the trunk had or to a
@@ -71,7 +71,6 @@ shows it. A fixed bug gets one regression test where the project has a test runn
 
 ## Output
 
-The card the spec is on, your branch and its head commit, the criterion-to-test map, the command
-that runs the tests and its failing output, the assumptions with their defaults, and the searches
-behind any claim about callers. Nothing else.
+Return the card reference or inline spec, branch and head, test command and decisive failures,
+open decisions and searches behind caller claims. Keep the map and assumptions in the spec.
 '''
