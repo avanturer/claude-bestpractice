@@ -98,6 +98,82 @@ class TestARunBeforeThePushSparesIt(PushCheckCase):
         self.assertEqual(["check", "check"], self.counted())
 
 
+class TestCheckSummary(PushCheckCase):
+    def summary(self, script: str):
+        self.write("suite.py", script)
+        self.configure(test_command=[sys.executable, "suite.py"])
+        self.commit("configured check")
+        return self.cli("run", "--summary", env=dict(os.environ, XDG_CACHE_HOME=str(self.tmp),
+                                                     PYTHONUTF8="1"))
+
+    def log(self, output: str) -> bytes:
+        path, = self.tmp.glob("vibecode-bestway/**/*.log")
+        self.assertIn(str(path), output)
+        if os.name != "nt":
+            self.assertEqual(0, path.stat().st_mode & 0o077)
+        return path.read_bytes()
+
+    def test_summary_keeps_the_output_locally_and_the_exact_green_on_record(self):
+        from vibecode_bestway import evidence
+
+        result = self.summary("print('detail-' * 100000)\nprint('\\x1b[32m42 passed\\x1b[0m')\n")
+        output = result.stdout + result.stderr
+        self.assertEqual(0, result.returncode, output[:500])
+        self.assertIn("suite.py", output)
+        self.assertIn("42 passed", output)
+        self.assertNotIn("\x1b", output)
+        self.assertIn(evidence.tree_hash(self.ctx())[:12], output)
+        self.assertLess(len(output), 2000)
+        self.assertEqual(100000, self.log(output).count(b"detail-"))
+        self.assertTrue(evidence.green_covers_tree(self.ctx(), command=[sys.executable, "suite.py"]))
+
+    def test_failure_retains_the_reason_before_the_noise_and_the_exit_status(self):
+        from vibecode_bestway import evidence
+
+        result = self.summary("import sys\nprint('ERROR: ошибка датчика', file=sys.stderr)\n"
+                              "print('trace' * 100000)\nprint('finished cleanup')\nsys.exit(17)\n")
+        output = result.stdout + result.stderr
+        self.assertEqual(17, result.returncode, output[:500])
+        self.assertIn("ошибка датчика", output)
+        self.assertLess(len(output), 4000)
+        self.assertEqual(100000, self.log(output).count(b"trace"))
+        self.assertIsNotNone(evidence.failed_run(self.ctx()))
+
+    def test_work_changed_by_the_check_is_never_stamped(self):
+        from vibecode_bestway import evidence
+
+        result = self.summary("open('suite.py', 'a').write('# changed')\n")
+        self.assertEqual(0, result.returncode, result.stderr)
+        self.assertFalse(evidence.green_covers_tree(self.ctx()))
+        self.assertIn(git(["rev-parse", "HEAD^{tree}"], self.repo)[:12], result.stdout)
+
+    def test_log_failure_still_shows_the_command_output_and_returns_its_status(self):
+        (self.tmp / "vibecode-bestway").mkdir()
+        (self.tmp / "vibecode-bestway" / "checks").touch()
+        result = self.summary("print('visible on fallback')\nraise SystemExit(13)\n")
+        self.assertEqual(13, result.returncode, result.stderr)
+        self.assertIn("visible on fallback", result.stdout)
+
+    def test_a_narrow_console_preserves_the_verdict_and_raw_unicode_log(self):
+        self.write("suite.py", "import sys\nsys.stdout.buffer.write('готово'.encode())\n")
+        self.configure(test_command=[sys.executable, "-X", "utf8", "suite.py"])
+        self.commit("configured check")
+        result = self.cli("run", "--summary", env=dict(os.environ, XDG_CACHE_HOME=str(self.tmp),
+                                                       PYTHONIOENCODING="ascii"))
+        self.assertEqual(0, result.returncode, result.stderr)
+        self.assertEqual("готово".encode(), self.log(result.stdout))
+
+    def test_repeated_checks_retain_only_five_logs_and_keep_rerunning(self):
+        self.write("suite.py", f"open({str(self.count)!r}, 'a').write('check\\n')\n")
+        self.configure(test_command=[sys.executable, "suite.py"])
+        self.commit("configured check")
+        for _ in range(6):
+            result = self.cli("run", "--summary", env=dict(os.environ, XDG_CACHE_HOME=str(self.tmp)))
+            self.assertEqual(0, result.returncode, result.stderr)
+        self.assertEqual(["check"] * 6, self.counted())
+        self.assertEqual(5, len(list(self.tmp.glob("vibecode-bestway/**/*.log"))))
+
+
 class TestItRunsWhatTheHookRuns(PushCheckCase):
     def test_the_fast_gate_the_makefile_names_is_the_one_it_runs(self):
         """Criterion 3: `check-fast` where the Makefile has it, as the hook picks (#383)."""
@@ -246,11 +322,14 @@ class TestAStoppedRunLeavesNothingRunning(PushCheckCase):
     def test_stopped_by_sigint_it_stops_the_check_and_records_nothing(self):
         self.stopped_by(signal.SIGINT)
 
-    def stopped_by(self, sig: int) -> None:
+    def test_a_stopped_summary_also_stops_its_check_and_records_nothing(self):
+        self.stopped_by(signal.SIGTERM, "--summary")
+
+    def stopped_by(self, sig: int, *options: str) -> None:
         from vibecode_bestway import evidence
 
         self.makefile("check:\n" + self.counts("started") + "\t@sleep 3\n" + self.counts("finished"))
-        started = subprocess.Popen([sys.executable, str(CLI), "run"], cwd=str(self.repo),
+        started = subprocess.Popen([sys.executable, str(CLI), "run", *options], cwd=str(self.repo),
                                    stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
         deadline = time.monotonic() + 30
         while not self.counted() and started.poll() is None and time.monotonic() < deadline:
