@@ -22,7 +22,7 @@ import subprocess
 import time
 from pathlib import Path, PurePosixPath
 
-from . import hostos, store
+from . import formerly, hostos, store
 from .gitctx import GitContext, quiet_env
 
 # Tier B, not Tier A, and decision 0001 is why: this is bookkeeping about what has been
@@ -143,6 +143,70 @@ def repair(ctx: GitContext) -> list[str]:
             return _repair_pending(ctx)
     except (store.LockTimeout, OSError):
         return []
+
+
+def follow_the_rename(ctx: GitContext) -> list[str]:
+    """The state 3.x kept under its name (`formerly.STATE_DIRNAME`) brought under ours. What moved.
+
+    Tier B is the plugin's and moves whole, at the head of every session start while the old folder is
+    there: before anything reads the repairs' ledger it holds or takes the lock that lives in it (Windows
+    refuses to rename a folder with a file open). Every start rather than once, because a 3.x chat still
+    running writes there after the move; what it wrote that the new folder lacks is carried in, and the
+    new folder's copy of the rest is kept. Tier A is committed and only `vbw move-here` moves it; once a
+    commit has, what git never held in the old folder (the ledger) follows it here. Then the
+    ignore rules for the folder in use.
+    """
+    from . import worktree
+
+    common = ctx.common_dir
+    said = [f"Tier B moved from {formerly.STATE_DIRNAME}/ to {store.TIER_B_DIRNAME}/ in the git dir"] \
+        if _moved_into(common / formerly.STATE_DIRNAME, common / store.TIER_B_DIRNAME) else []
+    try:
+        trees = {ctx.worktree_root, worktree.main_checkout(ctx)}
+    except Exception:  # noqa: BLE001 - a clone that cannot name its main checkout has this tree
+        trees = {ctx.worktree_root}
+    for tree in sorted(trees):
+        before, now = tree / store.TIER_A_BEFORE, tree / store.TIER_A_DIRNAME
+        if hostos.is_dir(before) and hostos.is_dir(now) and _tracks_nothing_under(tree, store.TIER_A_BEFORE) \
+                and _moved_into(before, now):
+            said.append(f"what git never held in {store.TIER_A_BEFORE}/ followed the move to {store.TIER_A_DIRNAME}/")
+    worktree.hide(ctx)
+    return said
+
+
+def _moved_into(before: Path, now: Path) -> bool:
+    """Everything under the folder `before` brought under `now`, and `before` gone: renamed whole where
+    `now` is not there, else each file `now` lacks moved and the rest, copies `now` holds, dropped.
+    Whether there was such a folder. One a file left open keeps the rest for the next start."""
+    if hostos.is_symlink(before) or not hostos.is_dir(before):
+        return False
+    if not hostos.exists(now):
+        with contextlib.suppress(OSError):
+            hostos.replace(before, now)
+            return True
+    whole = True
+    for path in list(store.files_under(before)):
+        target = now / path.relative_to(before)
+        if os.path.lexists(target):
+            continue
+        try:
+            target.parent.mkdir(parents=True, exist_ok=True)
+            hostos.replace(path, target)
+        except OSError:
+            whole = False
+    if whole:
+        hostos.remove_tree(before)
+    return True
+
+
+def _tracks_nothing_under(tree: Path, folder: str) -> bool:
+    """Whether git answers, in `tree`, that it tracks no file under `folder`. False where it cannot say."""
+    try:
+        listed = subprocess.run(["git", "ls-files", "-z", "--", folder], cwd=str(tree), capture_output=True,
+                                timeout=60, env=quiet_env())
+    except (OSError, subprocess.SubprocessError):
+        return False
+    return listed.returncode == 0 and not listed.stdout.strip(b"\0")
 
 
 # The release of the oldest repair kept that touches Tier B alone: 0048, v2.15.0. A repair
@@ -286,7 +350,7 @@ def _settle(ctx: GitContext) -> list[str]:
     # word said before the first gate reads it would be lost otherwise. Was repair 0037.
     founder.begin(ctx)
     trees = _trees_of(ctx)
-    said = _said(sum(1 for tree in trees if _put_back(tree / store.TIER_A_DIRNAME / config.CONFIG_NAME)),
+    said = _said(sum(1 for tree in trees if _put_back(store.tier_a_at(tree, config.CONFIG_NAME))),
                  "config.json set aside by an earlier version put back")
     said += _said(len(conflicts.drop_empty_quarantine(ctx)), "empty quarantine block(s) dropped")
     said += _settle_the_push_gate(ctx, trees)
@@ -377,7 +441,7 @@ def _restage_ledger_moves(ctx: GitContext) -> int:
     root = worktree.main_checkout(ctx)
     if hostos.resolve(root) != hostos.resolve(ctx.worktree_root):
         return 0
-    base = root.joinpath(store.TIER_A_DIRNAME, plan.PLAN_DIR)
+    base = store.tier_a_at(root, plan.PLAN_DIR)
     on_the_board = {path.name: path for state in plan.STATES for path in sorted((base / state).glob("*.md"))}
     return sum(1 for gone in plan.stranded_deletions(root, base)
                if on_the_board.get(gone.name) not in (None, gone)
@@ -516,7 +580,7 @@ def _keep_the_heads_of_merged_pull_requests(ctx: GitContext) -> str:
 def untrack_ledger(ctx: GitContext, tree: Path) -> int:
     """Take whatever of the ledger ONE tree's index still holds out of it. How many files,
     or -1 when git refused that tree's index, so the repair can say it is not finished."""
-    listed = _git_out(tree, ["ls-files", "-z", "--", _LEDGER_PATH])
+    listed = _git_out(tree, ["ls-files", "-z", "--", f"{store.tier_a_dirname(tree)}/{_LEDGER_DIR}"])
     names = [name for name in listed.split("\0") if name.strip()]
     if not names:
         return 0
@@ -554,7 +618,7 @@ def _carry_attempts_out_of_trees(ctx: GitContext) -> str:
     from . import attempts, gitpolicy, worktree
 
     main = hostos.resolve(worktree.main_checkout(ctx))
-    home = main / store.TIER_A_DIRNAME / attempts.ATTEMPTS_DIR
+    home = store.tier_a_at(main, attempts.ATTEMPTS_DIR)
     moved = 0
     for tree in gitpolicy.working_trees(ctx):
         if tree != main and attempts.ignored_in(tree):
@@ -570,7 +634,7 @@ def _carry_attempts_of(tree: Path, home: Path) -> int:
 
     tracked = set(_attempts_listed(tree))
     moved = 0
-    for path in sorted((tree / store.TIER_A_DIRNAME / attempts.ATTEMPTS_DIR).glob("*.md")):
+    for path in sorted(store.tier_a_at(tree, attempts.ATTEMPTS_DIR).glob("*.md")):
         if f"{_ATTEMPTS}/{path.name}" in tracked:
             continue
         target = home / path.name
@@ -657,7 +721,7 @@ def _drop_the_copy_0046_left(tree: Path, restored: Path, home: Path, kept_by_mai
     return 0
 
 
-_LEDGER_PATH = ".claude/vibecode-bestway/plan"
+_LEDGER_DIR = "plan"
 
 
 def _carry_cards_only_a_tree_holds(ctx: GitContext) -> str:
@@ -768,7 +832,7 @@ def _main_records(main: Path) -> tuple[list[str], bool]:
     One `git status`: a session start asks it."""
     from . import config
 
-    base = store.TIER_A_DIRNAME
+    base = store.tier_a_dirname(main)
     # The leave-alone file and an aside a broken carry left beside it, one record; not the
     # `.broken` copy retired repair 0002 set aside, which no carry takes.
     asked = [f"{base}/{kind}" for kind in _CARRY_KINDS] + [
@@ -803,7 +867,7 @@ def _config_put_back(main: Path) -> tuple[bytes | None, bytes | None]:
     differ only in `config.RETIRED_KEYS`; (judged, None) where they differ otherwise."""
     from . import config
 
-    rel = f"{store.TIER_A_DIRNAME}/{config.CONFIG_NAME}"
+    rel = f"{store.tier_a_dirname(main)}/{config.CONFIG_NAME}"
     try:
         now = (main / rel).read_bytes()
     except OSError:
@@ -913,7 +977,7 @@ def _decisions_of(raw: bytes | None) -> dict:
 def _committed_decisions(tree: Path) -> tuple[bytes | None, dict]:
     """A checkout's `adoption-ignored.json` as its HEAD has it, None where no commit has it, and
     the decisions those bytes hold."""
-    committed = _git_bytes(tree, ["show", f"HEAD:{store.TIER_A_DIRNAME}/{IGNORED}"])
+    committed = _git_bytes(tree, ["show", f"HEAD:{store.tier_a_dirname(tree)}/{IGNORED}"])
     return committed, _decisions_of(committed)
 
 
@@ -925,7 +989,7 @@ def _branched_with(tree: Path, main: Path) -> dict:
     base, or of the tree's HEAD where git names none. What the tree holds otherwise, it changed."""
     head = _git_out(main, ["rev-parse", "HEAD"]).strip()
     base = _git_out(tree, ["merge-base", "HEAD", head]).strip() if head else ""
-    return _decisions_of(_git_bytes(tree, ["show", f"{base or 'HEAD'}:{store.TIER_A_DIRNAME}/{IGNORED}"]))
+    return _decisions_of(_git_bytes(tree, ["show", f"{base or 'HEAD'}:{store.tier_a_dirname(tree)}/{IGNORED}"]))
 
 
 class _Sides:
@@ -975,7 +1039,7 @@ def _against_its_commit(main: Path, sides: _Sides) -> str:
     commit, "none" where the file holds the commit's bytes (or does not read as bytes), else ""."""
     if not sides.tracked:
         return ""
-    rel = f"{store.TIER_A_DIRNAME}/{IGNORED}"
+    rel = f"{store.tier_a_dirname(main)}/{IGNORED}"
     if _git_bytes(main, ["show", f":{rel}"]) != sides.committed:
         return "staged"
     try:
@@ -991,7 +1055,7 @@ def _main_decisions(main: Path, sides: _Sides) -> str:
     "drops" (it lacks a decision its commit has: put back, that removal by the founder's hand would
     be undone), or "differs" (it changed a decision this tree changed too: put back, the main
     checkout's would be lost)."""
-    path = main / store.TIER_A_DIRNAME / IGNORED
+    path = store.tier_a_at(main, IGNORED)
     if not hostos.exists(path):
         return "none"
     against = _against_its_commit(main, sides)
@@ -1013,7 +1077,7 @@ def _ignore_decisions_carriable(main: Path, tree: Path) -> bool:
     file is one to take, or some aside there reads and holds no change this tree changed too (one
     that does, carry keeps and only names: the start would name the command at every start for
     good), and this tree's own file, where it has one, reads too."""
-    folder, own = main / store.TIER_A_DIRNAME, tree / store.TIER_A_DIRNAME / IGNORED
+    folder, own = store.tier_a_at(main), store.tier_a_at(tree, IGNORED)
     record = _decisions_in(own) if hostos.exists(own) else {}
     if record is None:
         return False
@@ -1058,7 +1122,7 @@ def _set_aside_ignore_decisions(main: Path, take: bool, committed: bytes | None
     renamed to a name of its own beside it, and those a broken carry left. A `--ignore` landing
     meanwhile writes a fresh file the next carry takes, and no entry is lost. A file a commit has is
     put back to those bytes; whether it was, second."""
-    folder = main / store.TIER_A_DIRNAME
+    folder = store.tier_a_at(main)
     put_back = False
     if take:
         _aside(folder)
@@ -1103,7 +1167,7 @@ def _read_asides(main: Path, asides: list[Path], done: Carried) -> list[tuple[Pa
 def _carry_ignore_decisions(main: Path, tree: Path, done: Carried) -> str:
     """The main checkout's leave-alone decisions no commit there has, joined into this tree's own
     file; a file a commit has is put back to it. The path to stage, or "" when nothing was joined."""
-    rel = f"{store.TIER_A_DIRNAME}/{IGNORED}"
+    rel = f"{store.tier_a_dirname(tree)}/{IGNORED}"
     own = _decisions_in(tree / rel) if hostos.exists(tree / rel) else {}
     if own is None:
         done.unreadable.append(rel)
@@ -1196,7 +1260,7 @@ def _put_back_config(main: Path, judged: bytes | None, committed: bytes | None) 
         return ""
     if committed is None:
         return "founder's"
-    path = main / store.TIER_A_DIRNAME / config.CONFIG_NAME
+    path = store.tier_a_at(main, config.CONFIG_NAME)
     try:
         if path.read_bytes() != judged:
             return "founder's"
@@ -1325,7 +1389,7 @@ def _drop_the_green_record_from_before_1_5(ctx: GitContext) -> str:
 
     dropped = 0
     for tree in _trees_of(ctx):
-        path = tree / store.TIER_A_DIRNAME / evidence.GREEN_FILE
+        path = store.tier_a_at(tree, evidence.GREEN_FILE)
         if hostos.exists(path):
             dropped += drop_untracked(tree, [path])
     return f"{dropped} green record(s) from before 1.5 no commit held, dropped" if dropped else ""
@@ -1487,7 +1551,7 @@ def _scrub_what_was_captured_with_a_secret_in_it(ctx: GitContext) -> str:
 
     rewritten = 0
     for tree in _trees_of(ctx):
-        for folder in (tree / ".claude" / "signals", tree / store.TIER_A_DIRNAME / "checkpoints"):
+        for folder in (tree / ".claude" / "signals", store.tier_a_at(tree, "checkpoints")):
             for path in sorted(folder.glob("*.md")) if hostos.is_dir(folder) else []:
                 # A link is not a file this plugin wrote, whatever it is named.
                 if hostos.is_symlink(path):
@@ -1612,7 +1676,7 @@ def _drop_our_state_from_a_git_dir_that_is_no_repository(ctx: GitContext) -> str
     said = []
     for above in hostos.resolve(ctx.worktree_root).parents:
         dot_git = above / ".git"
-        ours = dot_git / store.TIER_B_DIRNAME
+        ours = store.tier_b_at(dot_git)
         if not hostos.is_dir(dot_git) or is_a_git_dir(dot_git) or not hostos.is_dir(ours):
             continue
         hostos.remove_tree(ours)
@@ -1830,7 +1894,7 @@ def _take_out_what_the_cut_features_left(ctx: GitContext) -> str:
     files = [path for path in (store.tier_b(ctx, name) for name in _CUT_TIER_B) if hostos.is_file(path)]
     for path in files:
         path.unlink()
-    markers = sum(drop_untracked(root, [root / store.TIER_A_DIRNAME / _CUT_STAGE_DIR])
+    markers = sum(drop_untracked(root, [store.tier_a_at(root, _CUT_STAGE_DIR)])
                   for root in _trees_of(ctx))
     taken = plan.withdraw_filed(ctx, _CUT_CARDS_FROM, lambda _card: True)
     said = [f"{len(files)} file(s) of features cut by decision 0143 removed" if files else "",
@@ -1993,7 +2057,7 @@ def _let_go_of_the_commit_review(ctx: GitContext) -> str:
     """Card 0105 (E2): `review-commit` is gone. Its reports git does not track (`drop_untracked`),
     the findings it had raised, and its open items on the board go with it."""
     removed = sum(1 for tree in _trees_of(ctx)
-                  if drop_untracked(tree, [tree / store.TIER_A_DIRNAME / _COMMIT_REVIEW_REPORTS]))
+                  if drop_untracked(tree, [store.tier_a_at(tree, _COMMIT_REVIEW_REPORTS)]))
     raised = store.tier_b(ctx, _COMMIT_REVIEW_RAISED)
     if hostos.is_file(raised):
         raised.unlink()
@@ -2044,18 +2108,21 @@ _DOCTOR_LEFT_AFTER = 3600
 # the founder's %TEMP% on 03.12. Each prefix a test gave `tempfile.mkdtemp` directly in the temp
 # directory at 2.29.4 (grep), with the eight characters mkdtemp adds. Not `founder-` nor
 # `one-classifier-`: names another program may use.
+# Those runs named them as 3.x did (`formerly.TEMP_PREFIXES`); the names since the rename, too.
+_NAMED_SINCE = ("vibecode-bestway-", "vbw-")
 _TEST_RUNS_PREFIXES = tuple(
-    [f"vibecode-bestway-{made}-" for made in (
+    [f"{named}{made}-" for named in (_NAMED_SINCE[0], formerly.TEMP_PREFIXES[0]) for made in (
         "test", "home", "kept", "anywhere", "outcome", "cli", "installer", "hostos", "lock", "doctor-home",
         "psql", "nopsql", "release", "spawns", "manifests", "origin", "gh")]
-    + [f"vbw-{made}-" for made in ("pyproject", "cli")])
+    + [f"{named}{made}-" for named in (_NAMED_SINCE[1], formerly.TEMP_PREFIXES[1]) for made in ("pyproject", "cli")])
 # Removing those folders runs inside session-start, which Claude Code kills at 30 s (hooks.json),
 # and on Windows each read-only file costs a refusal, a chmod and a retry: 22,815 folders of ~150k
 # files are many starts' work. Each start removes for this long, then leaves the step pending.
 _TEMP_DIRS_BUDGET = 8.0
 _clock = time.monotonic
-# A path the doctor's run made: one of its directories is `vbw-doctor-<random>`.
-_A_DOCTORS_PATH = re.compile(r"(?:^|[\\/])vbw-doctor-[^\\/]+", re.IGNORECASE)
+# A doctor run's directory, `vbw-doctor-<random>` or as 3.x named it; a path the run made has one.
+_DOCTORS_DIRS = (f"{_NAMED_SINCE[1]}doctor-", f"{formerly.TEMP_PREFIXES[1]}doctor-")
+_A_DOCTORS_PATH = re.compile(rf"(?:^|[\\/])(?:{'|'.join(map(re.escape, _DOCTORS_DIRS))})[^\\/]+", re.IGNORECASE)
 _PEP514 = r"Software\Python"
 _UNINSTALL = r"Software\Microsoft\Windows\CurrentVersion\Uninstall"
 
@@ -2072,7 +2139,7 @@ def _take_out_what_the_doctor_left(_ctx: GitContext) -> str:
     windows = hostos.windows()
     said = _the_doctors_registrations() if windows else []
     deadline = _clock() + _TEMP_DIRS_BUDGET
-    patterns = {"doctor": ("vbw-doctor-*",)}
+    patterns = {"doctor": tuple(f"{name}*" for name in _DOCTORS_DIRS)}
     if windows:
         patterns["test"] = tuple(f"{prefix}{'?' * 8}" for prefix in _TEST_RUNS_PREFIXES)
     for who, names in patterns.items():
@@ -2133,7 +2200,7 @@ def _drop_the_kept_outputs(ctx: GitContext) -> str:
     """The whole outputs the retired digest kept under Tier A `out/`, in every tree of the clone,
     removed: nothing reads them now. Git-hidden and plugin-written; what git tracks there stays."""
     gone = sum(1 for root in _trees_of(ctx)
-               if drop_untracked(root, [root / store.TIER_A_DIRNAME / _KEPT_OUTPUTS]))
+               if drop_untracked(root, [store.tier_a_at(root, _KEPT_OUTPUTS)]))
     return f"removed the outputs the retired digest kept, in {gone} tree(s)" if gone else ""
 
 
@@ -2465,7 +2532,7 @@ def _ignore_files(ctx: GitContext) -> list[tuple[Path, dict]]:
 
     out: list[tuple[Path, dict]] = []
     for root in sibling_worktrees(ctx) or [ctx.worktree_root]:
-        path = root / store.TIER_A_DIRNAME / IGNORED
+        path = store.tier_a_at(root, IGNORED)
         record = store.read_json(path, default={})
         if isinstance(record, dict) and record:
             out.append((path, record))
@@ -2545,7 +2612,7 @@ def registries(ctx: GitContext) -> list[Path]:
 def _not_ours_to_judge(ctx: GitContext, relative: str) -> bool:
     """The ledger's own documents, a form rather than a backlog, and anything curated."""
     return (
-        relative.startswith(store.TIER_A_DIRNAME)
+        relative.startswith(store.TIER_A_DIRNAMES)
         or bool(_TEMPLATE.search(relative))
         or any(part in _SKIP for part in Path(relative).parts)
         or is_ignored(ctx, relative)

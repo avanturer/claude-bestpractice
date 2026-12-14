@@ -28,7 +28,7 @@ from helpers import REPO_ROOT, RepoCase
 from test_the_doctor_leaves_windows_as_it_was import (AS_ROOT, ROOT_REMOVES_ANYTHING, TempDirCase,
                                                       force_remove, protect)
 
-from vibecode_bestway import hostos, migrate
+from vibecode_bestway import formerly, hostos, migrate
 
 TESTS = REPO_ROOT / "tests"
 # Card 0113's own test, which removes a tree with `shutil.rmtree` on purpose: the stand-in for the
@@ -162,6 +162,10 @@ TEST_PREFIXES = ("vibecode-bestway-test-", "vibecode-bestway-home-", "vibecode-b
                  "vibecode-bestway-psql-", "vibecode-bestway-nopsql-", "vibecode-bestway-release-",
                  "vibecode-bestway-spawns-", "vibecode-bestway-manifests-", "vibecode-bestway-origin-",
                  "vibecode-bestway-gh-", "vbw-pyproject-", "vbw-cli-")
+# Those runs were 3.x's, and named them as 3.x did (card 0319).
+TEST_PREFIXES += tuple(then + prefix[len(now):] for prefix in TEST_PREFIXES
+                       for now, then in zip(("vibecode-bestway-", "vbw-"), formerly.TEMP_PREFIXES)
+                       if prefix.startswith(now))
 
 
 @unittest.skipIf(AS_ROOT, ROOT_REMOVES_ANYTHING)

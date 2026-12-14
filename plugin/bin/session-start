@@ -488,6 +488,7 @@ def main() -> None:
     if event.raw.get("agent_id"):
         hookio.emit_silent()
     ctx = hookio.repo(event.cwd or os.getcwd())
+    followed = migrate.follow_the_rename(ctx)  # before anything reads or locks the state 3.x kept
     # Lite sets up less and says less (decision 0197): no pre-push hook, no safety-net cards, no
     # auto-mode facts, no `vbw init` request, nothing of held files or of what was tried.
     lite = config.profile(ctx) == config.LITE
@@ -499,8 +500,7 @@ def main() -> None:
 
     # Before the baseline is taken, so a session starting in the main checkout starts on the
     # trunk as the clone last fetched it, and its diff is measured from there.
-    leveled = worktree.level_with_the_trunk(
-        ctx, sessions.live_sessions(ctx, exclude=event.session_id))
+    leveled = worktree.level_with_the_trunk(ctx, sessions.live_sessions(ctx, exclude=event.session_id))
     if leveled:
         ctx = hookio.repo(event.cwd or os.getcwd())
 
@@ -532,7 +532,7 @@ def main() -> None:
     # Repairs are the plugin's own state and run themselves. Adoption rewrites files in
     # the founder's repository and does not — it is surfaced by `_knowledge_line` and
     # applied by one command.
-    repaired = migrate.repair(ctx)
+    repaired = followed + migrate.repair(ctx)
     # Every start, not once per clone: a tree added or pulled since the upgrade can track the
     # ledger again, and its next transition put it back into git (decision 0018). Under lite no
     # transition is made, so nothing can put it back.

@@ -700,7 +700,7 @@ def _hidden(ctx: GitContext) -> str:
            "is kept beside it as exclude.bak)" if command else
            f"Fix the rule in {where.split(':', 1)[0]}")
     return (
-        f"GIT CANNOT SEE `{store.TIER_A_DIRNAME}/` — hidden by {where}; {cost}. The config the "
+        f"GIT CANNOT SEE `{store.tier_a_dirname(ctx.worktree_root)}/` — hidden by {where}; {cost}. The config the "
         "gates read and the attempts a later session must not blindly redo "
         f"are being written where nothing will ever commit them. {fix}; the plugin does not "
         "edit it, because it did not write it. "

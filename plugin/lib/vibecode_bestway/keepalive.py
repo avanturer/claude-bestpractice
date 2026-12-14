@@ -108,7 +108,7 @@ def _enforcing(cwd: str) -> bool:
 
 
 def _mark(common: str, chat: str) -> str:
-    return os.path.join(common, quick.TIER_B_DIRNAME, DIRNAME, re.sub(r"[^\w.-]", "_", chat))
+    return os.path.join(quick.tier_b(common), DIRNAME, re.sub(r"[^\w.-]", "_", chat))
 
 
 def _count(mark: str) -> int:

@@ -912,6 +912,12 @@ _EXCLUDED = (
 )
 
 
+def _excluded(ctx: GitContext) -> list[tuple[str, str]]:
+    """`_EXCLUDED` for the Tier A folder in use: 3.x's, in a clone its session has not moved yet."""
+    folder = f"/{store.tier_a_dirname(main_checkout(ctx))}/"
+    return [(rule.replace(f"/{store.TIER_A_DIRNAME}/", folder, 1), why) for rule, why in _EXCLUDED]
+
+
 def hide(ctx: GitContext) -> bool:
     """Keep this plugin's own files out of `git status`, once per clone.
 
@@ -926,7 +932,7 @@ def hide(ctx: GitContext) -> bool:
     except OSError:
         return False
     present = {line.strip() for line in current.splitlines()}
-    missing = [(rule, why) for rule, why in _EXCLUDED if rule not in present]
+    missing = [(rule, why) for rule, why in _excluded(ctx) if rule not in present]
     if not missing:
         return True
     body = current if not current or current.endswith("\n") else current + "\n"
@@ -2476,7 +2482,7 @@ def _ignored_lost(ctx: GitContext, tree: Path) -> list[str] | None:
     seeded = _seeded_envs(ctx, main, tree)
     return [rel for rel in listed
             if not hostos.is_symlink(tree / rel.rstrip("/")) and not _regrows_in(tree, rel)
-            and not rel.startswith(f"{store.TIER_A_DIRNAME}/")
+            and not rel.startswith(tuple(f"{name}/" for name in store.TIER_A_DIRNAMES))
             and not _held_in(main, tree, rel) and not _seeded_here(tree, rel, seeded)]
 
 
@@ -2507,7 +2513,7 @@ def _marked_unseen(tree: Path) -> list[str] | None:
     on disk, the ledger's copies aside; None when git will not list them."""
     from . import plan
 
-    ledger = f"{store.TIER_A_DIRNAME}/{plan.PLAN_DIR}/"
+    ledger = tuple(f"{name}/{plan.PLAN_DIR}/" for name in store.TIER_A_DIRNAMES)
     listing = _git_said(tree, ["-c", "core.quotePath=false", "ls-files", "-v", "-z"])
     if listing is None:
         return None
@@ -2679,10 +2685,10 @@ def _copies_of_the_ledger(ctx: GitContext, entries: list[tuple[str, str]]) -> li
     from . import plan
 
     try:
-        home = main_checkout(ctx).joinpath(store.TIER_A_DIRNAME, plan.PLAN_DIR)
+        home = store.tier_a_at(main_checkout(ctx), plan.PLAN_DIR)
     except Exception:  # noqa: BLE001 - no main checkout to compare with means no copies
         return []
-    prefix = f"{store.TIER_A_DIRNAME}/{plan.PLAN_DIR}/"
+    prefix = tuple(f"{name}/{plan.PLAN_DIR}/" for name in store.TIER_A_DIRNAMES)
     copies: list[str] = []
     for status, path in entries:
         if not path.startswith(prefix) or not set(status) <= {" ", "M", "D"}:
@@ -2870,7 +2876,7 @@ AGENT_TREES_DIR = "codex-agents"
 
 def _agent_entry(common_dir: Path, agent_id: str) -> Path | None:
     name = re.sub(r"[^A-Za-z0-9_-]", "", agent_id or "")
-    return Path(common_dir, store.TIER_B_DIRNAME, AGENT_TREES_DIR, f"{name}.json") if name else None
+    return store.tier_b_at(Path(common_dir), AGENT_TREES_DIR, f"{name}.json") if name else None
 
 
 def an_agents_tree(common_dir: Path | str, agent_id: str) -> Path | None:

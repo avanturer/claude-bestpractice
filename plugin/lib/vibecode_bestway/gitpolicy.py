@@ -18,7 +18,7 @@ import shlex
 import subprocess
 from pathlib import Path
 
-from . import config, hostos, shellcmd
+from . import config, hostos, shellcmd, store
 from .gitctx import TRUNK_REMOTE, GitContext, _status, trunk
 
 def on_trunk(ctx: GitContext) -> bool:
@@ -1015,7 +1015,7 @@ def _is_commit_all(arg: str) -> bool:
 # The ledger, whoever wrote it. Its files belong to every session in the clone and to none
 # of them, which is why they are out of git since v1.65.0 — and why a clone still carrying
 # them tracked must not have them swept into somebody's feature commit.
-_LEDGER_PREFIX = ".claude/vibecode-bestway/plan/"
+_LEDGER_PREFIX = tuple(f"{name}/plan/" for name in store.TIER_A_DIRNAMES)
 
 
 def whose_work_is_in_the_way(ctx: GitContext, session_id: str) -> tuple[list[str], list[str]]:

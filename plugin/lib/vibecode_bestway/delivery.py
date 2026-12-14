@@ -27,7 +27,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Iterator
 
-from . import hostos
+from . import hostos, store
 from .gitctx import GitContext, copy_of, quiet_env
 
 
@@ -408,7 +408,7 @@ def _git_lines(ctx: GitContext, args: list[str], given: str = "") -> list[str] |
 # decision records, their `settings.json`, their commands and skills. Exempting the prefix
 # let an uncommitted decision record and an edited `settings.json` read as a clean tree, and
 # the pull request opened without them.
-_NOT_THE_FOUNDERS = (".claude/vibecode-bestway/", ".claude/worktrees/")
+_NOT_THE_FOUNDERS = (*(f"{name}/" for name in store.TIER_A_DIRNAMES), ".claude/worktrees/")
 
 
 def dirty(ctx: GitContext) -> bool:

@@ -28,6 +28,7 @@ from pathlib import Path
 
 from helpers import REPO_ROOT
 
+from vibecode_bestway import formerly
 from vibecode_bestway.store import TIER_B_DIRNAME as TIER_B
 
 
@@ -58,12 +59,19 @@ def sampled(tags: list[str]) -> list[str]:
     """The tags the everyday suite walks: the first and last of v1, and the three newest of v2.
 
     The first v1 wrote the oldest state anything still reads; the last v1 is the format the v2
-    line was cut over from; the newest v2 tags are what a founder updating today is on.
+    line was cut over from; the newest v2 tags are what a founder updating today is on. And the
+    newest v3: the state under the names before 4.0 (card 0319).
     """
     v1 = [t for t in tags if t.startswith("v1.")]
     v2 = [t for t in tags if t.startswith("v2.")]
-    picked = v1[:1] + v1[-1:] + v2[-3:]
+    v3 = [t for t in tags if t.startswith("v3.")]
+    picked = v1[:1] + v1[-1:] + v2[-3:] + v3[-1:]
     return [t for t in tags if t in picked]
+
+
+def named_by(tag: str) -> str:
+    """The folder release `tag` kept its state in, Tier A under `.claude/` and Tier B in the git dir."""
+    return formerly.STATE_DIRNAME if int(tag[1:].split(".", 1)[0]) < 4 else TIER_B
 
 
 def walked(tags: list[str], environ: dict) -> list[str]:
@@ -140,7 +148,7 @@ class TestStateFromEveryReleaseStillLoads(unittest.TestCase):
         shutil.unpack_archive(str(archive), str(into), format="tar", **safe)
         return into / "plugin"
 
-    def _seed_repo(self, root: Path) -> Path:
+    def _seed_repo(self, root: Path, tag: str) -> Path:
         repo = root / "proj"
         repo.mkdir()
         git(["init", "-q"], repo)
@@ -150,7 +158,7 @@ class TestStateFromEveryReleaseStillLoads(unittest.TestCase):
         (repo / "a.py").write_text("x = 1\n", encoding="utf-8")
         # The gates under test are not the point here; leaving them on would mean every
         # older version refused the writes and produced no state to carry forward.
-        cfg = repo / ".claude" / "vibecode-bestway" / "config.json"
+        cfg = repo / ".claude" / named_by(tag) / "config.json"
         cfg.parent.mkdir(parents=True, exist_ok=True)
         cfg.write_text(json.dumps({"require_worktree": False, "protect_trunk": False}), encoding="utf-8")
         git(["add", "-A"], repo)
@@ -169,7 +177,7 @@ class TestStateFromEveryReleaseStillLoads(unittest.TestCase):
         current one resets on them. A release before the ledger recorded none: no reset."""
         from vibecode_bestway import migrate
 
-        ledger = repo / ".git" / TIER_B / migrate.LEDGER
+        ledger = repo / ".git" / named_by(tag) / migrate.LEDGER
         if not ledger.is_file():
             return False
         stamp = git(["log", "-1", "--format=%cI", tag], REPO_ROOT).stdout.strip()
@@ -186,7 +194,7 @@ class TestStateFromEveryReleaseStillLoads(unittest.TestCase):
             with self.subTest(tag=tag), tempfile.TemporaryDirectory() as tmp:
                 root = Path(tmp)
                 old = self._plugin_at(tag, root)
-                repo = self._seed_repo(root)
+                repo = self._seed_repo(root, tag)
 
                 # Produce state the way that release produced it.
                 for hook, event in (
@@ -201,10 +209,9 @@ class TestStateFromEveryReleaseStillLoads(unittest.TestCase):
                 # As if that release last ran then, not today: a clone whose last repair ran
                 # before the oldest Tier B repair kept has its Tier B reset (decision 0168).
                 reset = self._last_ran_when_released(tag, repo)
-                tier_b = repo / ".git" / TIER_B
-                probe = tier_b / "compaction-notes-demanded.json"  # a gone repair's, read by nothing
-                probe.write_text("{}", encoding="utf-8")
-                held = sorted(os.listdir(tier_b / "sessions")) if (tier_b / "sessions").is_dir() else []
+                written = repo / ".git" / named_by(tag)
+                (written / "compaction-notes-demanded.json").write_text("{}", encoding="utf-8")  # a gone repair's
+                held = sorted(os.listdir(written / "sessions")) if (written / "sessions").is_dir() else []
 
                 # Now the version that is here, on top of it.
                 current = REPO_ROOT / "plugin"
@@ -216,6 +223,10 @@ class TestStateFromEveryReleaseStillLoads(unittest.TestCase):
                 self.assertEqual(started.returncode, 0, f"{tag} -> current: {started.stderr[:400]}")
                 body = json.loads(started.stdout)["hookSpecificOutput"]["additionalContext"]
                 self.assertIn("health:", body, f"{tag} -> current: board did not render")
+                # Moved under the name the state has now, whole (card 0319).
+                tier_b = repo / ".git" / TIER_B
+                self.assertFalse(written != tier_b and written.exists(), f"{tag}: {written.name} left behind")
+                probe = tier_b / "compaction-notes-demanded.json"
                 self.assertEqual(not reset, probe.exists(), f"{tag} -> current: reset is {reset}")
                 for name in held:
                     self.assertTrue((tier_b / "sessions" / name).exists(), f"{tag}: {name} taken")

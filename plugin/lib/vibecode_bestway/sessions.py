@@ -1131,7 +1131,7 @@ def ended(common_dir: Path, tree: str, session_id: str) -> SessionRecord | None:
     no record. Only `ended_at`, not the heartbeat: `_codex_runs` reads a record with no hook
     since as ended. Asks git nothing, for the 3 seconds Codex gives the hook: the record's place
     is read off `common_dir`, and none is made where there is none."""
-    path = common_dir / store.TIER_B_DIRNAME / SESSIONS_DIR / f"{safe_id(session_id)}.json"
+    path = store.tier_b_at(common_dir, SESSIONS_DIR, f"{safe_id(session_id)}.json")
     if not hostos.is_file(path):
         return None
     ctx = GitContext(worktree_root=Path(tree), common_dir=common_dir, head="", branch="",

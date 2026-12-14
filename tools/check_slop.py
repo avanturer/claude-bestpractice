@@ -42,11 +42,9 @@ import _scope
 from check_docstrings import read_allowlist
 
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent.parent / "plugin" / "lib"))
-from vibecode_bestway import formerly  # noqa: E402
+from vibecode_bestway import store  # noqa: E402
 
-BUDGET_FILE = ".claude/vibecode-bestway/slop-budget.json"
-# Where a clone not yet moved by `vbw move-here` keeps it: the 3.x Tier A folder.
-_BUDGET_BEFORE_THE_MOVE = f".claude/{formerly.STATE_DIRNAME}/slop-budget.json"
+BUDGET_NAME = "slop-budget.json"
 
 DEFAULT_BUDGETS = {
     "swallowed_exceptions": 0,
@@ -100,9 +98,8 @@ ROOT = repo_root()
 
 
 def budget_path() -> pathlib.Path:
-    """The budget file: in the Tier A folder, or in the 3.x one while only that holds it."""
-    moved, before = ROOT / BUDGET_FILE, ROOT / _BUDGET_BEFORE_THE_MOVE
-    return before if before.is_file() and not moved.is_file() else moved
+    """The budget file, in the Tier A folder this tree uses: 3.x's until `vbw move-here` moves it."""
+    return store.tier_a_at(ROOT, BUDGET_NAME)
 
 
 def load_budgets() -> dict[str, int]:
