@@ -45,6 +45,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parent.parent
 PLUGIN = ROOT / "plugin"
 sys.path.insert(0, str(PLUGIN / "lib"))
+from vibecode_bestway import config, store  # noqa: E402
 from vibecode_bestway.formerly import VOICE as _VOICE_3X  # noqa: E402
 from vibecode_bestway.rulescope import forget_session  # noqa: E402
 SCENARIOS = ROOT / "tools" / "checkup_scenarios.py"
@@ -463,6 +464,11 @@ def build(scenario: dict, templates: dict, work: Path, logs: Path) -> Place:
     origin = work / "origins" / f"{scenario['name']}.git"
     _write_tree(repo, {**templates[scenario["template"]], **scenario.get("files", {})})
     subprocess.run(["git", "init", "-q", "-b", "main"], cwd=repo, check=True)
+    # Pinned full, as the doctor's repository is: an unpinned clone runs lite, where no merge is
+    # gated and the main checkout takes writes, and the scenarios check the gates that fire.
+    pinned = repo / ".git" / store.TIER_B_DIRNAME / config.PROFILE_FILE
+    pinned.parent.mkdir(parents=True, exist_ok=True)
+    pinned.write_text(json.dumps({config.PROFILE: config.FULL}), encoding="utf-8")
     _commit(repo)
     subprocess.run(["git", "clone", "-q", "--bare", str(repo), str(origin)], check=True)
     for args in (["remote", "add", "origin", str(origin)], ["fetch", "-q", "origin"],

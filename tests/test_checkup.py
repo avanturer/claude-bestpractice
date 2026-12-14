@@ -22,7 +22,8 @@ from pathlib import Path
 
 from helpers import REPO_ROOT
 
-from vibecode_bestway import hostos
+from vibecode_bestway import config, hostos
+from vibecode_bestway.gitctx import resolve
 
 _SPEC = importlib.util.spec_from_file_location("checkup", REPO_ROOT / "tools" / "checkup.py")
 checkup = importlib.util.module_from_spec(_SPEC)
@@ -226,6 +227,16 @@ class TestTheScenarios(unittest.TestCase):
             self.assertTrue(linked)
             big = next(linked[0].rglob("*.json"))
             self.assertGreaterEqual(big.stat().st_size, 20000)
+
+    def test_every_scenario_runs_the_gates_that_fire(self):
+        """Pinned full, as the doctor's repository is: an unpinned clone runs lite, where no merge
+        is gated and the main checkout takes writes, so `migration-waits` and `plugin-state` failed
+        on refusals lite never makes."""
+        data = checkup.load_data()
+        with tempfile.TemporaryDirectory() as raw:
+            for each in data.SCENARIOS:
+                place = checkup.build(checkup.prepared(each), data.TEMPLATES, Path(raw), Path(raw))
+                self.assertEqual(config.FULL, config.profile(resolve(place.repo)), each["name"])
 
 
 class TestASessionStartsClean(unittest.TestCase):
