@@ -53,7 +53,10 @@ GIT_PLAIN = ("Run git as one plain command alone on its line, `git …` in your 
              "refuses an isolated agent.")
 
 # The plugin's own words every agent starts with, before the fence.
-LEAD = f"{DELEGATION}\n{GIT_PLAIN}"
+LEAD = (f"{DELEGATION}\n{GIT_PLAIN}\n"
+        "Group independent reads. Reuse CLAUDE.md only with matching full text, path, revision and "
+        "nested scope. If unsure, read it. Prefer notifications or long waits until the next "
+        "required check. Resume the same job on timeout. Honor cancellation immediately.")
 
 # Codex agents need their own wait guidance because only the main session sees the style.
 # `pre-tool` refuses a spawn carrying the chat's history. Compound shell lines go to review.
@@ -80,8 +83,12 @@ WORDS_CHARS = 3_000
 
 
 def _lead(event: hookio.HookEvent) -> str:
-    """Codex role definitions name bare commands. Only hook output gets PowerShell launchers."""
+    """The host's batch tools and launchers. Only the implementer pairs edits with checks."""
     if not hookio.codex():
+        if event.agent_type == "implementer":
+            return (LEAD + "\nWhere Code Mode supports both calls, await the edit in one script and "
+                    "run known local checks only on confirmed success. Return both results. "
+                    "Keep separate approvals separate. Stop if uncertain.")
         return LEAD
     from vibecode_bestway import pwsh
 
