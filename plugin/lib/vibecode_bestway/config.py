@@ -823,7 +823,7 @@ def founders_tree(ctx: GitContext) -> Path:
 
 def config_path(ctx: GitContext) -> Path:
     """The `config.json` every tree reads — and the one `vbw set` writes."""
-    return founders_tree(ctx) / store.TIER_A_DIRNAME / CONFIG_NAME
+    return store.tier_a_at(founders_tree(ctx), CONFIG_NAME)
 
 
 def _shown(ctx: GitContext, path: Path) -> str:

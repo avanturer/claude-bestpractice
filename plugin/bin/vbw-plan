@@ -38,7 +38,7 @@ def _durability_warning(ctx, what: str = "task") -> str:
     if not where:
         return ""
     return (
-        f"\nWARNING: git cannot see {store.TIER_A_DIRNAME}/ — hidden by {where}.\n"
+        f"\nWARNING: git cannot see {store.tier_a_dirname(ctx.worktree_root)}/ — hidden by {where}.\n"
         f"The ledger is meant to be out of git, and this {what} is safe where it is: the\n"
         "main checkout outlives every worktree. What that rule also hides is the config\n"
         "the gates read and the attempts a later session reads back.\n"
@@ -265,7 +265,7 @@ def cmd_adopt(ctx, brief: str, check: str, ignore: str) -> int:
             print(f"{check}: curated by hand — left alone, and nothing is counted "
                   "against it.")
             where = migrate.ignored_by(ctx, check)
-            print(f"Recorded in {where or store.TIER_A_DIRNAME + '/' + migrate.IGNORED} — "
+            print(f"Recorded in {where or store.tier_a_dirname(ctx.worktree_root) + '/' + migrate.IGNORED} — "
                   "delete that entry to have it counted again.")
             return 0
         text = target.read_text(encoding="utf-8", errors="replace")

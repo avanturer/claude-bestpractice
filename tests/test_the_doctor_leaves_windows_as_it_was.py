@@ -38,7 +38,7 @@ from unittest import mock
 from helpers import BIN, REPO_ROOT, RepoCase, make_repo, stub_program
 from test_hostos import _python_sources
 
-from vibecode_bestway import hostos, migrate
+from vibecode_bestway import formerly, hostos, migrate
 
 DOCTOR = BIN / "vbw-doctor"
 # The repair this card adds, by the end of its name: its number is the next free one when it merges.
@@ -285,7 +285,9 @@ class TestTheRepairTakesOutTheDirectoriesEarlierRunsLeft(TempDirCase):
 
     def test_the_upgrade_takes_them_out_and_nothing_else(self):
         left = [self.leftover("vbw-doctor-42cmxgar", 2 * DAY),
-                self.leftover("vbw-doctor-j0c1vk3h", 4 * DAY)]
+                self.leftover("vbw-doctor-j0c1vk3h", 4 * DAY),
+                # The runs that left them were 3.x's, and named them as 3.x did (card 0319).
+                self.leftover(f"{formerly.TEMP_PREFIXES[1]}doctor-0f1e2d3c", 2 * DAY)]
         running = self.temp / "vbw-doctor-l4mz20nz"
         (running / "vibecode-bestway-case-ay6cnuhg" / "repo").mkdir(parents=True)
         theirs = self.leftover("someone-elses-0008gxmg", 2 * DAY)

@@ -855,10 +855,12 @@ def the_sessions(tree: str) -> bool:
         started = Path(project)
         if started == root or root in started.parents or started in root.parents:
             return True
-    if hostos.is_dir(root / ".claude" / "vibecode-bestway"):
+    # Under either name the state has had: a clone 3.x left keeps it there until moved.
+    names = ("vibecode-bestway", formerly.STATE_DIRNAME)
+    if any(hostos.is_dir(root / ".claude" / name) for name in names):
         return True
     common = _common_dir(root)
-    return common is not None and hostos.is_file(common / "vibecode-bestway" / "migrations.json")
+    return common is not None and any(hostos.is_file(common / name / "migrations.json") for name in names)
 
 
 def _common_dir(root: Path) -> Path | None:

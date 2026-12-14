@@ -26,11 +26,16 @@ from contextlib import contextmanager
 from pathlib import Path
 from typing import Any, Callable, Iterator
 
-from . import hostos
+from . import formerly, hostos
 from .gitctx import GitContext
 
 TIER_A_DIRNAME = ".claude/vibecode-bestway"
 TIER_B_DIRNAME = "vibecode-bestway"
+# Tier A as 3.x named it. Committed, so no repair moves it: a tree that has only it
+# reads and writes there (`tier_a_dirname`) until its session ships `vbw move-here`. Both names
+# answer whether a path is Tier A.
+TIER_A_BEFORE = f".claude/{formerly.STATE_DIRNAME}"
+TIER_A_DIRNAMES = (TIER_A_DIRNAME, TIER_A_BEFORE)
 
 # The mtime backstop, for a holder whose liveness cannot be established: a lock from a
 # different machine over a shared filesystem, or one whose payload never landed. Long
@@ -77,8 +82,20 @@ def ascii_words(text: str) -> list[str]:
     return "".join(out).split()
 
 
+def tier_a_dirname(root: Path) -> str:
+    """Tier A in the tree `root`, from its root: 3.x's folder while that tree has only it, else
+    `TIER_A_DIRNAME`. Never a second folder beside the one a clone not yet moved works in."""
+    if hostos.is_dir(root / TIER_A_BEFORE) and not hostos.is_dir(root / TIER_A_DIRNAME):
+        return TIER_A_BEFORE
+    return TIER_A_DIRNAME
+
+
+def tier_a_at(root: Path, *parts: str) -> Path:
+    return root.joinpath(tier_a_dirname(root), *parts)
+
+
 def tier_a(ctx: GitContext, *parts: str) -> Path:
-    return ctx.worktree_root.joinpath(TIER_A_DIRNAME, *parts)
+    return tier_a_at(ctx.worktree_root, *parts)
 
 
 # A path that will never exist and can never be tracked. `git check-ignore` answers about a
@@ -126,7 +143,7 @@ def checkpoint_dir(ctx: GitContext) -> Path:
         root = worktree.main_checkout(ctx)
     except Exception:  # noqa: BLE001 - an unlistable clone still has a tree to write in
         root = ctx.worktree_root
-    return root.joinpath(TIER_A_DIRNAME, "checkpoints")
+    return tier_a_at(root, "checkpoints")
 
 
 # How long a checkpoint of a session that never compacted again is kept. A session resumed
@@ -209,7 +226,7 @@ def hidden_from_git(ctx: GitContext) -> str:
     """
     from .gitctx import _run
 
-    relative = "/".join((TIER_A_DIRNAME, *_VISIBILITY_PROBE))
+    relative = "/".join((tier_a_dirname(ctx.worktree_root), *_VISIBILITY_PROBE))
     try:
         out = _run(["check-ignore", "-v", relative], ctx.worktree_root, check=False)
         if out and claude_kept_out(ctx):
@@ -245,22 +262,32 @@ def ignored_tier_a(ctx: GitContext) -> list[str]:
     """
     from .gitctx import _run
 
+    folder = tier_a_dirname(ctx.worktree_root)
     try:
         out = _run(
-            ["ls-files", "--others", "--ignored", "--exclude-standard", TIER_A_DIRNAME],
+            ["ls-files", "--others", "--ignored", "--exclude-standard", folder],
             ctx.worktree_root, check=False,
         )
     except Exception:  # noqa: BLE001 - a count is a diagnostic; never fail a session over one
         return []
-    prefix = f"{TIER_A_DIRNAME}/{_LEDGER_PREFIX}"
+    prefix = f"{folder}/{_LEDGER_PREFIX}"
     return [
         line for line in (out or "").splitlines()
         if line.strip() and not line.strip().startswith(prefix)
     ]
 
 
+def tier_b_at(common_dir: Path, *parts: str) -> Path:
+    """Tier B of the clone whose git common dir is `common_dir`: 3.x's folder while only that one is
+    there, which the next session start moves (`migrate.follow_the_rename`), else `TIER_B_DIRNAME`."""
+    before = common_dir / formerly.STATE_DIRNAME
+    if hostos.is_dir(before) and not hostos.is_dir(common_dir / TIER_B_DIRNAME):
+        return before.joinpath(*parts)
+    return common_dir.joinpath(TIER_B_DIRNAME, *parts)
+
+
 def tier_b(ctx: GitContext, *parts: str) -> Path:
-    return ctx.common_dir.joinpath(TIER_B_DIRNAME, *parts)
+    return tier_b_at(ctx.common_dir, *parts)
 
 
 def ensure_dir(path: Path) -> Path:

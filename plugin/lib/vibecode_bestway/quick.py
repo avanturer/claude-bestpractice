@@ -17,6 +17,8 @@ import re
 import sys
 from typing import Any, NoReturn
 
+from . import formerly
+
 # `editcheck.EDIT_TOOLS` is this set, so the linter reads the batches this lets through.
 EDIT_TOOLS = frozenset({"Edit", "Write", "MultiEdit"})
 # `store.TIER_B_DIRNAME`, `config.PROFILE_FILE`, `config.PROFILE`, `config.LITE` and `config.FULL`, spelled again here so
@@ -182,12 +184,18 @@ def _common_of(git_dir: str) -> str:
     return os.path.normpath(os.path.join(git_dir, named)) if named else ""
 
 
+def tier_b(common: str) -> str:
+    """`store.tier_b_at`, read the same way: 3.x's folder while only that one is there."""
+    now, before = os.path.join(common, TIER_B_DIRNAME), os.path.join(common, formerly.STATE_DIRNAME)
+    return before if os.path.isdir(before) and not os.path.isdir(now) else now
+
+
 def lite(common: str) -> bool:
     """Whether the clone of `common` runs lite, as `config.profile` reads it: all but a file naming
     full is lite. False outside a repository (`common` empty), where there is no clone to run."""
     if not common:
         return False
-    kept = _read(os.path.join(common, TIER_B_DIRNAME, PROFILE_FILE))
+    kept = _read(os.path.join(tier_b(common), PROFILE_FILE))
     return not (isinstance(kept, dict) and kept.get(PROFILE) == FULL)
 
 
@@ -196,7 +204,7 @@ def _agents_trees(common: str, chat: str) -> bool:
     `worktree._agents_trees` reads, read the same way."""
     if not chat:
         return False
-    records = os.path.join(common, TIER_B_DIRNAME, "worktrees")
+    records = os.path.join(tier_b(common), "worktrees")
     try:
         names = [name for name in os.listdir(records) if name.endswith(".json")]
     except OSError:
@@ -312,7 +320,7 @@ def _mark(raw: dict[str, Any]) -> str:
     """Where this chat's reply sent back for its language is marked; "" outside a repository."""
     common = common_dir(str(raw.get("cwd") or os.getcwd()))
     chat = re.sub(r"[^\w.-]", "_", str(raw.get("session_id") or ""))
-    return os.path.join(common, TIER_B_DIRNAME, RESTATED_DIR, chat) if common and chat else ""
+    return os.path.join(tier_b(common), RESTATED_DIR, chat) if common and chat else ""
 
 
 def reply_to_restate(raw: dict[str, Any]) -> str:

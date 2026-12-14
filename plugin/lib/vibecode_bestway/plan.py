@@ -151,7 +151,7 @@ def plan_dir(ctx: GitContext, state: str = "") -> Path:
         root = worktree.main_checkout(ctx)
     except Exception:  # noqa: BLE001 - an unlistable clone still has to accept a task
         root = ctx.worktree_root
-    base = root.joinpath(store.TIER_A_DIRNAME, PLAN_DIR)
+    base = store.tier_a_at(root, PLAN_DIR)
     return base / state if state else base
 
 
@@ -277,7 +277,7 @@ def _cards_under(root: Path, states: tuple[str, ...] = STATES) -> list[tuple[str
     """Every card file in one checkout in `states`, with the state its directory says, unread."""
     out: list[tuple[str, Path]] = []
     for name in states:
-        directory = root / store.TIER_A_DIRNAME / PLAN_DIR / name
+        directory = store.tier_a_at(root, PLAN_DIR, name)
         if hostos.is_dir(directory):
             out.extend((name, path) for path in sorted(directory.glob("[0-9][0-9][0-9][0-9]-*.md")))
     return out
@@ -355,7 +355,7 @@ def strays(ctx: GitContext, tree: Path) -> tuple[list[tuple[Path, Path]], list[P
             continue
         theirs = [held for _state, held in held_home if held.name[:4] == path.name[:4]]
         if not theirs:
-            carry.append((path, home / store.TIER_A_DIRNAME / PLAN_DIR / state / path.name))
+            carry.append((path, store.tier_a_at(home, PLAN_DIR, state, path.name)))
         elif _identity(path) not in {_identity(held) for held in theirs}:
             kept.append(path)
     return carry, kept
@@ -375,7 +375,7 @@ def _tracked_under(tree: Path) -> set[str] | None:
     """The ledger files git tracks in `tree`, relative to it; None where git cannot say."""
     try:
         listed = subprocess.run(
-            ["git", "ls-files", "-z", "--", f"{store.TIER_A_DIRNAME}/{PLAN_DIR}"],
+            ["git", "ls-files", "-z", "--", f"{store.tier_a_dirname(tree)}/{PLAN_DIR}"],
             cwd=str(tree), capture_output=True, timeout=30,
         )
     except (OSError, subprocess.SubprocessError):
@@ -423,7 +423,7 @@ def next_id(ctx: GitContext) -> str:
     highest = 0
     for root in sibling_worktrees(ctx) or [ctx.worktree_root]:
         for state in (*STATES, WITHDRAWN):
-            directory = root / store.TIER_A_DIRNAME / PLAN_DIR / state
+            directory = store.tier_a_at(root, PLAN_DIR, state)
             if not hostos.is_dir(directory):
                 continue
             for path in directory.glob("[0-9][0-9][0-9][0-9]-*.md"):
@@ -1926,13 +1926,13 @@ def release(ctx: GitContext, session_id: str) -> int:
     released = 0
     freed: list[str] = []
     for root in sibling_worktrees(ctx) or [ctx.worktree_root]:
-        directory = root / store.TIER_A_DIRNAME / PLAN_DIR / DOING
+        directory = store.tier_a_at(root, PLAN_DIR, DOING)
         if not hostos.is_dir(directory):
             continue
         for path in sorted(directory.glob("[0-9][0-9][0-9][0-9]-*.md")):
             task = _load(path, DOING)
             if task and task.owner == session_id:
-                _move_to(path, root / store.TIER_A_DIRNAME / PLAN_DIR / NEXT, task)
+                _move_to(path, store.tier_a_at(root, PLAN_DIR, NEXT), task)
                 released += 1
                 freed.append(task.id)
     if freed:
