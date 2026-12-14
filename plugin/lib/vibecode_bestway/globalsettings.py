@@ -179,7 +179,7 @@ def _record_in(directory: Path) -> Path:
     held, former = directory / HELD, directory / formerly.HELD
     if not hostos.exists(held) and hostos.exists(former):
         with contextlib.suppress(OSError):
-            os.replace(former, held)
+            hostos.replace(former, held)
     return held
 
 
