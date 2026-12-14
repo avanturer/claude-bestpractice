@@ -768,6 +768,19 @@ still read when the new one is unset; `enabledPlugins` `false` under `bestpracti
 still switches it off. The aliases and the old variables go in a later release: switch your scripts
 to the new names.
 
+Each repository moves its committed part once, as work: until it does, its `.claude/claude-bestpractice/`
+is read and written where it is, and every session start there names one command. Run it in a worktree
+and commit what it stages in your next pull request:
+
+```sh
+vbw move-here
+```
+
+It moves `.claude/claude-bestpractice/` to `.claude/vibecode-bestway/` (the cards it holds go with it and
+stay out of git) and re-keys `.claude/settings.json` (`enabledPlugins`, `pluginConfigs`,
+`extraKnownMarketplaces`) to the new ids, keeping every value. Once the move is merged, the main
+checkout's cards follow it at the next start. The git directory's state moves by itself at the first start.
+
 ### From 1.x to 2.0: one install, once
 
 Claude Code 2.1.289 reserves plugin names that start `claude-`, so 2.0.0 took `claude-` off

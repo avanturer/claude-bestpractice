@@ -1044,8 +1044,20 @@ def cmd_safetynet(ctx) -> int:
     return 0
 
 
+def cmd_move_here(ctx) -> int:
+    """Move this tree's state folder and project settings from the 3.x names, staged
+    (`movehere.move`)."""
+    from vibecode_bestway import movehere
+
+    code, said = movehere.move(ctx)
+    print(said, file=sys.stdout if code == 0 else sys.stderr)
+    return code
+
+
 def _in_the_repository(args, ctx) -> int:
     """The commands that act on the repository they run in, `status` when none is named."""
+    if args.command == "move-here":
+        return cmd_move_here(ctx)
     if args.command == "init":
         return cmd_init(ctx, args.force)
     if args.command == "sweep":
@@ -1119,11 +1131,9 @@ def main() -> int:
     rules.add_argument("--apply", action="store_true", help="write it, rather than showing it")
     rules.add_argument("--prune", action="store_true",
                        help="drop this plugin's own blocks for repositories that are gone")
-    bar = sub.add_parser(
-        "statusline", help="the bridge that lets a session see the account's own limits")
+    bar = sub.add_parser("statusline", help="the bridge that lets a session see the account's own limits")
     bar.add_argument("--install", action="store_true", help="wire it in if nothing else is there")
-    reply = sub.add_parser(
-        "answer", help="answer a question another session put to this one")
+    reply = sub.add_parser("answer", help="answer a question another session put to this one")
     reply.add_argument("id", help="the id in the refusal, e.g. 3f2a9c1b")
     reply.add_argument("text", help="the answer, in your own words")
     database = sub.add_parser(
@@ -1177,6 +1187,7 @@ def main() -> int:
         "profile", help="show the clone's profile, or switch it: lite keeps the orchestration and "
                         "drops what costs time, full is everything")
     profiled.add_argument("name", nargs="?", default="", choices=("", "lite", "full"))
+    sub.add_parser("move-here", help="move this tree's state folder and project settings off the 3.x names")
     switch = sub.add_parser(
         "set", help="change a gate switch the founder has asked for in their own words")
     switch.add_argument("key", help="a config key, e.g. leases_enabled")
