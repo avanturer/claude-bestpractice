@@ -64,13 +64,14 @@ def record_rollout(ctx: GitContext, transcript_path: str) -> dict[str, object]:
     from . import founder
 
     sample = rollout.rate_limits(founder.lines(transcript_path))
-    stamp = sample.get("at")
+    stamp = sample.get("sampled_at")
     if not isinstance(stamp, (int, float)):
         return {}
     path = store.tier_b(ctx, CODEX_FILE)
     with store.file_lock(path.with_suffix(".lock")):
         current = store.read_json(path, default={})
-        at = current.get("at") if isinstance(current, dict) else None
+        # Older Codex caches stamped `at` when the rollout was read, even on a replay.
+        at = current.get("sampled_at") if isinstance(current, dict) else None
         if isinstance(at, (int, float)) and stamp <= at <= time.time():
             return {}
         store.write_json(path, sample)
@@ -134,7 +135,8 @@ def line(ctx: GitContext, now: float | None = None) -> str:
     """
     now = time.time() if now is None else now
     kept = load(ctx)
-    stamped = kept.get("at")
+    codex = _file() == CODEX_FILE
+    stamped = kept.get("sampled_at" if codex else "at")
     if not isinstance(stamped, (int, float)) or stamped < now - MAX_AGE_SECONDS:
         return ""
     parts = [p for p in (_window("5h", kept.get("five_hour"), now),
@@ -142,7 +144,7 @@ def line(ctx: GitContext, now: float | None = None) -> str:
     if not parts:
         return ""
     shown = "\nlimits: " + " · ".join(parts)
-    if _file() == CODEX_FILE:
+    if codex:
         if not 0 < stamped <= now:
             return ""
         return shown + time.strftime(" (sampled %Y-%m-%d %H:%M UTC)", time.gmtime(stamped))
