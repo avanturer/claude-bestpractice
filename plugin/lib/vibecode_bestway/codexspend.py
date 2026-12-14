@@ -63,6 +63,12 @@ class _Thread:
     cwd: Path
 
 
+def _location(value: str) -> Path:
+    """Strip Windows long-path prefixes without resolving a missing or relative cwd here."""
+    path = Path(value)
+    return Path(codexinstall._plain(value)) if path.is_absolute() else path
+
+
 def _header(path: Path) -> _Thread | None:
     with path.open("rb") as stream:
         entry = rollout._entry(stream.readline())
@@ -76,7 +82,7 @@ def _header(path: Path) -> _Thread | None:
     spawn = _object(agent.get("thread_spawn"))
     parent = meta.get("parent_thread_id") or spawn.get("parent_thread_id") or ""
     role = _label(meta.get("agent_role") or spawn.get("agent_role"), "agent") if parent else "main"
-    return _Thread(path, ident, str(parent), role, Path(str(meta.get("cwd") or "")))
+    return _Thread(path, ident, str(parent), role, _location(str(meta.get("cwd") or "")))
 
 
 @dataclass
@@ -95,6 +101,11 @@ class _Totals:
         self.uncached += inputs - cached
         self.cached += cached
         self.output += output
+
+
+def _needs_parse(raw: bytes) -> bool:
+    """Also check a possible torn write, even if it ended before the type was complete."""
+    return not raw.endswith((b"}\n", b"}\r\n")) or b'"token_usage_record"' in raw or b'"compacted"' in raw
 
 
 @dataclass
@@ -119,12 +130,12 @@ class _Report:
         found = False
         with thread.path.open("rb") as stream:
             for raw in stream:
-                if b'"token_usage_record"' not in raw and b'"compacted"' not in raw:
+                if not _needs_parse(raw):
                     continue
                 try:
                     entry = rollout._entry(raw)
                     payload = _object(entry.get("payload"))
-                    if not payload:
+                    if not entry:
                         raise ValueError
                     if entry.get("type") == "compacted":
                         self.compacted(payload, _utc(entry.get("timestamp")))
