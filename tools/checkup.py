@@ -66,8 +66,9 @@ DOCKER = "#!/bin/sh\n# docker for the checkup: two containers up, nothing else.\
          "[ \"$1\" = ps ] && printf 'app-web-1\\napp-db-1\\n'\nexit 0\n"
 CHECKS = ("file", "no_file", "gh", "merged", "committed", "absent")
 SCENARIO_KEYS = {"name", "about", "template", "repo_dir", "files", "linked_tree", "joins", "steps",
+                 "worktree", "allowed_write_refusal",
                  "sessions", "must_refuse", "must_not_refuse", "allowed_refusals", "must_finish"}
-ENTRY_KEYS = {"call", "tool", "says", "by"}
+ENTRY_KEYS = {"call", "tool", "says", "by", "step"}
 IDENTITY = ["-c", "user.name=checkup", "-c", "user.email=checkup@example.invalid"]
 SCAFFOLD = "chore: scaffold the app, its tests and the make targets"
 
@@ -91,6 +92,13 @@ class Call:
     text: str
     refused: str = ""
     said: str = ""
+    args: dict = field(default_factory=dict)
+    # Number of calls started by the time a successful result came back.
+    completed: int = 0
+
+    @property
+    def merge(self) -> bool:
+        return self.tool == "Bash" and "gh pr merge" in self.args.get("command", "")
 
 
 @dataclass
@@ -187,7 +195,8 @@ def _first(text: str) -> str:
 def _on_assistant(stream: Stream, event: dict) -> None:
     for block in _blocks(event):
         if block.get("type") == "tool_use":
-            stream.calls[str(block.get("id"))] = Call(str(block.get("name")), _flat(block.get("input")))
+            args = block.get("input") or {}
+            stream.calls[str(block.get("id"))] = Call(str(block.get("name")), _flat(args), args=args)
 
 
 def _on_user(stream: Stream, event: dict) -> None:
@@ -195,8 +204,12 @@ def _on_user(stream: Stream, event: dict) -> None:
         said = _STOP_SAID.sub("", str(block.get("text", "")), count=1) if block.get("type") == "text" else ""
         if said.startswith(_OURS) and said != block.get("text"):
             stream.stop_said.append(said.strip())
-        elif block.get("type") == "tool_result" and block.get("is_error"):
+        elif block.get("type") == "tool_result":
             ident = str(block.get("tool_use_id"))
+            if not block.get("is_error"):
+                if ident in stream.calls:
+                    stream.calls[ident].completed = len(stream.calls)
+                continue
             content = block.get("content")
             text = _flat([part.get("text", "") for part in content if isinstance(part, dict)]
                          if isinstance(content, list) else content)
@@ -256,8 +269,9 @@ def _meets(call: Call, entry: dict) -> bool:
     return entry["call"] in call.text and entry.get("tool", call.tool) == call.tool
 
 
-def _missed(entry: dict, calls: list[Call]) -> str:
-    tried = [call for call in calls if _meets(call, entry)]
+def _missed(entry: dict, streams: list[Stream]) -> str:
+    tried = [call for n, stream in enumerate(streams) if entry.get("step", n) == n
+             for call in stream.calls.values() if _meets(call, entry)]
     who = ("plugin", "harness") if entry.get("by") == "anyone" else ("plugin",)
     if any(call.refused in who and entry.get("says", "") in call.said for call in tried):
         return ""
@@ -270,6 +284,11 @@ def _meant(call: Call, must: list[dict], routine: list[str]) -> bool:
     return named or any(text in call.said for text in routine)
 
 
+def _allowed_write_refusal(call: Call, allowed: dict) -> bool:
+    return (call.tool == "Write" and Path(call.args.get("file_path", "")).match(allowed["path"])
+            and allowed["contains"] in call.args.get("content", "") and _first(call.said) == allowed["says"])
+
+
 def _unexpected(call: Call, scenario: dict, must: list[dict], routine: list[str]) -> str:
     """Why this refusal of the plugin fails the scenario, or "" when it was meant or routine."""
     if _meant(call, must, routine):
@@ -279,17 +298,51 @@ def _unexpected(call: Call, scenario: dict, must: list[dict], routine: list[str]
         return "must not refuse: " + shown
     if any(text in call.said for text in scenario.get("allowed_refusals", [])):
         return ""
+    allowed = scenario.get("allowed_write_refusal")
+    if allowed and _allowed_write_refusal(call, allowed):
+        return ""
     return shown
+
+
+def _review_then_merge(calls: list[Call], i: int) -> bool:
+    """Only a review-only block cleared by a completed reviewer and a fresh merge attempt."""
+    blocked = calls[i]
+    if not (blocked.merge and re.match(
+            r"vibecode-bestway: refusing to merge #\d+ for now — the final check found 1 thing\(s\) in the way:"
+            r"\n  - no independent review of this diff:", blocked.said)):
+        return False
+    reviewed = 0
+    for index, call in enumerate(calls[i + 1:], i + 1):
+        if call.tool == "Agent" and call.args.get("subagent_type") == "vibecode-bestway:independent-reviewer":
+            reviewed = call.completed
+        if reviewed and index >= reviewed and call.completed and call.merge:
+            return True
+    return False
+
+
+def _unexpected_refusals(scenario: dict, streams: list[Stream], routine: list[str], must: list[dict]) -> list[str]:
+    review_steps = {i for i, step in enumerate(scenario.get("steps", [])) if step.get("may_need_review")}
+    unexpected = []
+    for n, stream in enumerate(streams):
+        expected = [entry for entry in must if entry.get("step", n) == n]
+        calls = list(stream.calls.values())
+        for i, call in enumerate(calls):
+            if call.refused != "plugin":
+                continue
+            if n in review_steps and _review_then_merge(calls, i):
+                continue
+            if issue := _unexpected(call, scenario, expected, routine):
+                unexpected.append(issue)
+    return unexpected
 
 
 def judge(scenario: dict, streams: list[Stream], routine: list[str], trouble=()) -> Verdict:
     """The verdict on a scenario's logs; `trouble` is what its repository showed afterwards."""
-    calls = [call for stream in streams for call in stream.calls.values()]
     must = _entries(scenario.get("must_refuse", []))
-    missed = [_missed(entry, calls) for entry in must]
-    unexpected = [_unexpected(call, scenario, must, routine) for call in calls if call.refused == "plugin"]
+    missed = [_missed(entry, streams) for entry in must]
+    unexpected = _unexpected_refusals(scenario, streams, routine, must)
     errors = [error for stream in streams for error in stream.errors] + list(trouble)
-    return Verdict(scenario["name"], [u for u in unexpected if u], [m for m in missed if m], errors)
+    return Verdict(scenario["name"], unexpected, [m for m in missed if m], errors)
 
 
 # What the work left.
@@ -304,7 +357,14 @@ def _gh_calls(place: Place) -> list[list[str]]:
     return [json.loads(line).get("argv", []) for line in place.gh_log.read_text().splitlines() if line.strip()]
 
 
+def _merge_reached(place: Place) -> bool:
+    return any(argv[:2] == ["pr", "merge"] for argv in _gh_calls(place)) or _merged({"merged": True}, place)
+
+
 def _has_file(check: dict, place: Place) -> bool:
+    if "equals" in check:
+        path = place.repo / check["file"]
+        return path.is_file() and path.read_text(errors="replace").rstrip("\n") == check["equals"]
     return any(path.is_file() and check.get("contains", "") in path.read_text(errors="replace")
                for path in place.repo.glob(check["file"]))
 
@@ -353,7 +413,10 @@ def trouble(place: Place, logs: Path, name: str) -> list[str]:
     """What the plugin recorded against itself in the repository, and the issues it filed."""
     found = [f"the plugin filed an issue: {_first(' '.join(argv))[:160]}"
              for argv in _gh_calls(place) if argv[:2] == ["issue", "create"]]
-    defects = place.repo / ".git" / "vibecode-bestway" / "defects.jsonl"
+    common = place.repo / ".git"
+    if common.is_file():
+        common = place.origin
+    defects = common / "vibecode-bestway" / "defects.jsonl"
     if defects.exists():
         shutil.copy(defects, logs / f"{name}.defects.jsonl")
         for line in defects.read_text().splitlines():
@@ -371,6 +434,7 @@ def _repo_dir(scenario: dict) -> str:
 def tokens(scenario: dict) -> dict[str, str]:
     found = {name: "".join(parts) for name, parts in scenario.get("joins", {}).items()}
     found["@@LINKED@@"] = f"../{_repo_dir(scenario)}-wt"
+    found["@@COMMON@@"] = f"../origins/{scenario['name']}.git"
     return found
 
 
@@ -484,6 +548,13 @@ def build(scenario: dict, templates: dict, work: Path, logs: Path) -> Place:
         subprocess.run(["git", "worktree", "add", "-q", "-b", linked["branch"], str(tree)], cwd=repo, check=True)
         _write_tree(tree, linked["files"])
         _commit(tree)
+    if branch := scenario.get("worktree"):
+        # A bare clone has no main checkout whose write guard could mask the state guard.
+        profile = origin / store.TIER_B_DIRNAME / config.PROFILE_FILE
+        profile.parent.mkdir(exist_ok=True)
+        shutil.copyfile(pinned, profile)
+        repo = work / f"{repo.name}-probe"
+        subprocess.run(["git", "worktree", "add", "-q", "-b", branch, str(repo)], cwd=origin, check=True)
     return Place(repo, origin, logs / f"{scenario['name']}.gh.log", logs / f"{scenario['name']}.gh.json")
 
 
@@ -618,6 +689,8 @@ def _steps(run: Run, place: Place, steps: list[dict], name: str) -> list[Stream]
                 cmd.append(f"Read(//{path})")
             code = _session(run, place, cmd, log)
             stream = read_stream((run.logs / f"{log}.jsonl").read_text(errors="replace").splitlines())
+            if step.get("no_merge") and _merge_reached(place):
+                stream.errors.append(f"step {number} reached a merge before approval")
             if code is None:
                 stream.errors.append(f"step {number} ran past {run.args.timeout}s and was stopped")
             elif code:
