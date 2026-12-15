@@ -596,6 +596,40 @@ class TestCodexChoosesItsCompactionLimit(CodexHomeCase):
         (self.codex_home / codexinstall.HELD).write_text(json.dumps(record), encoding="utf-8")
         self.config({**original, self.key: 400000})
 
+    def test_large_window_and_limit_return_to_model_defaults_once(self):
+        pair = {"model_context_window": 1000000, self.key: 600000}
+        self.config({**FOUNDERS_CONFIG, **pair})
+        self.assertTrue(self.sync()["ok"])
+        self.assertTrue(pair.keys().isdisjoint(self.config()))
+        self.config({**self.config(), **pair})
+        self.assertTrue(self.sync()["ok"])
+        self.assertEqual(pair, {key: self.config()[key] for key in pair})
+
+    def test_removal_keeps_a_later_choice_of_window_without_a_limit(self):
+        self.config({**FOUNDERS_CONFIG, "model_context_window": 1000000, self.key: 600000})
+        self.assertTrue(self.sync()["ok"])
+        self.config({**self.config(), "model_context_window": 500000})
+        self.assertTrue(codexinstall.remove(home=self.home, timeout=30)["ok"])
+        self.assertEqual({**FOUNDERS_CONFIG, "model_context_window": 500000}, self.config())
+
+    def test_another_combination_is_left_intact(self):
+        original = {**FOUNDERS_CONFIG, "model_context_window": 1000000, self.key: 700000}
+        self.config(original)
+        self.assertTrue(self.sync()["ok"])
+        self.assertTrue(codexinstall.remove(home=self.home, timeout=30)["ok"])
+        self.assertEqual(original, self.config())
+
+    def test_upgrade_from_old_limit_saves_the_pair_for_removal(self):
+        original = {**FOUNDERS_CONFIG, "model_context_window": 1000000, self.key: 600000}
+        self.config(original)
+        self.installed_with_limit()
+        self.assertTrue(self.sync()["ok"])
+        self.assertNotIn("model_context_window", self.config())
+        self.assertNotIn(self.key, self.config())
+        self.assertTrue(self.sync()["ok"])
+        self.assertTrue(codexinstall.remove(home=self.home, timeout=30)["ok"])
+        self.assertEqual(original, self.config())
+
     def test_fresh_install_leaves_defaults_and_hand_edits_alone(self):
         self.assertTrue(self.sync()["ok"])
         self.assertNotIn(self.key, self.config())

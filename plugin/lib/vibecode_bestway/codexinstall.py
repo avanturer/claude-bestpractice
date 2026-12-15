@@ -51,6 +51,7 @@ _OLD_ACCESS = {
     "sandbox_mode": "workspace-write",
 }
 _OLD_LIMIT = "model_auto_compact_token_limit"
+_LARGE_CONTEXT = {"model_context_window": 1_000_000, _OLD_LIMIT: 600_000}
 _OLD_SETTINGS = {**_OLD_ACCESS, _OLD_LIMIT: 400_000}
 # Only choices different from the corresponding override could have been replaced.
 _PRIOR_CHOICES = {
@@ -511,6 +512,19 @@ def _write_restorations(server: codextrust._Server, edits: dict[str, object]) ->
     return list(edits), []
 
 
+def _context_defaults(user: dict, record: dict, edits: dict) -> bool:
+    """Check once, including a limit about to be restored from an older install.
+    Save intent before batchWrite so a failed write can be retried."""
+    if "context_reset" in record:
+        return record["context_reset"] is True
+    effective = user | edits
+    match = all(type(effective.get(k)) is int and effective[k] == v for k, v in _LARGE_CONTEXT.items())
+    if match:
+        record["context_pending"] = True
+        edits.update(dict.fromkeys(_LARGE_CONTEXT))
+    return match or (record.get("context_pending") is True and _LARGE_CONTEXT.keys().isdisjoint(user))
+
+
 def hold(repos: list[Path], codex: str, home: Path | None = None, timeout: float = CALL_TIMEOUT,
          explicit: bool = False) -> dict:
     """Track projects to untrust on removal. Retire a prior install's settings record only
@@ -528,11 +542,13 @@ def hold(repos: list[Path], codex: str, home: Path | None = None, timeout: float
             with _opened(codex, timeout) as server:
                 user = _user_layer(server.call("config/read", {"includeLayers": True}))
                 edits = _restore_settings(user, record)
+                reset = _context_defaults(user, record, edits)
                 _note_projects(user, repos, record)
                 record.setdefault("created", _absent_tables(user))
                 store.write_json(path, record)
                 written, said = _write_restorations(server, edits)
-            store.write_json(path, {"projects": record["projects"], "created": record["created"]})
+            store.write_json(path, {"projects": record["projects"], "created": record["created"],
+                                    "context_reset": reset})
     except (OSError, store.LockTimeout, codextrust.NoAnswer) as exc:
         return {**done, "said": [f"codex settings: not applied ({exc}); the next run tries again"]}
     return {**done, "ok": True, "written": written, "said": said}
@@ -637,6 +653,9 @@ def _release_edits(record: dict, user: dict, hooks_path: Path, data: dict) -> di
     state = _table(user, "hooks.state") or {}
     ours = {key for key in state if key.startswith(codextrust.OURS)} | set(_user_keys(hooks_path, data, state))
     back = _restore_settings(user, record)
+    if (record.get("context_reset") is True or record.get("context_pending") is True) and (
+            _LARGE_CONTEXT.keys().isdisjoint(user)):
+        back.update(_LARGE_CONTEXT)
     back.update({f"hooks.state.{_quoted(key)}": None for key in sorted(ours)})
     back.update({f"projects.{_quoted(key)}": None for key in record.get("projects") or []})
     back.update(_emptied_tables(user, record, ours))
