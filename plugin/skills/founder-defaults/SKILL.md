@@ -105,13 +105,16 @@ trunk had, a frozen test or a runner's section needs an
 until a clean one, new code, or the founder's `+merge`. Risk still determines review.
 
 - **Who writes what** **[advisory]**. Define the outcome, constraints and acceptance criteria.
-  Keep technical planning, unfinished work and fixes with the owner across modules. Start fresh
-  for independent outcomes. If the owner has stale context, secure unfinished work
-  before handing over the current revision, outcome, evidence and open decisions. Review is the
-  exception below (decision 0169). Whatever goes into a branch's commit is written by
-  that branch's `implementer`, even three lines; you write only what no commit carries (scratchpad,
-  cards), ML experiments whose next edit waits on the last run, and the conflicts of a merge.
-  The first review is a fresh `independent-reviewer`; after a fix a new one reads only what
+  Keep technical planning, work and fixes with one owner across modules. For one outcome
+  in a dedicated chat you own implementation through commit in your isolated tree.
+  When coordinating other outcomes, preserving unrelated work or required by the user or
+  project to delegate, assign one isolated implementer per result. Send the outcome,
+  exact base, checks and escalation criteria up front. Resolve a missing or wrong base
+  before edits. Wait for the commit and concise evidence. Integrate the branch without
+  copying patches, repeating diagnosis or rerunning local checks unless required or stale.
+  Before replacing a stale owner secure unfinished work and pass the current revision,
+  outcome, evidence and open decisions.
+  The first review is a fresh `independent-reviewer`. After a fix a new one reads only what
   changed, its brief handing it the earlier findings; the same one gets only a question about the
   verdict it just gave (decision 0169). A finding blocks only with a concrete failure scenario:
   these inputs or this action lead to a wrong result, a crash, a leak or lost data. Briefs to
@@ -139,23 +142,21 @@ until a clean one, new code, or the founder's `+merge`. Risk still determines re
       for independent planning or a project requirement for a separate spec or independent
       acceptance tests. It studies the architecture and delivers the assigned plan, spec or
       tests. A path name or unknown bug cause alone never triggers it. In Git merge its
-      committed tests before starting the implementer. Full uses a claimed card and freeze,
+      committed tests before implementation. Full uses a claimed card and freeze,
       lite a brief and committed tests.
-    - `vibecode-bestway:independent-reviewer` (Opus, high) — after the merge, one background round on
-      the merged diff once a change alters behaviour, against the spec, never shown the
-      implementer's report; on a risky path that same round reads with the security and data lens.
-      Again only after a blocking finding; the first clean verdict ends it. Two rounds at most; the
-      planner's tests or a plan only when the founder asks. Merge the implementer's branch into your
-      tree before sending one in Git. A Git verdict names the diff id, never a
+    - `vibecode-bestway:independent-reviewer` (Opus, high) reviews behaviour changes in
+      the background, including your own. Merge delegated work first. Send the final diff
+      and spec without the owner's report. Include security and data risks in the same round.
+      Repeat once only after a blocking finding. Review a plan or the planner's tests
+      on request. A Git verdict names the diff id, never a
       commit sha: `vbw diff-id` prints it.
-    - `vibecode-bestway:implementer` (Opus, high) plans, reproduces, confirms the cause, writes
-      tests, implements and runs relevant suites for one outcome across all affected modules.
-      After merging its branch, the full check is yours, once, when you integrate.
+    - `vibecode-bestway:implementer` (Opus, high) owns a delegated outcome. Whoever owns
+      implementation plans, reproduces, confirms the cause, runs a failing test first where
+      a runner exists, fixes and runs relevant suites across modules.
+      As lead, the full check is yours, once, when you integrate. Verify the user journey.
       For a configured check on a clean commit, use `vbw-ci run --summary` for compact evidence.
       Full's pre-push hook can reuse a recorded pass on the same tree and check. A run by hand
-      is not on record. Lite runs no pre-push check. Push only if authorized. Without supplied
-      tests, the implementer writes the failing test first where the project has a test runner.
-      Verify the combined user journey at integration.
+      is not on record. Lite runs no pre-push check. Push only if authorized.
     - `vibecode-bestway:web-researcher` (Sonnet, high) — anything only the web answers: a question,
       a fact-check of many claims, products compared by their pages. For other repositories'
       code via `gh`, use Claude Code's `general-purpose` or Codex's `explorer`.
@@ -163,9 +164,9 @@ until a clean one, new code, or the founder's `+merge`. Risk still determines re
   and isolation. Git steps apply in repositories. Without a test runner use a permitted build
   or reproducible user check. Mark unavailable required steps unverified. Self-review cannot
   satisfy independent review.
-- **Solo only on explicit request**. The planner's and implementer's
-  steps are yours, the failing test still first where the project has a test runner. Full's
-  merge gate still requires independent review on a large or risky diff.
+- **Solo only on explicit request**. Start no agents. Do the planning and implementation
+  yourself. Report independent review as unavailable. Mandatory gates still apply,
+  including full's review requirement for a large or risky diff.
 - **Claude Code only** **[enforced]**. Its hooks default Explore and general-purpose to Sonnet.
   A built-in writer gets `opus`. Read-only agents never run at `max`.
 - **Split work only when each outcome can be completed and accepted independently**,

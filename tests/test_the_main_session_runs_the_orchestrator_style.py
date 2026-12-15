@@ -81,6 +81,15 @@ class TestACodexMainSessionStartsAsTheOrchestrator(CodexCase):
                                    ("Codex", codex.partition(hookio.PROVENANCE)[0])):
             with self.subTest(host=host):
                 policy = " ".join(instructions.lower().replace("`", "").split())
+                with self.subTest(route="direct"):
+                    self.assertRegex(policy, r"dedicated chat[^.]*implement [^.]*yourself[^.]*isolated tree")
+                with self.subTest(route="isolated"):
+                    self.assertRegex(policy, r"other outcomes[^.]*delegate[^.]*vibecode-bestway:implementer")
+                with self.subTest(route="review"):
+                    self.assertRegex(
+                        policy, r"behaviour changes[^.]*fresh [^.]*vibecode-bestway:independent-reviewer"
+                    )
+                    self.assertIn("even for your own code", policy)
                 self.assertIn("one vibecode-bestway:implementer owns a result across modules", policy)
                 self.assertIn("split only independently deliverable and verifiable results "
                               "without write conflicts or shared exclusive resources", policy)

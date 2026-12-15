@@ -10,5 +10,5 @@
 - [0207] The Stop gate keeps the main session's prompt cache warm while its agents work — `.claude/decisions/0207-the-stop-gate-keeps-the-main-session-s-prompt-cache-warm-whi.md`
 - [0208] On Codex the gates are user hooks that one launcher runs, not plugin hooks — `.claude/decisions/0208-on-codex-the-gates-are-user-hooks-that-one-launcher-runs-not.md`
 - [0209] The plugin, its marketplace and its repository are vibecode-bestway, and each old name is read where state or habit still carries it — `.claude/decisions/0209-the-plugin-its-marketplace-and-its-repository-are-vibecode-b.md`
-- [0210] One implementer owns a result across modules and plans its technical work — `.claude/decisions/0210-one-owner-per-outcome.md`
+- [0211] The lead implements a dedicated outcome and delegates separate work from its selected base — `.claude/decisions/0211-lead-owns-a-dedicated-outcome.md`
 - ... 173 older, see `.claude/decisions/`

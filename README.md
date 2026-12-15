@@ -4,7 +4,7 @@
 
 **Memory, coordination and enforcement for building products with several Claude Code sessions at once.**
 
-[![version](https://img.shields.io/badge/version-4.2.0-black)](https://github.com/avanturer/vibecode-bestway/releases)
+[![version](https://img.shields.io/badge/version-4.3.0-black)](https://github.com/avanturer/vibecode-bestway/releases)
 [![python](https://img.shields.io/badge/python-3.10%2B-blue)](#requirements)
 [![dependencies](https://img.shields.io/badge/dependencies-none-blue)](#requirements)
 [![license](https://img.shields.io/badge/license-MIT-lightgrey)](LICENSE)
@@ -674,10 +674,20 @@ In a session: `/vibecode-bestway:status` · `/vibecode-bestway:plan` · `/vibeco
 ### How agents share work
 
 Claude Code and Codex follow the same [Orchestrator instructions](plugin/output-styles/orchestrator.md)
-in both profiles. The lead sets the outcome, constraints and acceptance criteria. One
-implementer plans the work across modules, reproduces bugs, verifies the cause, writes
-tests, fixes and checks the result. Work splits only when the outcomes can be delivered
-and accepted independently without conflicting writes or a shared exclusive resource.
+in both profiles. In a chat dedicated to one outcome, the lead implements it in its own
+isolated tree. One owner keeps the technical plan, reproduction, diagnosis, failing test,
+fixes, checks and commit across modules and follow-ups.
+
+A lead coordinating other outcomes or preserving unrelated work delegates each result
+to one isolated implementer. The same applies when the user or project requires a
+separate implementer. Split only when results can be delivered and accepted independently
+without conflicting writes or a shared exclusive resource.
+
+Send the outcome, exact base and checks up front. Resolve missing or mismatched bases
+before editing. A child of a linked worktree starts at its selected commit even if the
+remote has advanced. Lite still carries uncommitted changes on top. Integrate the
+returned branch using the owner's concise evidence without repeating diagnosis or
+local checks unless required or stale.
 
 Use the planner for explicitly requested independent planning or when the project requires
 a separate spec or independent acceptance tests. A filename or an unknown bug cause alone
@@ -686,12 +696,13 @@ doesn't start a planner. Risk still matters for review.
 Researchers report blockers and evidence that changes a decision early. They return a short
 answer with sources and limits. Follow-ups go back to the author while their context helps.
 The lead checks disputed claims and gaps, answers progress questions from current evidence
-and waits for notifications or required checks. Independent tasks get a fresh agent.
+and waits for notifications or required checks. Independent research starts fresh.
 
-The main session integrates the branches, runs the project check once and verifies the user
-journey on the merged revision. An exit code of zero still needs current, complete evidence.
-For a behaviour change, a fresh independent reviewer checks the merged diff against the
-original request. A blocking finding can trigger one more round.
+The lead runs the project check once and verifies the user journey on the final revision.
+An exit code of zero still needs current, complete evidence. A fresh independent reviewer
+checks behaviour changes against the original request, including the lead's own changes.
+A blocking finding can trigger one more round. Explicit solo requests skip agents.
+Mandatory gates still apply.
 
 Claude Code applies the style directly. Codex receives it at session start, on resume and
 after compaction, even outside Git. Repository state, worktrees, commits and merge checks
@@ -909,7 +920,7 @@ minimum version or a change to approval or compaction settings.
 In auto mode [`SubagentHandback`](https://code.claude.com/docs/en/hooks#subagentstop-input)
 can carry the report before the agent stops. The completion notice can be a placeholder
 and `SubagentStop` can contain just optional closing text. After three missed reports on
-2.1.346 (#561), plugin 4.2.0 reads the known reviewer's structured handback in the parent
+2.1.346 (#561), plugin 4.3.0 reads the known reviewer's structured handback in the parent
 transcript and applies the verdict to the named diff without rerunning the review.
 
 ### What appears in your repository, and what to do with it
@@ -965,9 +976,9 @@ a clone runs lite unless that file pins `full` (`vbw profile full`), which is ev
 no file, an unreadable one or any other name is lite. When a planner supplies acceptance
 tests, **lite** passes the spec in a brief and the planner commits the tests directly.
 In **full** the spec goes on a card and the
-planner freezes the tests with `vbw freeze`. Both keep the board, the implementer's separate
-worktree and the secret scan. Lite skips Stop checks, merge protection, the main session's
-worktree, leases, per-call session updates, automatic pre-push setup, safety-net cards and
+planner freezes the tests with `vbw freeze`. Both keep the board, delegated writers' separate
+worktrees and the secret scan. Lite skips Stop checks, merge protection, automatic isolation
+of the main session, leases, per-call session updates, automatic pre-push setup, safety-net cards and
 auto-mode facts. Switching changes that one file, so the cards, trees and
 pull requests are where they were when you switch back.
 

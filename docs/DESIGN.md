@@ -193,8 +193,10 @@ The trust pre-seed is not optional. In an untrusted worktree every `permissions.
 project settings is **silently ignored**, plugin hooks never run, and the status line never runs — in
 headless mode prompting means auto-denial. It fails safe but looks exactly like a model failure.
 
-Set `worktree.baseRef` explicitly: the default flipped back to `fresh` (branch from
-`origin/<default>`) after being local `HEAD`, so unpushed commits silently vanish from new worktrees.
+Both hosts keep the selected commit when creating a child from a linked worktree.
+Only a main checkout behind the remote trunk starts a new tree at the remote tip.
+`worktree.baseRef` set to `head` keeps the local commit there too. Lite carries pending
+edits in a snapshot on the session's commit.
 
 Treat the harness as the source of truth for worktree existence and keep the store in sync.
 Duplicate sources of truth are the standard way parallel-session tooling breaks.

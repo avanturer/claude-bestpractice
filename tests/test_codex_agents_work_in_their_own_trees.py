@@ -61,6 +61,55 @@ class AgentCase(CodexCase):
                 if line.startswith("worktree ")][1:]
 
 
+class TestAnAgentsBase(AgentCase):
+    def setUp(self) -> None:
+        super().setUp()
+        self.base = git(["rev-parse", "HEAD"], self.repo)
+        self.newer = git(["commit-tree", "HEAD^{tree}", "-p", "HEAD", "-m", "remote work"], self.repo)
+        git(["update-ref", "refs/remotes/origin/main", self.newer], self.repo)
+
+    def check_children(self, expected: str, revision: str = "HEAD") -> None:
+        for host in ("Codex", "Claude Code"):
+            with self.subTest(host=host):
+                before = set(self.trees())
+                if host == "Codex":
+                    self.started("implementer")
+                else:
+                    made = self.run_hook(
+                        "worktree-create",
+                        {"session_id": "s1", "hook_event_name": "WorktreeCreate", "name": "agent-a1"},
+                    )
+                    self.assertEqual(0, made.returncode, made.stderr)
+                (child,) = set(self.trees()) - before
+                self.assertEqual(expected, git(["rev-parse", revision], child))
+                if revision == "HEAD^":
+                    self.assertEqual("pending", (child / "notes").read_text(encoding="utf-8"))
+
+    def test_a_main_checkout_still_refreshes(self):
+        self.check_children(self.newer)
+
+    def test_full_keeps_the_linked_branch(self):
+        parent = self.tmp / "parent"
+        git(["worktree", "add", "-b", "pinned", str(parent), self.base], self.repo)
+        self.repo = parent
+        self.check_children(self.base)
+
+    def detached_lite(self) -> None:
+        store.write_json(store.tier_b(self.ctx(), "profile.json"), {"profile": "lite"})
+        parent = self.tmp / "parent"
+        git(["worktree", "add", "--detach", str(parent), self.base], self.repo)
+        self.repo = parent
+
+    def test_lite_keeps_the_detached_commit(self):
+        self.detached_lite()
+        self.check_children(self.base)
+
+    def test_lite_carries_edits_on_the_detached_commit(self):
+        self.detached_lite()
+        self.write("notes", "pending")
+        self.check_children(self.base, "HEAD^")
+
+
 class TestAnImplementerWorksInATreeOfItsOwn(AgentCase):
     def test_its_start_makes_a_tree_and_its_brief_names_it(self):
         brief = self.started("implementer")

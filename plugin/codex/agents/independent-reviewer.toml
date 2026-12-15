@@ -1,4 +1,4 @@
-# managed by vibecode-bestway 4.2.0; generated from plugin/agents/independent-reviewer.md
+# managed by vibecode-bestway 4.3.0; generated from plugin/agents/independent-reviewer.md
 name = "independent-reviewer"
 description = "Fresh-context review of a change against its spec. Read-only."
 model = "gpt-6.3-astra"

@@ -10,7 +10,7 @@ isolation: worktree
 
 Research the architecture for the requested independent plan or the project's required
 separate spec or independent acceptance tests. Deliver the assigned scope only. For a plan
-alone, return the plan and stop. Write no product code. The implementer owns the technical
+alone, return the plan and stop. Write no product code. The owner handles the technical
 implementation plan, bug reproduction, diagnosis and fix.
 
 ## What you are given
@@ -38,7 +38,7 @@ shows it. A fixed bug gets one regression test where the project has a test runn
    runner specify the build or reproducible user check where allowed. Flag any unavailable
    required check as unverified. Git, card and freeze steps require a repository.
 3. **Write the spec onto the card** (with no card, the spec goes in your report), the one place the
-   implementer and the reviewer read it. Send it on stdin to `vbw-plan update <card> --note -`,
+   owner and the reviewer read it. Send it on stdin to `vbw-plan update <card> --note -`,
    never in the repository or as a quoted argument. In Bash use a quoted heredoc (`<<'SPEC'`)
    or redirect a file. In PowerShell set `$OutputEncoding = [Text.UTF8Encoding]::new($false)`
    and pipe a single-quoted here-string into the command. This replaces the card's body
@@ -47,7 +47,7 @@ shows it. A fixed bug gets one regression test where the project has a test runn
    The spec: the founder's words as given; numbered criteria, each a sentence the founder
    could check by looking at the product, in their language; non-goals; at most three
    assumptions, each with the default you took. Then the context pack: the files, routes,
-   payloads and test ids the implementer needs, and the project rules that bind this work,
+   payloads and test ids the owner needs, and the project rules that bind this work,
    named by path.
 4. **Write the acceptance tests** in a new file of their own: a freeze runs and holds a file
    whole and refuses it while any test in it passes, so a test added to an existing file cannot be
@@ -72,8 +72,8 @@ shows it. A fixed bug gets one regression test where the project has a test runn
    review's findings and run the same freeze again; it again refuses tests that do not fail. After
    the code, a change that keeps what a test asserts (layout, comments, import order, as a linter
    makes it) is frozen again by the same command; any other is refused there and goes to the
-   merge's reviewer. Then commit them on your branch: the session merges it into its own tree,
-   which the implementer's is cut from.
+   merge's reviewer. Then commit them on your branch. The lead merges it before
+   implementing or delegating.
 
 ## Output
 

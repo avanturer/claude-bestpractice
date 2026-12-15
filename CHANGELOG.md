@@ -1,11 +1,11 @@
 # Changelog
 
-## v4.2.0
+## v4.3.0
 
-- Claude Code and Codex keep one implementer per outcome across modules. Separate planning runs only on explicit request for independent planning or when the project requires a separate spec or independent acceptance tests. Review and verification still apply in both profiles.
-- The lead answers status from current evidence, waits for events or required checks and follows up on research gaps with the author. Independent tasks get a fresh agent.
+- Claude Code and Codex keep implementation with the lead in a chat dedicated to one outcome. Leads coordinating other work, preserving unrelated changes or required to delegate use one isolated implementer per outcome. Both profiles keep independent behaviour review and verification.
+- An agent could start at a newer remote commit than its lead. Both hosts now keep the linked parent worktree's selected commit, including detached HEAD. Main checkout refresh and Lite snapshots are unchanged.
+- Separate planning runs only on explicit request for independent planning or when the project requires a separate spec or independent acceptance tests. The lead answers status from current evidence and follows up on research gaps with the author.
 - Codex now receives the shared lead instructions outside Git at startup, on resume and after compaction. No repository state is created there.
-
 - Claude Code auto mode can return a review through `SubagentHandback`. The merge check now counts the independent reviewer's report for the diff it names, so a placeholder no longer forces another review (#561).
 - The README records the 15 December 2026 check of Codex 0.177.4 and Claude Code 2.1.347.
 - The release replay test disables automatic Git maintenance in its temporary repository so a lock cannot disappear during the copy (#555).

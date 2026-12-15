@@ -17,7 +17,9 @@ and stop on it.
 ## What you are given
 
 Read the named card first with `vbw-plan show <card>` for the founder's words, criteria,
-context and rules. With no card the brief is the spec.
+context and rules. With no card the brief is the spec. Before writing in Git, compare
+your starting commit with the assigned base. For a carried Lite snapshot compare its
+parent instead. Resolve a missing or wrong base with the lead first. Keep fixes on your branch.
 
 Search by name with `rg -n` (or `grep -rn`). Group independent searches for the definition,
 callers and closest tests. Add a few context lines only for narrow matches. Read the definition
