@@ -541,13 +541,23 @@ class TestTheSelfUpdateBringsTheNewVersionIntoCodexTrusted(CodexInstallCase):
                 self.assertEqual("3.7.0", (self.bin / "cache.txt").read_text())
         self.assertEqual([], json.loads((self.bin / "installed.json").read_text()))
 
-    def test_a_native_git_upgrade_uses_the_new_roles_and_launcher_without_new_project_trust(self):
+    def git_install(self) -> Path:
         config = self.codex_home / "config.toml"
         config.write_text('[marketplaces.vibecode-bestway]\nsource_type = "git"\n'
-                          'source = "https://github.com/avanturer/vibecode-bestway.git"\n')
+                          'source = "https://github.com/avanturer/vibecode-bestway.git"\n'
+                          f'[plugins."{codexinstall.PLUGIN_ID}"]\nenabled = true\n')
         cache = self.codex_home / "plugins" / "cache" / "vibecode-bestway" / "vibecode-bestway"
+        manifest = cache / "3.7.0" / ".codex-plugin" / "plugin.json"
+        manifest.parent.mkdir(parents=True)
+        manifest.write_text(json.dumps({"name": "vibecode-bestway", "version": "3.7.0"}))
+        return cache
+
+    def test_a_native_git_upgrade_uses_the_new_roles_and_launcher_without_new_project_trust(self):
+        cache = self.git_install()
         new = self.bin / "release"
         shutil.copytree(REPO_ROOT / "plugin", new, ignore=shutil.ignore_patterns("__pycache__"))
+        manifest = new / ".codex-plugin" / "plugin.json"
+        manifest.write_text(json.dumps({**json.loads(manifest.read_text()), "version": "3.8.0"}))
         template = new / "hooks" / "codex.json"
         hooks = json.loads(template.read_text())
         hooks["hooks"]["UserPromptSubmit"][0]["hooks"][0]["timeout"] = 22
@@ -571,11 +581,28 @@ class TestTheSelfUpdateBringsTheNewVersionIntoCodexTrusted(CodexInstallCase):
         self.assertEqual(role.read_bytes(), (self.agents / "planner.toml").read_bytes())
         self.assertEqual(launcher.read_bytes(), codexinstall.launcher(self.home).read_bytes())
         self.assertEqual(original, self.config())
+        self.assertFalse(any(args[:2] == ["plugin", "list"] for args in self.calls()[before:]))
         self.assertFalse(any(args[:2] == ["plugin", "add"] for args in self.calls()[before:]))
         which = subprocess.check_output([sys.executable, str(codexinstall.launcher(self.home)), "--which"],
                                         text=True, timeout=15)
         self.assertEqual(cache / "3.8.0", Path(which.strip()))
         self.assertTrue(codexinstall.due(self.home, version="3.8.0"))
+
+    def test_a_native_git_update_requires_a_source_and_an_intact_install(self):
+        cache = self.git_install()
+        config = self.codex_home / "config.toml"
+        original = config.read_text()
+        manifest = cache / "3.7.0" / ".codex-plugin" / "plugin.json"
+        before = len(self.calls())
+        config.write_text(original.replace('source = ', 'missing = '))
+        selfupdate.run([self.root], self.home)
+        config.write_text(original)
+        for contents in ("{", '{"name":"vibecode-bestway","version":"3.8.0"}'):
+            manifest.write_text(contents)
+            selfupdate.run([self.root], self.home)
+        manifest.unlink()
+        selfupdate.run([self.root], self.home)
+        self.assertFalse(any(args[:3] == ["plugin", "marketplace", "upgrade"] for args in self.calls()[before:]))
 
     def test_disabling_the_claude_marketplace_leaves_codex_git_updates_on(self):
         (self.codex_home / "config.toml").write_text(
