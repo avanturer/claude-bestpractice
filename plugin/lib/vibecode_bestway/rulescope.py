@@ -88,6 +88,24 @@ def _unquote(value: str) -> str:
     return value
 
 
+def _without_comment(value: str) -> str:
+    """A YAML comment starts at a separated hash outside a quoted item."""
+    quote, previous = "", " "
+    chars = enumerate(value)
+    for index, char in chars:
+        if quote:
+            if char == quote:
+                quote = ""
+            elif quote == '"' and char == "\\":
+                next(chars, None)
+        elif char in "\"'" and previous in " \t[,'":
+            quote = char
+        elif char == "#" and previous.isspace():
+            return value[:index].strip()
+        previous = char
+    return value.strip()
+
+
 def field(text: str, key: str) -> tuple[str, ...]:
     """A frontmatter list in any of the three spellings rule files use.
 
@@ -97,7 +115,7 @@ def field(text: str, key: str) -> tuple[str, ...]:
     lines = _block(text).splitlines()
     for index, line in enumerate(lines):
         if re.match(rf"{re.escape(key)}\s*:", line):
-            value = line.split(":", 1)[1].strip()
+            value = _without_comment(line.split(":", 1)[1])
             found = _inline_items(value) if value else _listed_items(lines[index + 1:])
             return tuple(item for item in found if item)
     return ()
@@ -112,7 +130,7 @@ def _listed_items(lines: list[str]) -> list[str]:
     """The `- item` lines under a key, up to the next key."""
     found = []
     for line in lines:
-        stripped = line.strip()
+        stripped = _without_comment(line)
         if stripped.startswith("- "):
             found.append(_unquote(stripped[2:]))
         elif stripped and not line.startswith((" ", "\t")):

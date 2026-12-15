@@ -2149,6 +2149,15 @@ def implementer_pushes(event: hookio.HookEvent, cwd: Path) -> bool:
             and next(_pushes(command, cwd), None) is not None)
 
 
+def _patch_source(event: hookio.HookEvent, cwd: Path) -> Path | None:
+    """A patch removes the directory entry, even when it is a link to another file."""
+    source = event.raw.get(patch.SOURCE)
+    if not isinstance(source, Path):
+        return None
+    path = cwd / source
+    return hostos.resolve(path.parent) / path.name
+
+
 def _written(event: hookio.HookEvent, cwd: str) -> list[Path]:
     """The absolute paths this call writes or deletes, as the rules below read them: from
     outside every repository, the first of them in one places the call there.
@@ -2162,7 +2171,13 @@ def _written(event: hookio.HookEvent, cwd: str) -> list[Path]:
         target = _resolve(Path(cwd), str(ti["file_path"]))
         return [target] if target else []
     if event.tool_name == "Bash":
-        return line_writes(event, Path(cwd))[0]
+        paths = line_writes(event, Path(cwd))[0]
+        # If no shell target places the call, a patch launched outside Git can still
+        # name a project file. PowerShell takes the synthetic rm's -- for a path.
+        source = _patch_source(event, Path(cwd))
+        if source and source not in paths:
+            paths.append(source)
+        return paths
     return []
 
 
@@ -2897,10 +2912,11 @@ def scoped_rules_for_write(call: Call) -> None:
     ctx, event, target, absolute = call.ctx, call.event, call.target, call.absolute
     # Only Claude Code loads a scoped rule with the read before an edit (decision 0145).
     if hookio.codex():
-        # A patch can cross trees. Deletions and the source of a move reach this
-        # point as shell writes. Use the same resolved paths the gate judged.
-        for path in absolute:
-            tree = hookio.tree_of(str(path))
+        # The move destination gets its own Write. Scope the departure by the patch's
+        # name, independently of how the shell gates interpreted the synthetic command.
+        source = _patch_source(event, call.session_cwd)
+        for path in [source] if source else absolute:
+            tree = hookio.tree_of(str(path.parent if source else path))
             if tree:
                 relative = path.relative_to(tree).as_posix()
                 call.rule_targets.setdefault(Path(tree), set()).add(relative)
