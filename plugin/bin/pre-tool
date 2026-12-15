@@ -2171,13 +2171,10 @@ def _written(event: hookio.HookEvent, cwd: str) -> list[Path]:
         target = _resolve(Path(cwd), str(ti["file_path"]))
         return [target] if target else []
     if event.tool_name == "Bash":
-        paths = line_writes(event, Path(cwd))[0]
-        # If no shell target places the call, a patch launched outside Git can still
-        # name a project file. PowerShell takes the synthetic rm's -- for a path.
+        # A patch removes the name in its own project. Following a link here would
+        # let the target's opt-out hide the removal. A move has a separate Write.
         source = _patch_source(event, Path(cwd))
-        if source and source not in paths:
-            paths.append(source)
-        return paths
+        return [source] if source else line_writes(event, Path(cwd))[0]
     return []
 
 
