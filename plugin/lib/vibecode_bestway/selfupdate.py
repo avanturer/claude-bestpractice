@@ -17,11 +17,10 @@ itself waits for a new chat.
 The same run updates Codex. Its stable user hooks launch the version in the cache on each call.
 The installers register a local marketplace, so the two hosts share one fetch of the default clone.
 
-Nothing runs where Claude Code's own switches turn updates off (`DISABLE_AUTOUPDATER`,
+Claude Code's own switches turn its updates off (`DISABLE_AUTOUPDATER`,
 `DISABLE_UPDATES`, `CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC` without
-`FORCE_AUTOUPDATE_PLUGINS`), where the founder set this marketplace's `autoUpdate` to false,
-where `VIBECODE_BESTWAY_NO_SELF_UPDATE=1`, from a development checkout, or with neither `claude`
-nor `codex` found.
+`FORCE_AUTOUPDATE_PLUGINS`), as does this marketplace's `autoUpdate` set to false. Nothing
+runs with `VIBECODE_BESTWAY_NO_SELF_UPDATE=1`, from a development checkout or with neither CLI.
 """
 
 from __future__ import annotations
@@ -64,6 +63,16 @@ def off(home: Path | None = None) -> str:
     """Why no update runs here, or empty when one may."""
     if formerly.getenv(NO_SELF_UPDATE) == "1":
         return f"{NO_SELF_UPDATE}=1"
+    reason = _claude_off(home)
+    if reason and reason != "CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC":
+        from . import codexinstall, codextrust
+
+        if codexinstall.update_state(home) and codextrust.find(home):
+            return ""
+    return reason
+
+
+def _claude_off(home: Path | None) -> str:
     forced = os.environ.get("FORCE_AUTOUPDATE_PLUGINS") == "1"
     switched = next((name for name in CLAUDE_CODE_OFF if os.environ.get(name)), "")
     if switched and not forced:
@@ -194,7 +203,7 @@ def _refresh(clone: Path) -> bool:
     """Only the installer's clean main tracking the official origin. Never switch branches."""
     from .defects import REPORT_REPO
 
-    if clone.is_symlink() or not (clone / ".git").is_dir():
+    if hostos.is_symlink(clone) or not hostos.is_dir(clone / ".git"):
         return False
     env = {**os.environ, "GIT_TERMINAL_PROMPT": "0", "GCM_INTERACTIVE": "never", "LC_ALL": "C"}
     for key in ("GIT_DIR", "GIT_WORK_TREE", "GIT_COMMON_DIR", "GIT_INDEX_FILE", "GIT_OBJECT_DIRECTORY"):
@@ -222,18 +231,23 @@ def _refresh(clone: Path) -> bool:
     return True
 
 
-def run(projects: list[Path], home: Path | None = None) -> list[dict]:
-    """A slow or offline CLI may outlast the interval. Never overlap it."""
+def running_lock(home: Path | None, *, wait: bool):
+    """Keep detached startup repairs and marketplace updates from replacing the cache together."""
     stamp = _stamp(home)
     store.ensure_dir(stamp.parent)
+    return hostos.command_lock(stamp.with_suffix(".running"), wait=wait)
+
+
+def run(projects: list[Path], home: Path | None = None) -> list[dict]:
+    """A slow or offline CLI may outlast the interval. Never overlap it."""
     with contextlib.suppress(BlockingIOError):
-        with hostos.command_lock(stamp.with_suffix(".running"), wait=False):
+        with running_lock(home, wait=False):
             return _run(projects, home)
     return []
 
 
 def _claude_ready(home: Path | None, refresh: Callable[[], bool]) -> bool:
-    if not installed(home) or _marketplace_off(home):
+    if not installed(home) or _claude_off(home):
         return False
     source = _marketplace(home).get("source", {})
     if not isinstance(source, dict) or source.get("ref") or source.get("sha"):

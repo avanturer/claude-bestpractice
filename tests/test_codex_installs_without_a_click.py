@@ -309,6 +309,33 @@ class TestASessionStartRunsItDetachedOncePerVersion(CodexInstallCase):
         self.assertIn("codex: plugin add", first)
         self.assertEqual("", second)
 
+    def test_a_version_change_after_native_removal_does_not_install_again(self):
+        codexinstall.run([self.repo], home=self.home, origin="avanturer/vibecode-bestway")
+        codexinstall._record(self.home, version="3.7.0")
+        subprocess.run(["codex", "plugin", "remove", codexinstall.PLUGIN_ID, "--json"],
+                       check=True, capture_output=True, timeout=15)
+        settings = self.config()
+        start = self.start()
+        if start.called:
+            subprocess.run(start.call_args.args[0], check=True, env={**os.environ, "HOME": str(self.home)},
+                           capture_output=True, timeout=20)
+        self.assertEqual([], json.loads((self.bin / "installed.json").read_text()))
+        self.assertEqual(settings, self.config())
+
+    def test_startup_repairs_hooks_without_granting_a_new_project_trust(self):
+        codexinstall.run([self.root], home=self.home, origin="avanturer/vibecode-bestway")
+        codexinstall._record(self.home, version="3.7.0")
+        fake = self.bin / "codex"
+        fake.write_text(fake.read_text().replace("3.7.0", codexinstall.__version__))
+        old = self.config()
+        del old["hooks"]
+        self.config(old)
+        start = self.start()
+        subprocess.run(start.call_args.args[0], check=True, env={**os.environ, "HOME": str(self.home)},
+                       capture_output=True, timeout=20)
+        self.assertIn(HOOK_KEY, self.config()["hooks"]["state"])
+        self.assertEqual(old["projects"], self.config()["projects"])
+
 
 class TestAKeyPutBackIsSaidAtTheNextStart(CodexCase):
     """Card 0312, live 13.12: a hand edit of approval_policy was written back and the line saying so
@@ -482,6 +509,10 @@ class TestTheSelfUpdateBringsTheNewVersionIntoCodexTrusted(CodexInstallCase):
         cache = self.codex_home / "plugins" / "cache" / "vibecode-bestway" / "vibecode-bestway"
         new = self.bin / "release"
         shutil.copytree(REPO_ROOT / "plugin", new, ignore=shutil.ignore_patterns("__pycache__"))
+        template = new / "hooks" / "codex.json"
+        hooks = json.loads(template.read_text())
+        hooks["hooks"]["UserPromptSubmit"][0]["hooks"][0]["timeout"] = 22
+        template.write_text(json.dumps(hooks))
         role = new / "codex" / "agents" / "planner.toml"
         launcher = new / "codex" / "codex-gate"
         for path in (role, launcher):
@@ -505,6 +536,25 @@ class TestTheSelfUpdateBringsTheNewVersionIntoCodexTrusted(CodexInstallCase):
         which = subprocess.check_output([sys.executable, str(codexinstall.launcher(self.home)), "--which"],
                                         text=True, timeout=15)
         self.assertEqual(cache / "3.8.0", Path(which.strip()))
+        self.assertTrue(codexinstall.due(self.home, version="3.8.0"))
+
+    def test_disabling_the_claude_marketplace_leaves_codex_git_updates_on(self):
+        (self.codex_home / "config.toml").write_text(
+            '[marketplaces.vibecode-bestway]\nsource_type = "git"\n'
+            'source = "https://github.com/avanturer/vibecode-bestway.git"\n')
+        registry = self.home / selfupdate.INSTALLED
+        registry.parent.mkdir(parents=True)
+        registry.write_text(json.dumps({"plugins": {codexinstall.PLUGIN_ID: [{"scope": "user"}]}}))
+        (registry.parent / "known_marketplaces.json").write_text(json.dumps(
+            {"vibecode-bestway": {"autoUpdate": False}}))
+        with mock.patch.object(selfupdate.upgrade, "installed_copy", return_value=True), \
+                mock.patch.object(selfupdate.subprocess, "Popen") as start:
+            selfupdate.start([self.repo], self.home)
+        if start.called:
+            subprocess.run(start.call_args.args[0], check=True, capture_output=True, timeout=20,
+                           env={**os.environ, "HOME": str(self.home)})
+        self.assertEqual("3.8.0", (self.bin / "cache.txt").read_text())
+        self.assertFalse((self.root / "claude-calls").exists())
 
     def test_one_run_upgrades_the_marketplace_adds_the_new_version_and_trusts_it(self):
         registry = self.home / selfupdate.INSTALLED
