@@ -1,5 +1,11 @@
 # Changelog
 
+## v4.1.1
+
+- Claude Code auto mode can return a review through `SubagentHandback`. The merge check now counts the independent reviewer's report for the diff it names, so a placeholder no longer forces another review (#561).
+- The README records the 15 December 2026 check of Codex 0.177.4 and Claude Code 2.1.347.
+- The release replay test disables automatic Git maintenance in its temporary repository so a lock cannot disappear during the copy (#555).
+
 ## v4.1.0
 
 - `vbw spend --codex` breaks down requests, cached and uncached input tokens and output tokens by role and model. It counts compactions and agent follow-up turns across the whole report. Select a project, a thread with its agents or all projects, and narrow the time range with `--between`.
