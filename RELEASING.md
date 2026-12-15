@@ -32,8 +32,13 @@ seconds, and most of a fix is answered by one file. In the v1.70.0 cycle a chang
 `sessions.py` went to the full run without `tests/test_sessions.py` having run, and the
 eleven-second failure was found fourteen minutes later.
 
-Then `make check-fast`, once, before the push: every cheap check (lint, docs, slop,
-polyglot, knowledge, shipped) and the suite across shards. That is the local gate. The shards
+Commit the changes and start from a clean working tree. Before pushing, run
+`vbw-ci run --summary` once. If `vbw-ci` is missing from PATH, use
+`plugin/bin/vbw-ci run --summary`. In this repository it runs `make check-fast` and
+records the result so the pre-push hook can reuse a pass on the same branch and tree.
+Running Make directly leaves the hook without that record.
+
+The local check runs the quick checks and the sharded suite. The shards
 are the CPUs the 1-minute load average leaves free, never fewer than half of them
 (`tools/run_tests.py`; `VBW_TEST_JOBS` sets the count by hand), and the cores are what
 bounds it: the suite is a process per hook call, most of each call the interpreter starting and
@@ -84,7 +89,8 @@ never reached, the other asserted tolerance that a lower layer was already provi
    change under `plugin/` without it).
 2. Write the CHANGELOG entry: what broke, how it was found, what changed. Not a list of
    commits — the reader is someone deciding whether this affects them.
-3. `make check-fast` green, then `make replay`: the whole replay, whatever the release changed.
+3. Run `vbw-ci run --summary` on the final clean commit as described above. Once it passes,
+   run `make replay` regardless of which files changed.
    Over gate sources check-fast's replay already passed it answers at once (`--once`, card 0185);
    `make replay REPLAY_ONCE=` runs it again. A heavy target started while another of this tree runs
    says so and waits for it (`tools/one_at_a_time.py`), so start each once.
@@ -109,7 +115,8 @@ never reached, the other asserted tolerance that a lower layer was already provi
    it takes `--no-session-persistence`, or `--session-id` and its transcript removed after where it
    must be resumed; run as a background session (`claude --bg`), it ends with `claude rm <id>`
    once its result is read.
-5. **If the branch had to merge the trunk, run `make check-fast` again.** A green check before
+5. **After merging the trunk or changing the checked tree, run `vbw-ci run --summary` again**
+   on the new clean commit and repeat the replay in step 3. A green check before
    a conflict resolution says nothing about the tree after it. Resolving to "our" side is
    right only when our side is a superset — and it is not, whenever this branch *replaced*
    something the trunk also changed, because the merge then keeps both copies.
@@ -194,7 +201,7 @@ git fetch origin main
 git checkout -B <branch> origin/main        # start from what shipped
 # ... work, commit ...
 git merge -s ours origin/<branch>           # absorb the stale pre-squash tip
-git push -u origin <branch>
+vbw-ci run --summary && git push -u origin <branch>
 ```
 
 `-s ours` is safe **only** after checking that the remote tip carries nothing `main` does
