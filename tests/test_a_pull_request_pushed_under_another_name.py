@@ -70,6 +70,7 @@ class TestTheCheckoutForANumber(PushedCase):
         self.open_purge()
         git(["worktree", "add", "-qb", HEAD, str(self.tmp / "head"), LOCAL], self.repo)
         self.deleted()
+        git(["update-ref", "-d", f"refs/remotes/origin/{HEAD}"], self.repo)
         self.accept()
         self.assertIn("loses data", self.reason(self.merge(1135)))
 
