@@ -540,6 +540,25 @@ needs `+release`, and a safety-net card is filed where what it guards is in the 
 (decision 0143). A clean checkout of the commit is what your CI runs on the pull request.
 
 
+### Shared preferences in Claude Code and Codex
+
+Use the memory skill for a lasting request, correction, erasure or recall.
+A project with `.claude/rules/memory.md` owns its protocol. Both hosts follow it.
+The plugin does not run checkout scripts or copy personal notes on startup.
+
+Elsewhere, `vbw memory set KEY 0` takes one edited rule on standard input.
+Choose a public, stable key. Read `vbw memory get KEY` before replacing a
+rule and supply the revision number and all flags again. Use `--tags` for
+search terms, `--until` for an expiry with timezone and `--pin` for a rule
+needed at every start. `vbw memory find` pages through active rules five at
+a time. Read subsequent pages with `--page 2` and so on. Search again in
+an open chat after another session makes a change.
+
+The common Git directory holds `vibecode-bestway-preferences.json` for this
+clone alone. Removing the clone loses it. `vbw memory forget KEY REVISION`
+clears its content and retains a revision marker. Backups and chat history
+have independent lifetimes. Preferences never authorize an action.
+
 ### Checks run locally, not on someone's meter
 
 Your first session in full installs a **pre-push hook** that runs your own `make check`, or your
@@ -642,6 +661,7 @@ The skill packs and `curated`, which brought them to every session, left with 2.
 
 | | |
 |---|---|
+| `vbw memory` | Locate the project's memory protocol or check clone-local preferences. Use `vbw memory find TOPIC` to recall a rule |
 | `vbw status` | Sessions, plan, knowledge, memory health, every skill a session can load and how often each was read, conflicts, next action |
 | `vbw rules` | What each instruction file costs per turn (yours, `~/.claude/rules`, MEMORY.md as loaded), what is wrong with how they are scoped; `--since <commit>` names every line gone or moved, `--probe` asks headless sessions whether each scoped rule loads |
 | `vbw init` | Derive the knowledge layer from your code |
@@ -1068,7 +1088,7 @@ enforces nothing.
 
 ## What this deliberately is not
 
-- **Not a memory engine.** The harness stores and loads memory. This owns curation.
+- **Curated preferences.** Native memory stays under the user's control. The plugin never mirrors chat history into preferences.
 - **Not a code reviewer.** Several first-party review paths exist; pick one and integrate.
 - **Not a task manager.** The ledger is the only board; the harness's own task tools are
   left unused rather than mirrored.

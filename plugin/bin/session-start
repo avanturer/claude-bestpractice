@@ -28,7 +28,7 @@ from vibecode_bestway import hostos  # noqa: E402
 
 _upgrade.handover(Path(__file__))
 
-from vibecode_bestway import background, board, ci, codexinstall, config, evidence, globalsettings, hookio, knowledge, limits, migrate, movehere, moveinstall, onboard, plan, policy, pullrequest, rulescope, safetynet, selfupdate, sessions, spend, store, upgrade, worktree  # noqa: E402
+from vibecode_bestway import background, board, ci, codexinstall, config, evidence, globalsettings, hookio, knowledge, limits, migrate, movehere, moveinstall, onboard, plan, policy, preferences, pullrequest, rulescope, safetynet, selfupdate, sessions, spend, store, upgrade, worktree  # noqa: E402
 from vibecode_bestway.gitctx import GitContext, GitError, resolve, stash_baseline  # noqa: E402
 
 
@@ -499,6 +499,25 @@ def _start_repository(event: hookio.HookEvent) -> GitContext:
         raise
 
 
+def _sweep_tasks(ctx: GitContext, cfg: config.Config, lite: bool) -> None:
+    # Work that stopped moving. `reap` covers the session that DIED; this covers the
+    # commoner case — a live chat that claimed 0007, moved on, and left it reading `doing`
+    # on every board for the rest of the week. Before the board is rendered, because the
+    # point is that the board's account of what is in flight is true when it is read.
+    if cfg.task_idle_hours > 0 and not lite:
+        plan.sweep_idle(ctx, cfg.task_idle_hours)
+    # The other half. `sweep_idle` returns stalled work TO the queue and nothing has ever
+    # taken anything out of it, so `next` only ever grew. Set aside, not deleted: one
+    # `vbw-plan resume` brings it straight back.
+    if not lite:
+        plan.sweep_queue(ctx, cfg.task_queue_stale_days)
+    # Finished background sessions of this repository, out of `claude agents` and the Sessions
+    # pane by `claude rm` in a process nobody waits on (card 0217). Nothing of it is said here.
+    if cfg.remove_finished_background_sessions:
+        with contextlib.suppress(Exception):
+            background.hand_off(ctx)
+
+
 def main() -> None:
     event = hookio.read_event()
     # A subagent's own compaction, not a session starting: Claude Code puts the agent's id in the
@@ -568,23 +587,7 @@ def main() -> None:
         evidence.forget_gone_branches(ctx)
 
     cfg, complaints = config.load_checked(ctx)
-    # Work that stopped moving. `reap` covers the session that DIED; this covers the
-    # commoner case — a live chat that claimed 0007, moved on, and left it reading `doing`
-    # on every board for the rest of the week. Before the board is rendered, because the
-    # point is that the board's account of what is in flight is true when it is read.
-    if cfg.task_idle_hours > 0 and not lite:
-        plan.sweep_idle(ctx, cfg.task_idle_hours)
-    # The other half. `sweep_idle` returns stalled work TO the queue and nothing has ever
-    # taken anything out of it, so `next` only ever grew. Set aside, not deleted: one
-    # `vbw-plan resume` brings it straight back.
-    if not lite:
-        plan.sweep_queue(ctx, cfg.task_queue_stale_days)
-    # Finished background sessions of this repository, out of `claude agents` and the Sessions
-    # pane by `claude rm` in a process nobody waits on (card 0217). Nothing of it is said here.
-    if cfg.remove_finished_background_sessions:
-        with contextlib.suppress(Exception):
-            background.hand_off(ctx)
-
+    _sweep_tasks(ctx, cfg, lite)
     send_captured_defects(ctx)
 
     # What changes what this session does now, and nothing else (card 0101): the mode it works
@@ -649,6 +652,7 @@ def main() -> None:
 
     # The board fits what these lines leave of the budget, the fence it is carried in counted;
     # under `BOARD_FLOOR` it is cut rather than lose its sessions block.
+    body = preferences.start(ctx) + body
     budget = board.SESSION_START_BYTES - board.size(hookio.fence("", hookio.MAX_ADDITIONAL_CONTEXT_CHARS))
     room = max(board.BOARD_FLOOR, min(board.BOARD_BYTES, budget - board.size(body)))
     body = board.render(ctx, me, others, len(reaped), leases, budget=room, lite=lite) + body

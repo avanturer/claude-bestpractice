@@ -2,6 +2,8 @@
 
 ## v4.6.0
 
+- Both hosts locate the project's memory protocol. For repositories without one, the memory skill curates explicit clone-local preferences with revision checks, expiry, bounded recall and erasure.
+
 - Codex missed project rules on edits to existing files. In both profiles, `apply_patch` now names each matching file under `.claude/rules/` once, even when several files in the patch share a rule. Invalid glob ranges no longer block a Codex patch.
 
 ## v4.5.0
