@@ -556,7 +556,9 @@ an open chat after another session makes a change.
 
 The common Git directory holds `vibecode-bestway-preferences.json` for this
 clone alone. Removing the clone loses it. `vbw memory forget KEY REVISION`
-clears its content and retains a revision marker. Backups and chat history
+clears its content and retains a revision marker. After expiry or adoption
+of a project protocol, `vbw memory retired` lists the old keys and revisions
+for erasure. Resolve differences between worktrees before editing notes. Backups and chat history
 have independent lifetimes. Preferences never authorize an action.
 
 ### Checks run locally, not on someone's meter

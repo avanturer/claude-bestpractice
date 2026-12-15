@@ -354,6 +354,7 @@ class TestEveryRecursionIsBounded(unittest.TestCase):
 # Where `except RecursionError` stands: a reader the stdlib makes recursive, with no depth of its
 # own to set. Anywhere else it masks an unbounded recursion of ours (`hidden` caught one, #437).
 STDLIB_RECURSION = {
+    ("preferences", "_read"),  # json.loads on the local preferences file
     ("sqlscan", "_python_findings"),  # ast.parse
     ("sqlscan", "_spelled"),  # ast.unparse
     ("hookio", "read_event"),  # json.loads

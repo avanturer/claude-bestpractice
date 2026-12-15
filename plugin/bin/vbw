@@ -1167,7 +1167,7 @@ def main() -> int:
     # against this plugin could not state which version it was against (#210).
     parser.add_argument("--version", action="version", version=__version__)
     sub = parser.add_subparsers(dest="command")
-    preferences.parser(sub)
+    preferences.parser(sub.add_parser("memory", help="find the project protocol or curate local preferences"))
     sub.add_parser("status", help="what is known, in flight, planned and enforced (default)")
     init = sub.add_parser("init", help="derive the knowledge layer from this repository")
     init.add_argument("--force", action="store_true")

@@ -2895,16 +2895,16 @@ def conflict_markers(call: Call) -> None:
 
 def scoped_rules_for_write(call: Call) -> None:
     ctx, event, target, absolute = call.ctx, call.event, call.target, call.absolute
-    if event.tool_name not in WRITE_TOOLS or not absolute:
-        return
     # Only Claude Code loads a scoped rule with the read before an edit (decision 0145).
     if hookio.codex():
-        # The gates belong to the session's tree. A patch can name files in other trees.
-        tree = hookio.tree_of(str(absolute[0]))
-        if tree:
-            relative = absolute[0].relative_to(tree).as_posix()
-            call.rule_targets.setdefault(Path(tree), set()).add(relative)
-    elif target and not hostos.exists(absolute[0]):
+        # A patch can cross trees. Deletions and the source of a move reach this
+        # point as shell writes. Use the same resolved paths the gate judged.
+        for path in absolute:
+            tree = hookio.tree_of(str(path))
+            if tree:
+                relative = path.relative_to(tree).as_posix()
+                call.rule_targets.setdefault(Path(tree), set()).add(relative)
+    elif event.tool_name in WRITE_TOOLS and absolute and target and not hostos.exists(absolute[0]):
         needed = rulescope.governing(ctx, target)
         if needed:
             call.noted.append(rulescope.named(needed, f"`{target}`"))

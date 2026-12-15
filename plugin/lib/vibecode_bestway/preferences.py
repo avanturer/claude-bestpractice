@@ -17,7 +17,7 @@ from dataclasses import asdict, dataclass, replace
 from datetime import datetime, timezone
 from pathlib import Path
 
-from . import hostos, redact, store, worktree
+from . import config, hostos, redact, store, worktree
 from .gitctx import GitContext
 
 OWNER = ".claude/rules/memory.md"
@@ -58,12 +58,34 @@ def path(ctx: GitContext) -> Path:
     return ctx.common_dir / "vibecode-bestway-preferences.json"
 
 
+def _protocol(root: Path) -> bytes | None:
+    # A branch may still have the old instructions under exactly the same name.
+    file = root / OWNER
+    try:
+        if hostos.resolve(file) != hostos.resolve(root) / OWNER:
+            raise ValueError(UNAVAILABLE)
+        if not hostos.is_file(file):
+            if hostos.exists(file):
+                raise ValueError(UNAVAILABLE)
+            return None
+        with file.open("rb") as stream:
+            body = stream.read(65537)
+    except FileNotFoundError:
+        return None
+    if not body.strip() or len(body) > 65536:
+        raise ValueError(UNAVAILABLE)
+    return body
+
+
 def owner(ctx: GitContext) -> str:
-    if hostos.is_file(ctx.worktree_root / OWNER):
-        return PROJECT
-    if ctx.is_worktree and hostos.is_file(worktree.main_checkout(ctx) / OWNER):
-        return PROJECT + " Missing here. Use an up-to-date worktree."
-    return ""
+    here = _protocol(ctx.worktree_root)
+    main = _protocol(worktree.main_checkout(ctx)) if ctx.is_worktree else here
+    if main is None and here is None:
+        return ""
+    if main != here:
+        return (f"The project protocol {OWNER} differs across trees. "
+                "Stop local note edits until the project owner is verified.")
+    return PROJECT
 
 
 def _short(text: str, limit: int) -> bool:
@@ -81,12 +103,14 @@ def _read(ctx: GitContext) -> dict[str, Entry]:
     # store.read_json treats a broken file as empty. That would turn a failed
     # read into permission to overwrite every preference on the next create.
     file = path(ctx)
-    if hostos.is_symlink(file):
+    if hostos.is_symlink(file) or (hostos.exists(file) and not hostos.is_file(file)):
         raise ValueError(UNAVAILABLE)
     try:
         raw = json.loads(file.read_text(encoding="utf-8"))
     except FileNotFoundError:
         return {}
+    except RecursionError as exc:
+        raise ValueError(UNAVAILABLE) from exc
     return _decode(raw)
 
 
@@ -113,7 +137,10 @@ class Refused(ValueError):
 
 
 def _clean(text: str) -> str:
-    return " ".join(redact.strip_control(text).split())
+    clean = " ".join(text.split())
+    if clean != redact.strip_control(clean):
+        raise Refused("Remove invisible control characters before saving.")
+    return clean
 
 
 def _validate_edit(key: str, new: Entry, deleting: bool) -> None:
@@ -125,20 +152,37 @@ def _validate_edit(key: str, new: Entry, deleting: bool) -> None:
         raise Refused("Possible secret. Nothing saved.")
 
 
-def _unique(entries: dict[str, Entry], key: str, new: Entry) -> None:
-    if new.rule:
-        for name, other in entries.items():
-            if key != name and other.active(new.updated) and new.rule.casefold() == other.rule.casefold():
-                raise Refused(f"Already recorded under {name} r{other.revision}.")
+def _terms(text: str) -> list[str]:
+    return sorted(re.findall(r"\w+", text.casefold()))
+
+
+def _unique(entries: dict[str, Entry], key: str, new: Entry, distinct: list[str] | None) -> None:
+    # Word order can change direction or scope. Surface candidates for comparison
+    # without inferring equivalence, or overwriting anything under another key.
+    terms = _terms(new.rule)
+    for name, other in entries.items():
+        if key == name or not other.active(new.updated):
+            continue
+        if new.rule.casefold() == other.rule.casefold():
+            raise Refused(f"Already recorded under {name} r{other.revision}.")
+        if terms and _terms(other.rule) == terms and name not in (distinct or []):
+            raise Refused(f"Compare {name} r{other.revision}. If meaning differs use --distinct-from {name}.")
+
+
+def _check_owner(ctx: GitContext, rule: str | None) -> None:
+    # A newly adopted project protocol must never strand a personal record.
+    if rule is not None:
+        if protocol := owner(ctx):
+            raise Refused(protocol)
 
 
 def change(ctx: GitContext, key: str, revision: int, rule: str | None,
-           tags: str = "", pin: bool = False, until: float = 0) -> Entry:
+           tags: str = "", pin: bool = False, until: float = 0,
+           distinct: list[str] | None = None) -> Entry:
     """An empty input is a failed save. Only forget passes None."""
     file = path(ctx)
     with store.file_lock(file.with_suffix(".lock")):
-        if protocol := owner(ctx):
-            raise Refused(protocol)
+        _check_owner(ctx, rule)
         entries = _read(ctx)
         current = entries.get(key)
         now = time.time()
@@ -149,7 +193,7 @@ def change(ctx: GitContext, key: str, revision: int, rule: str | None,
             return current
         if previous != revision or (rule is None and not current):
             raise Refused(f"Conflict at {key} r{previous}. Read the current revision first.")
-        _unique(entries, key, new)
+        _unique(entries, key, new, distinct)
         _publish(ctx, entries, key, new)
         return new
 
@@ -163,11 +207,13 @@ def _publish(ctx: GitContext, entries: dict[str, Entry], key: str, new: Entry) -
 
 def start(ctx: GitContext) -> str:
     """Return whole pinned rules or an explicit overflow signal inside the host's data fence."""
+    if not config.enforcing(ctx)[0]:
+        return ""
     try:
         if protocol := owner(ctx):
             return "\n" + protocol + "\n"
         entries = _read(ctx)
-    except (OSError, ValueError, TypeError, RecursionError, OverflowError):
+    except (OSError, ValueError, TypeError, OverflowError):
         return "\n" + UNAVAILABLE + "\n"
     now = time.time()
     active = [(key, row) for key, row in entries.items() if row.active(now)]
@@ -218,12 +264,12 @@ def _deadline(value: str) -> float:
     return when.timestamp()
 
 
-def parser(sub: argparse._SubParsersAction) -> None:
-    memory = sub.add_parser("memory", help="find the project protocol or curate local preferences")
+def parser(memory: argparse.ArgumentParser) -> None:
     actions = memory.add_subparsers(dest="action")
     find = actions.add_parser("find", help="search current rules, keys and aliases")
     find.add_argument("topic", nargs="?", default="")
     find.add_argument("--page", type=int, default=1)
+    actions.add_parser("retired", help="keys and revisions hidden by a project protocol or expiry")
     actions.add_parser("get").add_argument("key")
     forget = actions.add_parser("forget")
     save = actions.add_parser("set", help="read one edited preference from stdin, replacing all fields")
@@ -231,6 +277,7 @@ def parser(sub: argparse._SubParsersAction) -> None:
         action.add_argument("key")
         action.add_argument("revision", type=int, help="current revision, 0 to create")
     save.add_argument("--pin", action="store_true", help="show at every repository start")
+    save.add_argument("--distinct-from", action="append", help="a compared key with different meaning")
     save.add_argument("--tags", default="", help="aliases, paths and related topics")
     save.add_argument("--until", default="", help="ISO date and time with a UTC offset")
 
@@ -251,19 +298,36 @@ def _show(ctx: GitContext, args: argparse.Namespace) -> None:
         print(f"Clone-local preferences. {active} active. Use vbw memory find or --help.")
 
 
+def _retired(ctx: GitContext) -> None:
+    now = time.time()
+    hidden = bool(owner(ctx))
+    for key, row in _read(ctx).items():
+        if row.rule and (hidden or not row.active(now)):
+            print(f"{key} r{row.revision}")
+
+
+def _save(ctx: GitContext, args: argparse.Namespace) -> Entry:
+    if sys.stdin.isatty():
+        raise Refused("Pass an edited preference on stdin.")
+    body = sys.stdin.buffer.read(4097)
+    if len(body) > 4096:
+        raise Refused("Input too long. Send only the edited rule.")
+    return change(ctx, args.key, args.revision, body.decode("utf-8-sig"),
+                  args.tags, args.pin, _deadline(args.until), args.distinct_from)
+
+
 def run(ctx: GitContext, args: argparse.Namespace) -> int:
     try:
-        if protocol := owner(ctx):
+        if args.action == "retired":
+            _retired(ctx)
+            return 0
+        if args.action != "forget" and (protocol := owner(ctx)):
             print(protocol)
+            if hostos.is_file(path(ctx)):
+                print("Check vbw memory retired for earlier personal entries before switching.")
             return int(bool(args.action))
         if args.action == "set":
-            if sys.stdin.isatty():
-                raise Refused("Pass an edited preference on stdin.")
-            body = sys.stdin.buffer.read(4097)
-            if len(body) > 4096:
-                raise Refused("Input too long. Send only the edited rule.")
-            row = change(ctx, args.key, args.revision, body.decode("utf-8-sig"),
-                         args.tags, args.pin, _deadline(args.until))
+            row = _save(ctx, args)
             print(row.label(args.key, time.time()))
         elif args.action == "forget":
             print(change(ctx, args.key, args.revision, None).label(args.key, time.time()))
@@ -272,6 +336,6 @@ def run(ctx: GitContext, args: argparse.Namespace) -> int:
         return 0
     except Refused as exc:
         print(exc, file=sys.stderr)
-    except (OSError, ValueError, TypeError, RecursionError, OverflowError, store.LockTimeout):
+    except (OSError, ValueError, TypeError, OverflowError, store.LockTimeout):
         print(UNAVAILABLE + " Check the file, lock and permissions. Save unconfirmed.", file=sys.stderr)
     return 1
