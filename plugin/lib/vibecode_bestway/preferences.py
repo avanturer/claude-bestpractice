@@ -11,6 +11,7 @@ import argparse
 import json
 import math
 import re
+import stat
 import sys
 import time
 from dataclasses import asdict, dataclass, replace
@@ -64,10 +65,9 @@ def _protocol(root: Path) -> bytes | None:
     try:
         if hostos.resolve(file) != hostos.resolve(root) / OWNER:
             raise ValueError(UNAVAILABLE)
-        if not hostos.is_file(file):
-            if hostos.exists(file):
-                raise ValueError(UNAVAILABLE)
-            return None
+        # A failed access check must not look like permission to start a second store.
+        if not stat.S_ISREG(file.stat().st_mode):
+            raise ValueError(UNAVAILABLE)
         with file.open("rb") as stream:
             body = stream.read(65537)
     except FileNotFoundError:
@@ -163,7 +163,7 @@ def _unique(entries: dict[str, Entry], key: str, new: Entry, distinct: list[str]
     for name, other in entries.items():
         if key == name or not other.active(new.updated):
             continue
-        if new.rule.casefold() == other.rule.casefold():
+        if new.rule == other.rule:
             raise Refused(f"Already recorded under {name} r{other.revision}.")
         if terms and _terms(other.rule) == terms and name not in (distinct or []):
             raise Refused(f"Compare {name} r{other.revision}. If meaning differs use --distinct-from {name}.")
@@ -300,7 +300,11 @@ def _show(ctx: GitContext, args: argparse.Namespace) -> None:
 
 def _retired(ctx: GitContext) -> None:
     now = time.time()
-    hidden = bool(owner(ctx))
+    try:
+        hidden = bool(owner(ctx))
+    except (OSError, ValueError):
+        print("Project protocol unavailable. Listing personal keys for erasure only.", file=sys.stderr)
+        hidden = True
     for key, row in _read(ctx).items():
         if row.rule and (hidden or not row.active(now)):
             print(f"{key} r{row.revision}")
