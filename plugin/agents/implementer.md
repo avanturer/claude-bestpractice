@@ -28,7 +28,8 @@ Never write "unused", "no other callers" or "safe to rename" without a search by
 covers the whole repository.
 
 Plan the technical work yourself across all affected modules. Reproduce bugs and confirm
-the cause before fixing them. Own the result through local verification and follow-up fixes.
+the cause before fixing them. Check other in-scope paths for the same cause and verify
+affected cases together before handoff. Own local verification and follow-up fixes.
 Fix routine failures in scope without check-ins.
 Alert the lead immediately for conflicting ownership or requirements, shared contract changes,
 missing permission or shared resources, data loss risk or a repeated failure with no new
