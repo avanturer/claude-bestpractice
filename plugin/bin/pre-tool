@@ -2235,7 +2235,7 @@ def main() -> None:
     try:
         judge(last, RULES, said)
     except hookio.NotApplicable:
-        # A trailing scratch file carries no approval. Earlier writes still have context.
+        # A trailing scratch file or disabled project gets no approval. Earlier writes still have context.
         if said is not None and hookio.codex() and said.event.event_name == "PreToolUse":
             context = _write_context(said)
             if context:
@@ -2300,10 +2300,9 @@ def switched_off(call: Call) -> None:
     # the founder's: `config.json` is refused to sessions, and the settings write that flips the
     # other is refused below while this is on.
     if not config.enforcing(ctx)[0]:
-        # SILENT, not approved. Approving would still be this plugin deciding something —
-        # it suppresses the permission prompt the founder would otherwise have seen — and a
-        # switched-off gate has no business having an opinion either way.
-        hookio.emit_silent()
+        # Stand down for this write alone. The shared boundary leaves permissions to
+        # the host and keeps any earlier context from enabled projects in this patch.
+        raise hookio.NotApplicable
 
 
 def one_pull_request_read(call: Call) -> None:
@@ -3579,6 +3578,15 @@ def claim_and_note(call: Call) -> None:
 def _write_context(call: Call) -> str:
     noted = list(call.noted)
     for root, targets in call.rule_targets.items():
+        # A patch launched inside one repository can also write to another. Only
+        # the session's project has passed switched_off on this call.
+        if root != call.ctx.worktree_root:
+            try:
+                if not config.enforcing(gitctx.resolve(root))[0]:
+                    continue
+            except (GitError, OSError, subprocess.TimeoutExpired):
+                # Without a readable checkout we cannot establish its opt-in state.
+                continue
         paths = rulescope.project_rules_for(root, targets)
         if paths:
             noted.append("vibecode-bestway: project rules for this write: " + ", ".join(paths))

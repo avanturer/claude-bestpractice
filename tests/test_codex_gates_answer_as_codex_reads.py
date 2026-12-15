@@ -134,6 +134,25 @@ class CodexCase(GateCase):
 
 
 class TestScopedRulesOnCodex(CodexCase):
+    def test_an_opted_out_project_neither_contributes_nor_hides_a_rule(self) -> None:
+        self.write(".claude/rules/design.md", '---\npaths: ["app/**"]\n---\n')
+        other = make_repo(self.tmp, "other", relax_git_policy=True)
+        (other / ".claude/rules").mkdir()
+        (other / ".claude/rules/private.md").write_text('---\npaths: ["app/**"]\n---\n')
+        (other / ".claude/vibecode-bestway/config.json").write_text('{"enabled": false}')
+        active = (f"*** Add File: {self.repo / 'app/a.py'}", "+a = 1")
+        disabled = (f"*** Add File: {other / 'app/b.py'}", "+b = 2")
+        for cwd in (self.repo, self.tmp):
+            with mock.patch.object(self, "repo", cwd), mock.patch.dict(os.environ):
+                os.environ.pop("CLAUDE_PROJECT_DIR", None)
+                for first, last in ((active, disabled), (disabled, active)):
+                    with self.subTest(cwd=cwd, last=last[0]):
+                        proc = self.patch(*first, *last)
+                        self.assert_let_through(proc)
+                        self.assertIsNone(self.hook_decision(proc))
+                        self.assertEqual(1, proc.stdout.count("design.md"))
+                        self.assertNotIn("private.md", proc.stdout)
+
     def test_scratch_file_before_or_after_a_project_edit_keeps_its_rule(self) -> None:
         page = self.write("app/home.tsx", "export {}\n")
         self.write(".claude/rules/design.md", '---\npaths: ["app/**"]\n---\n')
