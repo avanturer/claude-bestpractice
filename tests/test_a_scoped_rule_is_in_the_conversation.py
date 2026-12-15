@@ -78,6 +78,16 @@ class ScopeCase(RepoCase):
 
 
 class TestReadingTheScope(unittest.TestCase):
+    def test_yaml_comments_end_outside_the_glob(self) -> None:
+        cases = ('paths:\n  - "old/**" # all old files',
+                 'paths: # listed below\n  - old/** # all old files',
+                 'paths: ["old/**"] # all old files')
+        for line in cases:
+            with self.subTest(line=line):
+                self.assertEqual(("old/**",), rulescope.field(f"---\n{line}\n---\n", "paths"))
+        literal = "---\npaths:\n  - 'a # b/**' # files\n  - c#d/**\n---\n"
+        self.assertEqual(("a # b/**", "c#d/**"), rulescope.field(literal, "paths"))
+
     def test_the_three_spellings_rule_files_use(self) -> None:
         self.assertEqual(("mobile/**", "landing/*.{ts,tsx}"), rulescope.field(DESIGN, "paths"))
         self.assertEqual(("mobile/app.json",), rulescope.field(RELEASING, "paths"))

@@ -20,9 +20,11 @@ from __future__ import annotations
 
 import os
 import shlex
+from pathlib import Path
 from typing import Any
 
 TOOL = "apply_patch"
+SOURCE = "vibecode_bestway_patch_source"
 
 _BEGIN, _END = "*** Begin Patch", "*** End Patch"
 _ADD, _UPDATE, _DELETE, _MOVE = "*** Add File: ", "*** Update File: ", "*** Delete File: ", "*** Move to: "
@@ -41,7 +43,8 @@ def as_writes(raw: dict[str, Any]) -> list[dict[str, Any]] | None:
     read = parse(text)
     if read is None:
         return [{**raw, "tool_name": "Bash", "tool_input": {"command": _written_whole(text, cwd)}}]
-    return [{**raw, "tool_name": tool, "tool_input": made} for tool, made in _as_claudes(read, cwd)]
+    return [{**raw, "tool_name": tool, "tool_input": made, SOURCE: source}
+            for tool, made, source in _as_claudes(read, cwd)]
 
 
 def parse(text: str) -> list[tuple[str, str, str, str]] | None:
@@ -116,12 +119,14 @@ def _lines(added: list[str]) -> str:
 
 def _as_claudes(hunks: list[tuple[str, str, str, str]], cwd: str):
     for verb, path, moved, content in hunks:
+        # Keep the departing name beside the synthetic command. No shell runs it.
         if verb == "delete":
-            yield "Bash", {"command": "rm -- " + shlex.quote(path)}
+            yield "Bash", {"command": "rm -- " + shlex.quote(path)}, Path(path)
             continue
         if moved:
-            yield "Bash", {"command": "mv -- " + " ".join(shlex.quote(end) for end in (path, moved))}
-        yield "Write", {"file_path": _placed(cwd, moved or path), "content": content}
+            command = "mv -- " + " ".join(shlex.quote(end) for end in (path, moved))
+            yield "Bash", {"command": command}, Path(path)
+        yield "Write", {"file_path": _placed(cwd, moved or path), "content": content}, None
 
 
 def _placed(cwd: str, path: str) -> str:

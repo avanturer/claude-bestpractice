@@ -113,7 +113,8 @@ class CodexCase(GateCase):
 
     def codex(self, gate: str, fixture: str, **changed) -> subprocess.CompletedProcess:
         payload = json.loads((FIXTURES / fixture).read_text(encoding="utf-8"))
-        payload.update(cwd=str(self.repo), transcript_path=str(self.tmp / "rollout.jsonl"), **changed)
+        payload.update(cwd=str(self.repo), transcript_path=str(self.tmp / "rollout.jsonl"))
+        payload.update(changed)
         return subprocess.run([sys.executable, str(BIN / gate), "--host=codex"],
                               input=json.dumps(payload), capture_output=True, text=True,
                               cwd=str(self.repo), timeout=180, check=False)
@@ -134,6 +135,41 @@ class CodexCase(GateCase):
 
 
 class TestScopedRulesOnCodex(CodexCase):
+    def test_windows_patch_names_both_ends_of_a_move_and_a_deletion(self) -> None:
+        self.write("old/a.py", "a = 1\n")
+        self.write("drop/b.py", "b = 2\n")
+        for directory in ("old", "new", "drop"):
+            self.write(f".claude/rules/{directory}.md", f'---\npaths: ["{directory}/**"]\n---\n')
+        text = ("*** Begin Patch\n*** Update File: old/a.py\n*** Move to: new/a.py\n@@\n"
+                "-a = 1\n+a = 2\n*** Delete File: drop/b.py\n*** End Patch")
+        proc = self.codex("pre-tool", "PreToolUse.apply_patch.json", tool_input={"command": text},
+                          transcript_path=r"C:\Users\Test\.codex\rollout.jsonl")
+        self.assert_let_through(proc)
+        for directory in ("old", "new", "drop"):
+            self.assertEqual(1, proc.stdout.count(directory + ".md"), proc.stdout)
+
+    def test_windows_patch_deleting_from_outside_git_finds_the_project(self) -> None:
+        page = self.write("drop/b.py", "b = 2\n")
+        self.write(".claude/rules/drop.md", '---\npaths: ["drop/**"]\n---\n')
+        text = f"*** Begin Patch\n*** Delete File: {page}\n*** End Patch"
+        with mock.patch.object(self, "repo", self.tmp), mock.patch.dict(os.environ):
+            os.environ.pop("CLAUDE_PROJECT_DIR", None)
+            proc = self.codex("pre-tool", "PreToolUse.apply_patch.json", tool_input={"command": text},
+                              transcript_path=r"C:\Users\Test\.codex\rollout.jsonl")
+        self.assert_let_through(proc)
+        self.assertIn("drop.md", proc.stdout)
+
+    def test_a_departing_link_is_scoped_by_its_name(self) -> None:
+        target = self.write("old/a.py", "a = 1\n")
+        (self.repo / "linked").mkdir()
+        (self.repo / "linked/gone.py").symlink_to(target)
+        self.write(".claude/rules/link.md", '---\npaths: ["linked/**"]\n---\n')
+        self.write(".claude/rules/old.md", '---\npaths: ["old/**"]\n---\n')
+        proc = self.patch("*** Delete File: linked/gone.py")
+        self.assert_let_through(proc)
+        self.assertIn("link.md", proc.stdout)
+        self.assertNotIn("old.md", proc.stdout)
+
     def test_an_opted_out_project_neither_contributes_nor_hides_a_rule(self) -> None:
         self.write(".claude/rules/design.md", '---\npaths: ["app/**"]\n---\n')
         other = make_repo(self.tmp, "other", relax_git_policy=True)
