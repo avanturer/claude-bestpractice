@@ -83,8 +83,19 @@ class TestACodexMainSessionStartsAsTheOrchestrator(CodexCase):
                 policy = " ".join(instructions.lower().replace("`", "").split())
                 with self.subTest(route="direct"):
                     self.assertRegex(policy, r"dedicated chat[^.]*implement [^.]*yourself[^.]*isolated tree")
+                    self.assertIn("keep fixes with the same owner", policy)
                 with self.subTest(route="isolated"):
                     self.assertRegex(policy, r"other outcomes[^.]*delegate[^.]*vibecode-bestway:implementer")
+                    self.assertRegex(policy, r"preserve unrelated work[^.]*delegate")
+                    self.assertRegex(policy, r"separate owner by user or project request[^.]*delegate")
+                with self.subTest(route="handoff"):
+                    self.assertRegex(policy, r"brief [^.]*exact base")
+                    self.assertIn("owner verifies the base before edits", policy)
+                    self.assertIn("await commit and concise evidence", policy)
+                    self.assertIn("integrate without copying patches or repeating local work", policy)
+                with self.subTest(route="solo"):
+                    self.assertIn("skip agents on explicit solo requests", policy)
+                    self.assertIn("keep mandatory checks and gates", policy)
                 with self.subTest(route="review"):
                     self.assertRegex(
                         policy, r"behaviour changes[^.]*fresh [^.]*vibecode-bestway:independent-reviewer"
