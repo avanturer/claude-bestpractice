@@ -1,4 +1,4 @@
-# managed by vibecode-bestway 4.6.2; generated from plugin/agents/implementer.md
+# managed by vibecode-bestway 4.6.3; generated from plugin/agents/implementer.md
 name = "implementer"
 description = "Plans, implements and verifies one outcome across modules."
 model = "gpt-6.3-astra"

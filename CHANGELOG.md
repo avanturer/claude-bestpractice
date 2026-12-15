@@ -1,5 +1,9 @@
 # Changelog
 
+## v4.6.3
+
+- Codex returns to model defaults once when the user configuration sets a 1,000,000-token window and a 600,000-token compaction threshold together. Later edits and other combinations stay intact. Claude Code behavior is unchanged.
+
 ## v4.6.2
 
 - Related edits could trigger separate handoffs and reviews before one outcome was ready. Both hosts now group edits by outcome and ask the owner to check affected paths for the same cause before handoff. Independent review covers the completed outcome. Required checks and follow-up reviews still apply.
