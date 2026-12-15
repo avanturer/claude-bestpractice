@@ -1,5 +1,12 @@
 # Changelog
 
+## v4.6.4
+
+- Choose an owner before reading implementation details. A backlog alone leaves the
+  current outcome with the lead. Send bulk local searches to the read-only explorer
+  and reserve the web researcher for web sources. Check a stable revision and resume
+  the same Codex operation on timeout.
+
 ## v4.6.2
 
 - Related edits could trigger separate handoffs and reviews before one outcome was ready. Both hosts now group edits by outcome and ask the owner to check affected paths for the same cause before handoff. Independent review covers the completed outcome. Required checks and follow-up reviews still apply.

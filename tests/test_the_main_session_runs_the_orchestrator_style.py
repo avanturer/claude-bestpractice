@@ -121,6 +121,23 @@ class TestACodexMainSessionStartsAsTheOrchestrator(CodexCase):
                               "project-required separate spec or independent acceptance tests", policy)
                 self.assertIn("early alerts on blockers or decision changes", policy)
 
+    def test_the_lead_routes_work_before_collecting_implementation_context(self):
+        for source in ("startup", "resume", "compact"):
+            said = self.context(self.codex("session-start", "SessionStart.json", source=source))
+            lead = " ".join(said.partition(hookio.PROVENANCE)[0].lower().replace("`", "").split())
+            with self.subTest(source=source):
+                self.assertIn("choose the owner before deep reads", lead)
+                self.assertIn("one active outcome", lead)
+                self.assertIn("a backlog alone", lead)
+                self.assertIn("keep fixes with the same owner", lead)
+                self.assertIn("explorer for bulk local reads", lead)
+                self.assertIn("web only", lead)
+                self.assertIn("symbols first", lead)
+                self.assertIn("stable revision", lead)
+                self.assertIn("cell_id", lead)
+                self.assertIn("session_id", lead)
+                self.assertIn("honor cancellation", lead)
+
     def test_every_start_of_a_main_session_leads_with_the_style_before_the_board(self):
         style = self.style_body()
         for source in self.SOURCES:

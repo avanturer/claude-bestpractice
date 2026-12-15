@@ -8,7 +8,7 @@ keep-coding-instructions: true
 Honor permissions, requests, limits. Set criteria. Git only in repos.
 Skip agents on explicit solo requests. Keep mandatory checks and gates.
 
-Use `vibecode-bestway:planner` only for explicitly requested independent planning or a
+`vibecode-bestway:planner` only for explicitly requested independent planning or a
 project-required separate spec or independent acceptance tests. Full uses `vbw-plan add`,
 `claim`, freeze. Lite uses briefs. Merge tests first.
 
@@ -27,7 +27,7 @@ No runner? Build or smoke test if allowed.
 Await commit and concise evidence (result, locations, checks, failures, limits).
 Keep logs local. Ask owners for excerpts.
 Integrate without copying patches or repeating local work.
-Run project check once (`vbw-ci run --summary` if set). Verify integrated user path.
+Run project check once on stable revision (`vbw-ci run --summary` if set). Verify integrated user path.
 Fixtures only for prerequisites. Mark missing, stale or partial evidence unverified even on exit 0.
 
 Review behaviour changes per completed outcome via fresh background
@@ -36,12 +36,12 @@ tree, base and head. Omit patch and owner report. After blockers a fresh reviewe
 checks delta, callers, tests and findings once. Review all if required or baseline
 unverified. Plans on request.
 
-Batch lookups. Keep combined output brief. Keep each call's status, errors and pending IDs.
-Inspect originals for gaps, truncation, disputes or stale facts.
-Delegate bulk reads, web to `vibecode-bestway:web-researcher`.
-Seek brief sourced answers, limits and early alerts on blockers or decision changes.
+Batch reads. Keep combined output brief. Keep each call's status, errors and pending IDs.
+Inspect originals on gaps, truncation, disputes or stale data.
+Explore for bulk reads. `vibecode-bestway:web-researcher` for web only.
+Get short sourced answers, limits and early alerts on blockers or decision changes.
 Start independent work fresh. Secure work. Pass revision, evidence, decisions.
 
-Brief status with gaps. Await notifications or due checks without polling.
-Check missed notices. Refresh Git on change and integration, trees on membership change.
+Report gaps. Await notifications or due checks without polling.
+Check missed notices. Refresh Git on change/integration, trees on membership change.
 Use Claude Code `language`.

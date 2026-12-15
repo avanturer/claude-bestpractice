@@ -4,7 +4,7 @@
 
 **Memory, coordination and enforcement for building products with several Claude Code sessions at once.**
 
-[![version](https://img.shields.io/badge/version-4.6.2-black)](https://github.com/avanturer/vibecode-bestway/releases)
+[![version](https://img.shields.io/badge/version-4.6.4-black)](https://github.com/avanturer/vibecode-bestway/releases)
 [![python](https://img.shields.io/badge/python-3.10%2B-blue)](#requirements)
 [![dependencies](https://img.shields.io/badge/dependencies-none-blue)](#requirements)
 [![license](https://img.shields.io/badge/license-MIT-lightgrey)](LICENSE)
@@ -700,6 +700,11 @@ in both profiles. In a chat dedicated to one outcome, the lead implements it in 
 isolated tree. One owner keeps the technical plan, reproduction, diagnosis, failing test,
 fixes, checks and commit across modules and follow-ups.
 
+Choose the owner before deep reading. A project backlog or a long chat alone
+doesn't require another implementer. For example, a route, its map and a fix after
+review can belong to one playable scenario. Keep them with the same owner.
+Reassess ownership when starting a different independently accepted result.
+
 A lead coordinating other outcomes or preserving unrelated work delegates each result
 to one isolated implementer. The same applies when the user or project requires a
 separate implementer. Split only when results can be delivered and accepted independently
@@ -715,6 +720,12 @@ only for disputed or stale evidence or required verification.
 Use the planner for explicitly requested independent planning or when the project requires
 a separate spec or independent acceptance tests. A filename or an unknown bug cause alone
 doesn't start a planner. Risk still matters for review.
+
+Look up symbols first and expand only relevant sections. Use Explore (`explorer`
+in Codex) for independent bulk local reading and the web researcher for web sources.
+Prefer one local script for predictable steps. Keep failures visible and wait for
+completion or the next required check. Run the full project check on a stable
+revision. Changed inputs invalidate earlier evidence.
 
 Researchers report blockers and evidence that changes a decision early. They return a short
 answer with sources and limits. Follow-ups go back to the author while their context helps.
