@@ -2762,13 +2762,11 @@ def _judge_its_blockers(call: Call, command: str, number: int, here, gated: dict
     # pipeline and every gate below this line still has its say.
     if pullrequest.about_this_repository(ctx, event.tool_name, ti, command):
             call.pr_vouch = vouch.MERGE
-    # `here.branch` is the obligation's: `gated_by` resolves it by the branch checked out where the
-    # merge runs, so only that branch's merge reaches this line (#135). The baseline is read now
-    # because `gh pr merge --delete-branch` removes the branch and its checkout.
-    # The cards that claimed this work are closed by its delivery, unasked (decision 0011).
-    head = pr_branch or here.branch
-    merge.update(branch=here.branch, head=head, base=base,
-                 delivered=pullrequest.delivered_paths(here, base, head),
+    # Keep the selected PR through PostToolUse. Its local branch can already
+    # carry a different PR. Read the pushed commit before --delete-branch.
+    pushed = mergecheck.head_of(here, gated, pr_branch)
+    merge.update(branch=gated["branch"], head=pr_branch, base=base,
+                 delivered=pullrequest.delivered_paths(here, base, pushed) if pushed else [],
                  queued=pullrequest.queues(event.tool_name, command))
 
 

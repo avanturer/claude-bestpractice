@@ -95,7 +95,9 @@ class TestTheCheckoutForANumber(PushedCase):
         git(["worktree", "add", "-q", str(main), "main"], self.repo)
         self.accept()
         result = self.ran("Bash", {"command": "gh pr merge 1135 --merge"}, cwd=str(main))
-        self.assertNotIn("loses data", self.reason(result))
+        self.assertNotEqual("deny", self.decision(result), self.reason(result))
+        self.assertEqual(pullrequest.MERGED, self.record(HEAD)["state"])
+        self.assertEqual(pullrequest.OPEN, self.record(LOCAL)["state"])
         self.assertNotIn(pullrequest.REFUSED, self.record(LOCAL))
 
 
