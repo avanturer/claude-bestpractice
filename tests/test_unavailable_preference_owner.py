@@ -27,15 +27,15 @@ class TestUnknownOwner(shared.RepoCase):
         preferences.change(ctx, "old", 0, "hidden personal rule", pin=True)
         owner = self.write(preferences.OWNER, "Use project memory")
         before = preferences.path(ctx).read_bytes()
-        original = os.stat
+        # Python 3.10 keeps the original os.stat in a pathlib accessor.
+        original = Path.stat
 
-        def denied(file: Path | str | int, *, dir_fd: int | None = None,
-                   follow_symlinks: bool = True) -> os.stat_result:
-            if str(file) == str(owner):
+        def denied(file: Path, *, follow_symlinks: bool = True) -> os.stat_result:
+            if file == owner:
                 raise PermissionError("private")
-            return original(file, dir_fd=dir_fd, follow_symlinks=follow_symlinks)
+            return original(file, follow_symlinks=follow_symlinks)
 
-        with mock.patch.object(os, "stat", denied):
+        with mock.patch.object(Path, "stat", denied):
             self.assertIn("unavailable", preferences.start(ctx))
             with self.assertRaises((OSError, ValueError)):
                 preferences.change(ctx, "second", 0, "second rule")
