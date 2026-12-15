@@ -1,5 +1,17 @@
 # Changelog
 
+## v4.4.0
+
+- Active chats in Claude Code and Codex now check for releases in the background on startup and user prompts, at most once every 15 minutes across chats. The default installer clone fast-forwards only on a clean main tracking the official repository. Open chats use updated gates on their next call. Instructions already loaded by the host wait for a reload or new chat.
+- Codex refreshes the launcher and managed agent roles from the new installed copy. Git marketplaces use Codex's own upgrade. A local install receives a new version only when enabled.
+- Claude Code and Codex keep implementation with the lead in a chat dedicated to one outcome. Leads coordinating other work, preserving unrelated changes or required to delegate use one isolated implementer per outcome. Both profiles keep independent behaviour review and verification.
+- An agent could start at a newer remote commit than its lead. Both hosts now keep the linked parent worktree's selected commit, including detached HEAD. Main checkout refresh and Lite snapshots are unchanged.
+- Separate planning runs only on explicit request for independent planning or when the project requires a separate spec or independent acceptance tests. The lead answers status from current evidence and follows up on research gaps with the author.
+- Codex now receives the shared lead instructions outside Git at startup, on resume and after compaction. No repository state is created there.
+- Claude Code auto mode can return a review through `SubagentHandback`. The merge check now counts the independent reviewer's report for the diff it names, so a placeholder no longer forces another review (#561).
+- The README records the 15 December 2026 check of Codex 0.177.4 and Claude Code 2.1.347.
+- The release replay test disables automatic Git maintenance in its temporary repository so a lock cannot disappear during the copy (#555).
+
 ## v4.1.0
 
 - `vbw spend --codex` breaks down requests, cached and uncached input tokens and output tokens by role and model. It counts compactions and agent follow-up turns across the whole report. Select a project, a thread with its agents or all projects, and narrow the time range with `--between`.

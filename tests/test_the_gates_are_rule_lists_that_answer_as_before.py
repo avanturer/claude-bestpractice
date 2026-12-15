@@ -484,7 +484,9 @@ class World:
             folder.mkdir(parents=True)
         self.repo.mkdir()
         for args in (["init", "-q", "-b", "main"], ["config", "user.email", "replay@vibecode-bestway"],
-                     ["config", "user.name", "replay"], ["config", "commit.gpgsign", "false"]):
+                     ["config", "user.name", "replay"], ["config", "commit.gpgsign", "false"],
+                     # Keep the seed commit's maintenance.lock from racing put_back's copy.
+                     ["config", "maintenance.auto", "false"]):
             git(args, self.repo)
         (self.repo / "README.md").write_text("seed\n", encoding="utf-8")
         (self.repo / "app.py").write_text("x = 0\n", encoding="utf-8")

@@ -32,7 +32,7 @@ from vibecode_bestway import hostos  # noqa: E402
 
 _upgrade.handover(Path(__file__))
 
-from vibecode_bestway import config, founder, hookio, limits, pullrequest, redact, sessions  # noqa: E402
+from vibecode_bestway import config, founder, hookio, limits, pullrequest, redact, selfupdate, sessions  # noqa: E402
 from vibecode_bestway.founder import strip_envelopes  # noqa: E402
 from vibecode_bestway.gitctx import resolve  # noqa: E402
 from vibecode_bestway.statements import (  # noqa: E402
@@ -86,11 +86,19 @@ def extract_paths(text: str, root: Path) -> list[str]:
     return sorted(set(found))
 
 
-def main() -> None:
+def _prompt():
     # Placed as pre-tool places a call: the founder's `+merge`, typed while the shell stood
     # outside the repository, was dropped here and refused there.
     event = hookio.placed(hookio.read_event())
-    ctx = hookio.repo(event.place)
+    try:
+        return event, hookio.repo(event.place)
+    except hookio.NotApplicable:
+        selfupdate.activity()
+        raise
+
+
+def main() -> None:
+    event, ctx = _prompt()
 
     # Claude Code's `/goal` arrives as typed. Its condition is the instruction and the
     # command is not; `/goal clear` and `/goal` alone instruct nothing and change nothing.
@@ -209,6 +217,9 @@ def main() -> None:
         _keep_the_words(ctx, event, redact.scrub(redact.strip_control(
             strip_envelopes(event.prompt or "").strip())))
     limits.record_under_codex(ctx, event.transcript_path)
+    # Record the user's words before starting any background work.
+    if event.prompt:
+        selfupdate.activity(ctx)
     hookio.emit_silent()
 
 

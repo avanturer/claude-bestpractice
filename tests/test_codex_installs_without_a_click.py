@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import json
 import os
+import shutil
 import subprocess
 import sys
 import tempfile
@@ -308,6 +309,46 @@ class TestASessionStartRunsItDetachedOncePerVersion(CodexInstallCase):
         self.assertIn("codex: plugin add", first)
         self.assertEqual("", second)
 
+    def test_a_version_change_after_native_removal_does_not_install_again(self):
+        codexinstall.run([self.root], home=self.home, origin="avanturer/vibecode-bestway")
+        codexinstall._record(self.home, version="3.7.0")
+        self.check_native_removal()
+
+    def test_native_removal_after_a_legacy_add_with_failed_trust_stays_removed(self):
+        with mock.patch.object(codextrust, "trust", return_value={"ok": False, "hooks": [], "said": "failed"}):
+            codexinstall.run([self.root], home=self.home, origin="avanturer/vibecode-bestway")
+        path = self.codex_home / codexinstall.STATE
+        legacy = json.loads(path.read_text())
+        legacy.pop("installed")
+        path.write_text(json.dumps({**legacy, "version": "4.2.0"}))
+        self.check_native_removal()
+
+    def check_native_removal(self):
+        subprocess.run(["codex", "plugin", "remove", codexinstall.PLUGIN_ID, "--json"],
+                       check=True, capture_output=True, timeout=15)
+        settings = self.config()
+        start = self.start()
+        if start.called:
+            subprocess.run(start.call_args.args[0], check=True, env={**os.environ, "HOME": str(self.home)},
+                           capture_output=True, timeout=20)
+        self.assertNotIn(codextrust.project_key(self.repo), self.config().get("projects", {}))
+        self.assertEqual([], json.loads((self.bin / "installed.json").read_text()))
+        self.assertEqual(settings, self.config())
+
+    def test_startup_repairs_hooks_without_granting_a_new_project_trust(self):
+        codexinstall.run([self.root], home=self.home, origin="avanturer/vibecode-bestway")
+        codexinstall._record(self.home, version="3.7.0")
+        fake = self.bin / "codex"
+        fake.write_text(fake.read_text().replace("3.7.0", codexinstall.__version__))
+        old = self.config()
+        del old["hooks"]
+        self.config(old)
+        start = self.start()
+        subprocess.run(start.call_args.args[0], check=True, env={**os.environ, "HOME": str(self.home)},
+                       capture_output=True, timeout=20)
+        self.assertIn(HOOK_KEY, self.config()["hooks"]["state"])
+        self.assertEqual(old["projects"], self.config()["projects"])
+
 
 class TestAKeyPutBackIsSaidAtTheNextStart(CodexCase):
     """Card 0312, live 13.12: a hand edit of approval_policy was written back and the line saying so
@@ -460,7 +501,104 @@ class TestTheSelfUpdateBringsTheNewVersionIntoCodexTrusted(CodexInstallCase):
     def trusted(self) -> dict:
         return self.config().get("hooks", {}).get("state", {}).get(HOOK_KEY, {})
 
+    def test_an_explicit_opt_out_or_removal_in_codex_stays_put(self):
+        config = self.codex_home / "config.toml"
+        for setting in ('[marketplaces.vibecode-bestway]\nauto_update = false',
+                        '[marketplaces.vibecode-bestway]\nref = "v3.7.0"',
+                        '[plugins."vibecode-bestway@vibecode-bestway"]\nenabled = false'):
+            config.write_text(setting)
+            before = len(self.calls())
+            selfupdate.run([self.repo], self.home)
+            self.assertEqual([], self.calls()[before:])
+        config.unlink()
+        (self.bin / "installed.json").write_text("[]")
+        selfupdate.run([self.repo], self.home)
+        self.assertEqual([], json.loads((self.bin / "installed.json").read_text()))
+
+    def test_a_local_refresh_cannot_undo_changes_made_while_fetching(self):
+        clone = self.home / ".vibecode-bestway"
+        manifest = clone / "plugin" / ".codex-plugin" / "plugin.json"
+        manifest.parent.mkdir(parents=True)
+        manifest.write_text(json.dumps({"version": "3.8.0"}))
+        config = self.codex_home / "config.toml"
+        local = f'[marketplaces.vibecode-bestway]\nsource_type = "local"\nsource = "{clone}"\n'
+        for changed in (local + "auto_update = false", local + 'ref = "v3.7.0"',
+                        local + f'[plugins."{codexinstall.PLUGIN_ID}"]\nenabled = false',
+                        local.replace(str(clone), str(self.root / "other")), None):
+            with self.subTest(changed=changed):
+                config.write_text(local)
+                (self.bin / "cache.txt").write_text("3.7.0")
+
+                def refresh():
+                    if changed is None:
+                        subprocess.run(["codex", "plugin", "remove", codexinstall.PLUGIN_ID, "--json"],
+                                       check=True, capture_output=True, timeout=15)
+                    else:
+                        config.write_text(changed)
+                    return True
+
+                codexinstall.update([self.repo], self.home, refresh)
+                self.assertEqual("3.7.0", (self.bin / "cache.txt").read_text())
+        self.assertEqual([], json.loads((self.bin / "installed.json").read_text()))
+
+    def test_a_native_git_upgrade_uses_the_new_roles_and_launcher_without_new_project_trust(self):
+        config = self.codex_home / "config.toml"
+        config.write_text('[marketplaces.vibecode-bestway]\nsource_type = "git"\n'
+                          'source = "https://github.com/avanturer/vibecode-bestway.git"\n')
+        cache = self.codex_home / "plugins" / "cache" / "vibecode-bestway" / "vibecode-bestway"
+        new = self.bin / "release"
+        shutil.copytree(REPO_ROOT / "plugin", new, ignore=shutil.ignore_patterns("__pycache__"))
+        template = new / "hooks" / "codex.json"
+        hooks = json.loads(template.read_text())
+        hooks["hooks"]["UserPromptSubmit"][0]["hooks"][0]["timeout"] = 22
+        template.write_text(json.dumps(hooks))
+        role = new / "codex" / "agents" / "planner.toml"
+        launcher = new / "codex" / "codex-gate"
+        for path in (role, launcher):
+            with path.open("a") as out:
+                out.write("\n# new release\n")
+        fake = self.bin / "codex"
+        fake.write_text(fake.read_text().replace('print(json.dumps({"upgradedRoots"',
+                        f'import shutil\n    shutil.copytree(here / "release", {str(cache / "3.8.0")!r}, dirs_exist_ok=True)\n'
+                        '    print(json.dumps({"upgradedRoots"').replace(
+                            '"version": "3.7.0", "enabled"', '"version": text("cache.txt"), "enabled"'))
+        before = len(self.calls())
+        original = self.config()
+        with mock.patch.object(codexinstall, "copy_agents", side_effect=OSError("interrupted")):
+            selfupdate.run([self.root], self.home)
+        self.assertNotEqual(role.read_bytes(), (self.agents / "planner.toml").read_bytes())
+        selfupdate.run([self.root], self.home)
+        self.assertEqual(role.read_bytes(), (self.agents / "planner.toml").read_bytes())
+        self.assertEqual(launcher.read_bytes(), codexinstall.launcher(self.home).read_bytes())
+        self.assertEqual(original, self.config())
+        self.assertFalse(any(args[:2] == ["plugin", "add"] for args in self.calls()[before:]))
+        which = subprocess.check_output([sys.executable, str(codexinstall.launcher(self.home)), "--which"],
+                                        text=True, timeout=15)
+        self.assertEqual(cache / "3.8.0", Path(which.strip()))
+        self.assertTrue(codexinstall.due(self.home, version="3.8.0"))
+
+    def test_disabling_the_claude_marketplace_leaves_codex_git_updates_on(self):
+        (self.codex_home / "config.toml").write_text(
+            '[marketplaces.vibecode-bestway]\nsource_type = "git"\n'
+            'source = "https://github.com/avanturer/vibecode-bestway.git"\n')
+        registry = self.home / selfupdate.INSTALLED
+        registry.parent.mkdir(parents=True)
+        registry.write_text(json.dumps({"plugins": {codexinstall.PLUGIN_ID: [{"scope": "user"}]}}))
+        (registry.parent / "known_marketplaces.json").write_text(json.dumps(
+            {"vibecode-bestway": {"autoUpdate": False}}))
+        with mock.patch.object(selfupdate.upgrade, "installed_copy", return_value=True), \
+                mock.patch.object(selfupdate.subprocess, "Popen") as start:
+            selfupdate.start([self.repo], self.home)
+        if start.called:
+            subprocess.run(start.call_args.args[0], check=True, capture_output=True, timeout=20,
+                           env={**os.environ, "HOME": str(self.home)})
+        self.assertEqual("3.8.0", (self.bin / "cache.txt").read_text())
+        self.assertFalse((self.root / "claude-calls").exists())
+
     def test_one_run_upgrades_the_marketplace_adds_the_new_version_and_trusts_it(self):
+        registry = self.home / selfupdate.INSTALLED
+        registry.parent.mkdir(parents=True)
+        registry.write_text(json.dumps({"plugins": {codexinstall.PLUGIN_ID: [{"scope": "user"}]}}))
         selfupdate.run([self.repo], self.home)
 
         cli = [call[:3] for call in self.calls() if call[0] == "plugin"]

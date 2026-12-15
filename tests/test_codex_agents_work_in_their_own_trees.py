@@ -61,6 +61,55 @@ class AgentCase(CodexCase):
                 if line.startswith("worktree ")][1:]
 
 
+class TestAnAgentsBase(AgentCase):
+    def setUp(self) -> None:
+        super().setUp()
+        self.base = git(["rev-parse", "HEAD"], self.repo)
+        self.newer = git(["commit-tree", "HEAD^{tree}", "-p", "HEAD", "-m", "remote work"], self.repo)
+        git(["update-ref", "refs/remotes/origin/main", self.newer], self.repo)
+
+    def check_children(self, expected: str, revision: str = "HEAD") -> None:
+        for host in ("Codex", "Claude Code"):
+            with self.subTest(host=host):
+                before = set(self.trees())
+                if host == "Codex":
+                    self.started("implementer")
+                else:
+                    made = self.run_hook(
+                        "worktree-create",
+                        {"session_id": "s1", "hook_event_name": "WorktreeCreate", "name": "agent-a1"},
+                    )
+                    self.assertEqual(0, made.returncode, made.stderr)
+                (child,) = set(self.trees()) - before
+                self.assertEqual(expected, git(["rev-parse", revision], child))
+                if revision == "HEAD^":
+                    self.assertEqual("pending", (child / "notes").read_text(encoding="utf-8"))
+
+    def test_a_main_checkout_still_refreshes(self):
+        self.check_children(self.newer)
+
+    def test_full_keeps_the_linked_branch(self):
+        parent = self.tmp / "parent"
+        git(["worktree", "add", "-b", "pinned", str(parent), self.base], self.repo)
+        self.repo = parent
+        self.check_children(self.base)
+
+    def detached_lite(self) -> None:
+        store.write_json(store.tier_b(self.ctx(), "profile.json"), {"profile": "lite"})
+        parent = self.tmp / "parent"
+        git(["worktree", "add", "--detach", str(parent), self.base], self.repo)
+        self.repo = parent
+
+    def test_lite_keeps_the_detached_commit(self):
+        self.detached_lite()
+        self.check_children(self.base)
+
+    def test_lite_carries_edits_on_the_detached_commit(self):
+        self.detached_lite()
+        self.write("notes", "pending")
+        self.check_children(self.base, "HEAD^")
+
+
 class TestAnImplementerWorksInATreeOfItsOwn(AgentCase):
     def test_its_start_makes_a_tree_and_its_brief_names_it(self):
         brief = self.started("implementer")
@@ -274,17 +323,37 @@ class TestACodexAgentIsBriefedInCodexTerms(AgentCase):
         self.assertNotIn(instruction, json.loads(proc.stdout)["hookSpecificOutput"]["additionalContext"])
 
 
-class TestClaudeCodeIsUnchanged(AgentCase):
-    def test_claude_codes_agent_brief_opens_as_it_did(self):
+class TestResearchBriefs(AgentCase):
+    def test_research_alerts_reach_both_hosts_before_repository_data(self):
+        for role in ("Explore", "vibecode-bestway:web-researcher", "explorer", "web-researcher"):
+            with self.subTest(role=role):
+                if role in ("explorer", "web-researcher"):
+                    said = self.started(role)
+                else:
+                    proc = self.run_hook("subagent-brief", {"session_id": "s1", "agent_id": "a1",
+                                                           "hook_event_name": "SubagentStart",
+                                                           "agent_type": role})
+                    self.assertEqual(0, proc.returncode, proc.stderr)
+                    said = json.loads(proc.stdout)["hookSpecificOutput"]["additionalContext"]
+                guidance = " ".join(said.partition(hookio.PROVENANCE)[0].lower().split())
+                self.assertIn("one concise conclusion with links or file locations and limits", guidance)
+                self.assertIn("flag blockers or facts that change the decision as soon as possible", guidance)
+
+
+class TestClaudeCodeKeepsItsOwnTools(AgentCase):
+    def test_claude_codes_agent_brief_opens_with_its_own_roles_and_git_rules(self):
         proc = self.run_hook("subagent-brief", {"session_id": "s1", "hook_event_name": "SubagentStart",
                                                 "agent_id": "a1", "agent_type": "Explore"})
         said = json.loads(proc.stdout)["hookSpecificOutput"]["additionalContext"]
-        self.assertTrue(said.startswith(
-            "Delegate only a question you cannot answer by reading: one agent per stream of work, "
-            "never several reading the same files; code is written by vibecode-bestway:implementer, "
-            "a search is Explore's.\nRun git as one plain command alone on its line, `git …` in your "
+        delegation, git_line = said.splitlines()[:2]
+        for term in ("vibecode-bestway:implementer", "Explore"):
+            self.assertIn(term, delegation)
+        for term in ("spawn_agent", "fork_turns", "`explorer`"):
+            self.assertNotIn(term, delegation)
+        self.assertEqual(git_line,
+            "Run git as one plain command alone on its line, `git …` in your "
             "tree: never after `cd … &&` or `;`, inside `$(…)`, a pipe or a loop, which Claude Code "
-            "refuses an isolated agent."), said[:600])
+            "refuses an isolated agent.")
 
     def test_claude_codes_spawn_of_a_plugin_role_is_not_refused(self):
         """Claude Code's `Agent` has no `fork_turns`: its spawn of a role goes as it did."""
