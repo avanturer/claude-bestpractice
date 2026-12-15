@@ -2,6 +2,8 @@
 
 ## v4.6.1
 
+- Upgrading from 4.5.0 also brings the changes tested locally in 4.6.0. Both hosts follow the project's memory protocol when present. Otherwise they can save explicit preferences locally for this clone. Codex also finds project rules when editing existing files.
+
 - Large batches could bury errors or unfinished calls in truncated output. Both hosts now ask the lead to keep the combined output brief, retain each call's status, errors and pending IDs, and check the original output when evidence is missing.
 
 ## v4.6.0
