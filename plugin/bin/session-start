@@ -427,9 +427,7 @@ STYLE = Path(__file__).resolve().parent.parent / "output-styles" / "orchestrator
 # What the style names that Codex spells otherwise: its agent roles, its agent tools, how a tree is
 # entered, no language setting. Constant: it is said outside the fence.
 CODEX_ADDENDUM = (
-    "On Codex choose the owner before deep reads. Default to the lead for one active outcome. "
-    "A backlog alone never needs an implementer. "
-    "Use `spawn_agent`, fork_turns `none`, unprefixed agent_type (`planner`, `implementer`, "
+    "On Codex use `spawn_agent`, fork_turns `none`, unprefixed agent_type (`planner`, `implementer`, "
     "`independent-reviewer`, `web-researcher`, `explorer`). "
     "Use `send_message` if active, `followup_task` if idle, legacy `send_input`. "
     "Use the tree as workdir. Symbols first, then relevant slices. Use `explorer` for bulk local reads. "

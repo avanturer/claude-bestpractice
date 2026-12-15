@@ -82,6 +82,11 @@ class TestACodexMainSessionStartsAsTheOrchestrator(CodexCase):
             with self.subTest(host=host):
                 policy = " ".join(instructions.lower().replace("`", "").split())
                 with self.subTest(route="direct"):
+                    self.assertIn("choose the owner before deep reads", policy)
+                    self.assertIn("one active outcome", policy)
+                    self.assertIn("a backlog alone", policy)
+                    self.assertIn("web only", policy)
+                    self.assertIn("stable revision", policy)
                     self.assertRegex(policy, r"dedicated chat[^.]*implement [^.]*yourself[^.]*isolated tree")
                     self.assertIn("keep fixes with the same owner", policy)
                 with self.subTest(route="isolated"):
@@ -121,19 +126,13 @@ class TestACodexMainSessionStartsAsTheOrchestrator(CodexCase):
                               "project-required separate spec or independent acceptance tests", policy)
                 self.assertIn("early alerts on blockers or decision changes", policy)
 
-    def test_the_lead_routes_work_before_collecting_implementation_context(self):
+    def test_codex_local_exploration_and_waits_survive_resume_and_compaction(self):
         for source in ("startup", "resume", "compact"):
             said = self.context(self.codex("session-start", "SessionStart.json", source=source))
             lead = " ".join(said.partition(hookio.PROVENANCE)[0].lower().replace("`", "").split())
             with self.subTest(source=source):
-                self.assertIn("choose the owner before deep reads", lead)
-                self.assertIn("one active outcome", lead)
-                self.assertIn("a backlog alone", lead)
-                self.assertIn("keep fixes with the same owner", lead)
                 self.assertIn("explorer for bulk local reads", lead)
-                self.assertIn("web only", lead)
                 self.assertIn("symbols first", lead)
-                self.assertIn("stable revision", lead)
                 self.assertIn("cell_id", lead)
                 self.assertIn("session_id", lead)
                 self.assertIn("honor cancellation", lead)
