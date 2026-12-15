@@ -1,5 +1,9 @@
 # Changelog
 
+## v4.6.1
+
+- Large batches could bury errors or unfinished calls in truncated output. Both hosts now ask the lead to keep the combined output brief, retain each call's status, errors and pending IDs, and check the original output when evidence is missing.
+
 ## v4.6.0
 
 - Both hosts locate the project's memory protocol. For repositories without one, the memory skill curates explicit clone-local preferences with revision checks, expiry, bounded recall and erasure.
