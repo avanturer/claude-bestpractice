@@ -54,14 +54,28 @@ class TestUnknownOwner(shared.RepoCase):
         self.call("forget", "old", "1", cwd=old)
         self.assertNotIn("hidden personal rule", preferences.path(self.ctx()).read_text())
 
-    def test_a_linked_tree_can_start_only_with_evidence_of_a_checkout(self) -> None:
+    def test_a_matching_filename_cannot_authorize_the_first_linked_save(self) -> None:
+        metadata = self.tmp / "metadata"
+        metadata.mkdir()
+        git(["init", "--separate-git-dir", str(metadata / ".git")], self.repo)
+        (metadata / "README.md").write_text("unrelated\n")
         old = self.sibling()
+        self.call("set", "old", "0", "--pin", body="hidden personal rule", cwd=old, ok=False)
+        self.write(preferences.OWNER, "Use project memory")
+        for codex in (True, False):
+            self.assertNotIn("hidden personal rule", self.start_as(codex, old, "resume"))
+        self.call("get", "old", cwd=old, ok=False)
+        self.call("set", "new", "0", body="second rule", cwd=old, ok=False)
+
+    def test_a_linked_tree_waits_for_the_first_enabled_main_start(self) -> None:
+        old = self.sibling()
+        self.configure(enabled=False)
+        self.start_as(True, self.repo, "startup")
+        self.configure(enabled=True)
+        self.call("set", "first", "0", body="first rule", cwd=old, ok=False)
+        self.start_as(False, self.repo, "startup")
         self.call("set", "first", "0", body="first rule", cwd=old)
         self.assertIn("first rule", self.call("get", "first"))
-        (self.repo / "README.md").unlink()
-        self.assertIn("first rule", self.call("get", "first", cwd=old))
-        (self.repo / ".claude/vibecode-bestway/config.json").unlink()
-        self.call("set", "new", "0", body="second rule", cwd=old, ok=False)
 
     def test_case_can_change_a_unit_or_path(self) -> None:
         self.call("set", "bits", "0", body="Limit 1 Mb")
