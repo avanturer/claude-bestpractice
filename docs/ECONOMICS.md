@@ -1,7 +1,34 @@
 # Economics
 
-The binding constraint on 3–8 parallel sessions is **not dollars**. It is a shared allowance and a
-prompt cache.
+Parallel sessions share an allowance. Count the main session and every agent to see what
+one completed task used.
+
+## Real City
+
+**Savings over solo work remain unproven.** These two runs covered different work before
+plugin 4.1.0. Neither had a matched solo run. The main session alone omits work it delegated.
+On one earlier task in another project, [decision 0198](../.claude/decisions/0198-the-plugin-forces-its-orchestrator-output-style-on-every-pro.md)
+recorded 4–6× as many tokens with agents as without them. That ratio applies to that task.
+
+Local usage records checked 2026-12-15. Totals include cache reads on every request.
+
+| Run (December 2026) | Main requests | Main tokens | Agent requests | Agent tokens | Total tokens | Of which cache reads |
+|---|---:|---:|---:|---:|---:|---:|
+| Codex 0.177.4, 13–14 | 3,858 | 797,262,399 | 8,452 | 712,296,374 | 1,509,558,773 | 1,488,338,816 |
+| Claude Code 2.1.346, 12–13 | 435 | 99,311,702 | 6,301 | 1,244,025,942 | 1,343,337,644 | 1,299,245,964 |
+
+The largest observed Codex thread ended at 10:51 UTC on 14 December. It had 183 agent
+threads, 107 follow-up turns and six compactions. Beyond cache reads it used 18,508,730
+uncached input and 2,711,227 output tokens. [`vbw spend --codex`](../README.md#measuring-codex-requests)
+excludes 175 automatic guardian requests here (16,916,231 tokens). For Claude Code, sum
+`context + out` over [`spend.turns`](../plugin/lib/vibecode_bestway/spend.py) for the main
+and subagent files. Token volume alone cannot establish cost.
+
+For a comparison, start the same task twice from the same commit with matching host,
+plugin, model, effort and initial cache conditions. Request solo work explicitly in one
+run. Require the same outcome and checks in both. Count each request through verification,
+including retries, reviews and every agent. Report cache reads, fresh input, cache writes
+where available and output separately. Flag incomplete logs and failed runs.
 
 ## 1. The prompt cache — the counterintuitive part
 
@@ -29,16 +56,15 @@ For a 1,000-token block, in base-input-equivalents:
 **Per-turn injection is the single most expensive mistake available to this plugin**, and it gets
 worse in exactly the long sessions this operating mode produces.
 
-**Rule:** all injection defaults to SessionStart. UserPromptSubmit injection is capped at 200 tokens
-and dropped above it, with the drop logged.
+Shared context loads at SessionStart. [`prompt-capture`](../plugin/bin/prompt-capture)
+records the task at UserPromptSubmit without injecting text on each turn.
 
-### The cache invariant
+### What enters the prompt
 
-> The plugin never touches the system-prompt layer.
-
-All plugin content is delivered via SessionStart `additionalContext`, UserPromptSubmit
-`additionalContext`, or a skill body — never via a system-prompt append, an output style, custom tool
-definitions, or an MCP server. Corollaries, each a lint or a hook:
+Claude Code includes the [Orchestrator style](../plugin/output-styles/orchestrator.md)
+in the main session's system prompt. Codex gets its body plus host instructions from
+[`session-start`](../plugin/bin/session-start). Descriptions, tool definitions and hook
+messages also use context. To preserve cache reuse during a session, follow these practices.
 
 - **No bare tool-name deny rules.** A bare name removes the tool from the system prompt and
   invalidates the whole cache mid-session. Always scope the rule.
@@ -76,10 +102,8 @@ TTL for every subagent, the same work would have cost $22 more (+7%). So main 1h
 right, and the cost to remove is the idle wait: an agent queued on a lock or on a long run. Set both
 explicitly; the defaults follow the funding mode and change under you.
 
-That retires half of the old advice. Suppressing optional injection still pays. **"Stop background
-subagents" no longer follows from a five-minute TTL** — the TTL is now the wrong reason to stop
-them. The reason that survives is the one in the budget table below: at 3–8 parallel sessions the
-per-spawn injection is the dominant recurring cost, and it is dominant whatever the TTL is.
+Each new agent gets its own brief and reads the files it needs. A five-minute cache
+lifetime alone says little about the cost of an agent whose requests arrive seconds apart.
 
 Two more knobs from the same release, both of which change what the numbers on screen mean:
 `modelPricing` (managed) makes `/cost`, the status line and telemetry report an organisation's
@@ -93,17 +117,18 @@ it no longer carries an expiry to plan around.
 
 | Component | Cap | Note |
 |---|---|---|
-| Always-on knowledge layer | **≤ 2,600 tokens / 10,400 chars** | Exactly saturates the documented 10,000-char `additionalContext` cap, so the same payload works as committed rules or as hook injection with no redesign |
-| Plugin's own always-on tax (skill and agent `description:` fields) | **≤ 400 tokens** | Measured at ~3.06 tokens per description word plus ~15 per component. A controlled sweep gave 40 / 100 / 250 / 490 always-on tokens for 8 / 30 / 80 / 160-word descriptions |
+| Always-on knowledge layer | ≤ 10,400 bytes | Across up to four files, excluding rules scoped by path |
+| Skill, agent and command descriptions | ≤ 400 tokens | About 3.06 tokens per word plus 15 per listed component |
+| Orchestrator style | ≤ 730 tokens | File length in characters divided by 3.55, including front matter |
 | Per-skill description | ≤ 40 words | |
 | `SKILL.md` body | ≤ 5,000 tokens | The per-skill re-injection cap after compaction. Most important instructions first — truncation keeps the start |
-| **Total plugin tax** | **≤ 3,000 tokens/session** | Under half the ~7.5–8 k startup baseline, ~1.5 % of a 200 k window |
-| Per turn | ≤ 200 tokens | Turn-specific content only; a shared wrapper measures and drops above the cap |
-| Per subagent spawn | ~1,600 tokens | The plugin's lines, the session's card and, for an agent that makes or judges the work, the founder's words; no project rules since 2.32.0 (every agent but Explore and Plan inherits them). **At 3–8 parallel sessions this is the dominant recurring cost, and it is the actual reason for the 2,600-token ceiling** |
+| Claude Code SessionStart | ≤ 1,700 tokens | [Busy start test](../tests/test_a_busy_start_fits_the_measured_budget.py) including a restore after compaction |
+| UserPromptSubmit | 0 tokens injected | Task capture only |
+| Per subagent spawn | ~1,600 tokens | Estimated brief including the card and, for agents that make or judge the work, the founder's words |
 | Per gate failure | ≤ 500 tokens | Budgeted at ~5 failures/session ≈ 2,500 tokens |
 
-Enforce the plugin tax in CI by parsing the always-on line from `claude plugin details`. It is
-controllable to the word, so there is no excuse for guessing.
+[`make budget`](../tools/check_budget.py) checks knowledge, descriptions, style, skills and
+hook count separately. These estimates give no upper bound on a complete session.
 
 ### Why verbatim, not summarised
 
