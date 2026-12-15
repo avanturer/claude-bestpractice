@@ -429,6 +429,13 @@ nobody stands in whose `git status` is empty and whose work is in the trunk — 
 without `--force`, the branch only on proof — and `remove_finished_trees` switches that off
 with the rest.
 
+To remove your own clean, merged agent tree once nobody is using it (#562), run
+`git -C <main> worktree remove <absolute-tree>` **alone**, substituting both paths.
+Use `git -C` for inspections too, so the shell stays where it started. In the reproduced
+case an explicit `cd` entered the tree. Combining inspection, removal and branch deletion
+left it in place. The standalone command let the hook remove it from the main checkout
+and block the shell's second attempt. Check the hook result before retrying.
+
 Nor does it remove the background sessions sessions start (`claude --bg`): finished, they stay in
 `claude agents` and the VS Code Sessions pane. A session start hands each one of this repository
 that is done, or never got a prompt (known by its state and the absence of a transcript, not by
@@ -678,6 +685,9 @@ original request. A blocking finding can trigger one more round.
 
 ### Measuring Codex requests
 
+The [Real City measurements](docs/ECONOMICS.md#real-city) include the main session and
+its agents. They lack a matching solo run, so token savings remain unproven.
+
 The default window covers the last 14 days. Use `--days 0` for all dates, or supply an
 inclusive start and exclusive end in ISO 8601 (UTC unless an offset is given). To read a
 Windows chat from WSL, point at the sessions directory and give the thread ID.
@@ -709,9 +719,8 @@ file cannot always be detected from the remaining logs.
 | `evidence-gate` | Stop | **fails closed** | Test evidence; files a session wrote that no card of its own names go on its card; asks once for what only this window knows; puts a finished worktree away; waits while the session's own agents work |
 | `pr-opened` | PostToolUse `.*(create\|update\|merge)_pull_request`, and `Bash` if it runs `gh pr` | fails open | Files the pull request just opened and learns its number, so the merge gate can tell its own from somebody else's; settles one closed through the tool; finishes a merge once it has run |
 
-`pr-opened` takes three hook entries: two PostToolUse matchers and PostToolBatch. The total is held
-to a self-imposed budget of twelve, and always-on context to a cap of 400 tokens, both by
-`make budget`.
+`pr-opened` takes three hook entries, two PostToolUse matchers and PostToolBatch.
+`make budget` caps Claude Code at twelve hook entries and checks [context cost](#context-cost).
 
 ---
 
@@ -867,6 +876,26 @@ quiet rather than loud, which is why they are written down:
 | **2.1.243** for the live board | The inbox socket needs 2.1.224 to exist at all, but 2.1.232's socket-directory hardening silently switched cross-session messaging **off inside user namespaces and rootless containers** until 2.1.243 fixed it. Silently is the problem: the plugin looks installed and says nothing. |
 | **2.1.246** for worktrees | Before it, the background-session retention sweep could remove a worktree under `.claude/worktrees/` that you created yourself, whenever a stale background-session record pointed at it. This plugin provisions trees in exactly that directory, because it is the one place entering never prompts. |
 
+### Host compatibility checked 2026-12-15
+
+Both installed CLIs matched their latest stable releases. Neither required a higher
+minimum version or a change to approval or compaction settings.
+
+- [Codex CLI 0.177.4](https://github.com/openai/codex/releases/tag/rust-v0.177.4)
+  had plugin 4.1.0 enabled locally, with five agent roles and ten user hook entries.
+  The existing role and hook setup still applies.
+- [Claude Code 2.1.347](https://github.com/anthropics/claude-code/releases/tag/v2.1.347)
+  fixes claude.ai plugin loading in short `claude -p` runs and late app messages restarting
+  stopped agents. With `CLAUDE_CONFIG_DIR` set, Claude skips instructions in `~/.claude`.
+  Keep any required instructions in the selected directory. The new single-digit `$N`
+  rule already fits the plugin's only positional reference, [`$1`](plugin/commands/review.md).
+
+In auto mode [`SubagentHandback`](https://code.claude.com/docs/en/hooks#subagentstop-input)
+can carry the report before the agent stops. The completion notice can be a placeholder
+and `SubagentStop` can contain just optional closing text. After three missed reports on
+2.1.346 (#561), plugin 4.1.1 reads the known reviewer's structured handback in the parent
+transcript and applies the verdict to the named diff without rerunning the review.
+
 ### What appears in your repository, and what to do with it
 
 Two directories, and the difference matters:
@@ -896,9 +925,10 @@ and uninstall the plugin — nothing else on your machine is touched.
 Claude Code's `/plugin` panel shows what a plugin adds to your context window every
 turn, which makes this a number you can compare rather than a claim you have to take.
 
-vibecode-bestway holds its always-on context under a self-imposed ceiling of 400 tokens;
-`make budget` prints the current count. `make check` fails the build if it goes over, and the
-ceiling has been held by trimming descriptions rather than by raising it — twice.
+`make budget` estimates skill, agent and command descriptions at about 359 of 400 tokens
+in 4.1.0. It checks the Orchestrator style separately against a 730-token cap. Claude Code
+includes the style in the main session's system prompt. Codex receives the body and its
+own instructions at SessionStart.
 
 The two search servers it ships are counted apart, because they are tools rather than text:
 about 780 tokens of tool names and instructions in a project that does not connect Parallel's
