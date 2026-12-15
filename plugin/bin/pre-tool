@@ -2765,7 +2765,7 @@ def _judge_its_blockers(call: Call, command: str, number: int, here, gated: dict
     # Keep the selected PR through PostToolUse. Its local branch can already
     # carry a different PR. Read the pushed commit before --delete-branch.
     pushed = mergecheck.head_of(here, gated, pr_branch)
-    merge.update(branch=gated["branch"], head=pr_branch, base=base,
+    merge.update(branch=gated["branch"], base=base,
                  delivered=pullrequest.delivered_paths(here, base, pushed) if pushed else [],
                  queued=pullrequest.queues(event.tool_name, command))
 

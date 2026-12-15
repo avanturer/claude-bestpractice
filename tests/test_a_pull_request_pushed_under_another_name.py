@@ -86,7 +86,10 @@ class TestTheCheckoutForANumber(PushedCase):
         self.assertNotIn(pullrequest.REFUSED, self.record(LOCAL))
 
     def test_a_clean_pr_does_not_inherit_the_next_pr_migration_on_the_same_local_branch(self):
+        from vibecode_bestway import plan
+
         self.opened_1135()
+        card = self.claim_a_task("s1", "src/app.py", "migrations/002.sql")
         self.write("migrations/002.sql", "DELETE FROM audit_log;\n")
         self.commit("purge the audit log")
         git(["push", "-q", "-u", "origin", LOCAL], self.repo)
@@ -94,11 +97,14 @@ class TestTheCheckoutForANumber(PushedCase):
         main = self.tmp / "trunk"
         git(["worktree", "add", "-q", str(main), "main"], self.repo)
         self.accept()
-        result = self.ran("Bash", {"command": "gh pr merge 1135 --merge"}, cwd=str(main))
+        result = self.ran("Bash", {"command": f"cd '{main}' && gh pr merge 1135 --merge"})
         self.assertNotEqual("deny", self.decision(result), self.reason(result))
         self.assertEqual(pullrequest.MERGED, self.record(HEAD)["state"])
         self.assertEqual(pullrequest.OPEN, self.record(LOCAL)["state"])
         self.assertNotIn(pullrequest.REFUSED, self.record(LOCAL))
+        kept = plan.find(self.ctx(), card.id)
+        self.assertEqual(plan.DOING, kept.state)
+        self.assertIn("#1136", kept.body)
 
 
 class TestItIsFiledUnderTheHeadGitHubOpenedItOn(PushedCase):
