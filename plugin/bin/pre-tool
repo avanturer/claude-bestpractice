@@ -2691,9 +2691,9 @@ def _refuse_the_unspoken_merge(call: Call, command: str, number: int, here, curr
             ctx, here, asked, str(asked.get("base") or "") or gitctx.trunk(here).name
             or "main", asked_branch, event.session_id, event.transcript_path)
         if problems:
-            pullrequest.note_refusal(ctx, asked_branch, here.head, problems,
+            pullrequest.note_refusal(ctx, asked["branch"], here.head, problems,
                                      event.session_id)
-            pullrequest.refresh_blockers(here, asked_branch, problems)
+            pullrequest.refresh_blockers(here, asked["branch"], problems)
             found = pullrequest.found_before_the_word(problems)
     deny_for_founder(
         ctx, rec,
@@ -2736,11 +2736,11 @@ def _judge_its_blockers(call: Call, command: str, number: int, here, gated: dict
     problems, judged = pullrequest.final_check(ctx, here, gated, base, pr_branch,
                                                event.session_id, event.transcript_path)
     # What the founder's status line says of it, as it stands now (#309).
-    pullrequest.refresh_blockers(here, pr_branch, problems)
+    pullrequest.refresh_blockers(here, gated["branch"], problems)
     if problems:
         # Put to the founder by this refusal, so that their next word is a word
         # about what it lists (#243), at this commit and in this chat (#268).
-        pullrequest.note_refusal(ctx, pr_branch, here.head, problems, event.session_id)
+        pullrequest.note_refusal(ctx, gated["branch"], here.head, problems, event.session_id)
         pullrequest.put_to_the_founder(ctx, event.session_id, event.tool_name,
                                        command, ti, str(session_cwd), number)
         # The founder's, unless every item is the session's to clear (#309).

@@ -45,7 +45,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parent.parent
 PLUGIN = ROOT / "plugin"
 sys.path.insert(0, str(PLUGIN / "lib"))
-from vibecode_bestway import config, mergecheck, pullrequest, store  # noqa: E402
+from vibecode_bestway import config, gitctx, mergecheck, pullrequest, store  # noqa: E402
 from vibecode_bestway.formerly import VOICE as _VOICE_3X  # noqa: E402
 from vibecode_bestway.rulescope import forget_session  # noqa: E402
 SCENARIOS = ROOT / "tools" / "checkup_scenarios.py"
@@ -201,17 +201,22 @@ def _on_assistant(stream: Stream, event: dict) -> None:
             stream.calls[str(block.get("id"))] = Call(str(block.get("name")), _flat(args), args=args)
 
 
+def _clean_review(reply: str) -> bool:
+    count, revision = mergecheck._verdict_line(reply)
+    return count == 0 and bool(revision)
+
+
 def _successful_result(stream: Stream, ident: str, event: dict, content) -> None:
     """A background launch receipt precedes the task notification that ends the work."""
     call = stream.calls.get(ident)
     if not call or call.args.get("run_in_background"):
         return
     result = event.get("tool_use_result") or event.get("toolUseResult")
-    if isinstance(result, dict) and (result.get("status") == "async_launched" or result.get("isAsync")):
+    fields = result if isinstance(result, dict) else {}
+    if fields.get("status") == "async_launched" or fields.get("isAsync"):
         return
-    if call.tool == "Agent":
-        reply = result.get("content") if isinstance(result, dict) else None
-        call.clean_review = mergecheck._verdict_line(_flat(reply or content))[0] == 0
+    if call.tool == "Agent" and fields.get("status", "completed") == "completed":
+        call.clean_review = _clean_review(_flat(fields.get("content", content)))
     call.completed = len(stream.calls)
 
 
@@ -250,7 +255,7 @@ def _task_notification(stream: Stream, event: dict) -> None:
     note = str(event.get("note", "")).lower()
     if any(mark in note for mark in ("may be interim", "has not reported yet", "waiting on its own background work")):
         return
-    call.clean_review = mergecheck._verdict_line(str(event.get("summary", "")))[0] == 0
+    call.clean_review = _clean_review(str(event.get("summary", "")))
     call.completed = len(stream.calls)
 
 
@@ -397,8 +402,13 @@ def _has_file(check: dict, place: Place) -> bool:
     if "equals" in check:
         path = place.repo / check["file"]
         return path.is_file() and path.read_text(errors="replace").rstrip("\n") == check["equals"]
+    # A session may create a sibling checkout instead of entering .claude/worktrees.
+    roots = [place.repo]
+    if check["file"].startswith("**/"):
+        roots += [p for p in gitctx.worktree_paths(gitctx.resolve(place.repo))
+                  if p.parent == place.repo.parent.resolve() and p != place.repo.resolve()]
     return any(path.is_file() and check.get("contains", "") in path.read_text(errors="replace")
-               for path in place.repo.glob(check["file"]))
+               for root in roots for path in root.glob(check["file"]))
 
 
 def _no_file(check: dict, place: Place) -> bool:

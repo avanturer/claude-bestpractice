@@ -82,6 +82,21 @@ class TestTheCheckoutForANumber(PushedCase):
         self.accept()
         blocked = self.ran("Bash", {"command": "gh pr merge 1135 --merge"}, cwd=str(main))
         self.assertIn("loses data", self.reason(blocked))
+        self.assertIn(pullrequest.REFUSED, self.record(HEAD))
+        self.assertNotIn(pullrequest.REFUSED, self.record(LOCAL))
+
+    def test_a_clean_pr_does_not_inherit_the_next_pr_migration_on_the_same_local_branch(self):
+        self.opened_1135()
+        self.write("migrations/002.sql", "DELETE FROM audit_log;\n")
+        self.commit("purge the audit log")
+        git(["push", "-q", "-u", "origin", LOCAL], self.repo)
+        self.opened_in_a_shell("gh pr create --fill", 1136)
+        main = self.tmp / "trunk"
+        git(["worktree", "add", "-q", str(main), "main"], self.repo)
+        self.accept()
+        result = self.ran("Bash", {"command": "gh pr merge 1135 --merge"}, cwd=str(main))
+        self.assertNotIn("loses data", self.reason(result))
+        self.assertNotIn(pullrequest.REFUSED, self.record(LOCAL))
 
 
 class TestItIsFiledUnderTheHeadGitHubOpenedItOn(PushedCase):

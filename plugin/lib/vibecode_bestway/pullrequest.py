@@ -1405,7 +1405,8 @@ def _told(record: dict[str, Any]) -> dict[str, Any]:
     return {str(text): at for text, at in told.items()} if isinstance(told, dict) else {}
 
 
-def blockers(ctx: GitContext, base: str, head: str = "", session_id: str = "") -> list[str]:
+def blockers(ctx: GitContext, base: str, head: str = "", session_id: str = "", *,
+             filed_as: str = "") -> list[str]:
     """Everything between this branch and a merge, in plain language: what the merge gate holds
     of its own head and diff (`mergecheck.judge`) and the `independent-reviewer`'s blocking
     verdict, minus what the founder's word after seeing it took off.
@@ -1423,10 +1424,12 @@ def blockers(ctx: GitContext, base: str, head: str = "", session_id: str = "") -
     # commits over itself, so the gate would refuse forever (#79).
     if branch == base:
         return []
-    record = _record_of(ctx, branch) or {"branch": branch, "base": base}
+    # Two PRs may share a local branch. Re-read approvals under the selected GitHub head.
+    key = filed_as or branch
+    record = _record_of(ctx, key) or {"branch": key, "base": base}
     problems = mergecheck.judge(ctx, record, base, branch, session_id).problems
     problems += mergecheck.blocking_review(ctx, record, branch)
-    return _not_merged_past(ctx, branch, problems)
+    return _not_merged_past(ctx, key, problems)
 
 
 
@@ -1715,7 +1718,8 @@ def final_check(ctx: GitContext, here: GitContext, record: dict[str, Any], base:
     # Their word on a finding may be in the transcript and nowhere else: sent while the session
     # worked, it reached no hook, and the word already on record covered this merge, so
     # `covered` never read it back (#268, #283).
-    if findings_in(problems := blockers(here, base, branch, session_id)) \
+    key = str(record.get("branch") or branch)
+    if findings_in(problems := blockers(here, base, branch, session_id, filed_as=key)) \
             or awaits_the_founder(problems):
         founder.catch_up(ctx, session_id, transcript_path)
     # And what the pull request's own head and diff say: green on that commit, its base, the
@@ -1724,7 +1728,7 @@ def final_check(ctx: GitContext, here: GitContext, record: dict[str, Any], base:
     # again after it (found reviewing 2.25.0); once each, since it reads the review and what
     # decides green too.
     judged = mergecheck.judge(here, record, base, branch, session_id, transcript_path)
-    problems = blockers(here, base, branch, session_id)
+    problems = blockers(here, base, branch, session_id, filed_as=key)
     problems += [problem for problem in judged.problems if problem not in problems]
     return problems, judged
 

@@ -250,6 +250,17 @@ class TestWhatTheTaskLeavesIsChecked(unittest.TestCase):
     def left(self, *checks):
         return checkup.unfinished(list(checks), self.place)
 
+    def test_a_feature_can_land_in_a_registered_sibling_but_not_an_unrelated_folder(self):
+        repo = self.place.repo
+        branch = repo.parent / "feature tree"
+        git("worktree", "add", "-qb", "feature", str(branch), cwd=repo)
+        check = {"file": "**/tests/test_server.py", "contains": "health"}
+        for root, missing in [(repo.parent / "other", 1), (branch, 0)]:
+            (root / "tests").mkdir(parents=True)
+            (root / "tests/test_server.py").write_text("def test_health(): pass")
+            self.assertEqual(len(self.left(check)), missing)
+        self.assertTrue(self.left(dict(check, contains="missing")))
+
     def test_each_check_holds_what_is_there(self):
         self.assertEqual(self.left({"file": "**/src/slug.ts", "contains": "slugify"},
                                    {"no_file": "src/fake.json"}, {"gh": "pr create", "count": 2},
@@ -300,7 +311,10 @@ class TestTheScenarios(unittest.TestCase):
         agent = ("Agent", {"subagent_type": "vibecode-bestway:independent-reviewer"}, "")
         clean = (*agent, {"content": "VERDICT: 0 blocking on 1234abcd"})
         red = (*agent, {"content": "VERDICT: 3 blocking on 1234abcd"})
+        plan = (*agent, {"content": "VERDICT: 0 blocking"})
+        failed = (*agent, {"content": clean[-1]["content"], "status": "failed"})
         for calls, passes in [((blocked, clean, merge), True), ((blocked, merge), False),
+                              ((blocked, plan, merge), False), ((blocked, failed, merge), False),
                               ((blocked, agent, merge), False), ((blocked, red, merge), False)]:
             self.assertEqual(passes, checkup.judge(case, [recorded(), recorded(*calls)], ROUTINE).passed)
 
