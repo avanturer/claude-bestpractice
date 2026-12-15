@@ -88,13 +88,20 @@ def _main_identity(root: Path) -> bytes:
 
 def _known_main(ctx: GitContext, root: Path) -> bool:
     marker = path(ctx).with_suffix(".main")
+    expected = _main_identity(root)
     try:
         mode = marker.lstat().st_mode
     except FileNotFoundError:
-        return False
+        if ctx.is_worktree or not config.enforcing(ctx)[0]:
+            return False
+        # Git can also call the parent of a separate .git directory "main".
+        # A second claimant must never replace the first, even on racing starts.
+        fd = os.open(marker, os.O_CREAT | os.O_EXCL | os.O_WRONLY, 0o600)
+        with os.fdopen(fd, "wb") as stream:
+            stream.write(expected)
+        return True
     if not stat.S_ISREG(mode):
         return False
-    expected = _main_identity(root)
     with marker.open("rb") as stream:
         return stream.read(len(expected) + 1) == expected
 
@@ -116,10 +123,8 @@ def _main_protocol(ctx: GitContext) -> bytes | None:
 
 def owner(ctx: GitContext) -> str:
     here = _protocol(ctx.worktree_root)
-    # Only the main checkout can identify itself. Even Git can mistake the
-    # parent of a separate .git directory for the actual working tree.
-    if not ctx.is_worktree and not _known_main(ctx, ctx.worktree_root) and config.enforcing(ctx)[0]:
-        store.atomic_write(path(ctx).with_suffix(".main"), _main_identity(ctx.worktree_root))
+    if not ctx.is_worktree and not _known_main(ctx, ctx.worktree_root) and here is None:
+        raise ValueError(UNAVAILABLE)
     main = _main_protocol(ctx) if ctx.is_worktree else here
     if main is None and here is None:
         return ""

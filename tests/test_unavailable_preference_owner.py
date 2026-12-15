@@ -49,8 +49,15 @@ class TestUnknownOwner(shared.RepoCase):
         self.write(preferences.OWNER, "Use project memory")
         self.assertNotIn("hidden personal rule", self.start_as(True, old, "resume"))
         (metadata / "README.md").write_text("seed\n")
+        self.assertNotIn("hidden personal rule", self.start_as(True, metadata, "startup"))
+        self.call("get", "old", cwd=metadata, ok=False)
+        self.call("set", "new", "0", body="second rule", cwd=metadata, ok=False)
+        for codex in (True, False):
+            self.assertNotIn("hidden personal rule", self.start_as(codex, old, "resume"))
         self.assertNotIn("hidden personal rule", self.call("find", cwd=old, ok=False))
         self.call("set", "new", "0", body="second rule", cwd=old, ok=False)
+        self.assertIn(preferences.OWNER, self.call())
+        self.assertIn("old r1", self.call("retired", cwd=metadata))
         self.call("forget", "old", "1", cwd=old)
         self.assertNotIn("hidden personal rule", preferences.path(self.ctx()).read_text())
 
