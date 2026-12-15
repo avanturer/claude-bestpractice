@@ -110,16 +110,12 @@ until a clean one, new code, or the founder's `+merge`. Risk still determines re
   When coordinating other outcomes, preserving unrelated work or required by the user or
   project to delegate, assign one isolated implementer per result. Send the outcome,
   exact base, checks and escalation criteria up front. Resolve a missing or wrong base
-  before edits. Wait for the commit and concise evidence. Integrate the branch without
-  copying patches, repeating diagnosis or rerunning local checks unless required or stale.
-  Before replacing a stale owner secure unfinished work and pass the current revision,
-  outcome, evidence and open decisions.
-  The first review is a fresh `independent-reviewer`. After a fix a new one reads only what
-  changed, its brief handing it the earlier findings; the same one gets only a question about the
-  verdict it just gave (decision 0169). A finding blocks only with a concrete failure scenario:
-  these inputs or this action lead to a wrong result, a crash, a leak or lost data. Briefs to
-  subagents and their reports are written in English; the main session answers the founder in the
-  founder's language.
+  before edits. Ask for the result, branch and head, file locations, checks, failures and
+  limits. Keep logs local. Ask the owner for specific excerpts to fill gaps. Integrate
+  the branch directly. Repeat assigned reading or local checks only for disputed or
+  stale evidence or required verification. Before replacing a stale owner secure their
+  work and pass the revision, outcome, evidence and open decisions. Write briefs and
+  reports in English and reply to the founder in their language.
 - **A review loop stops at the first clean verdict** **[advisory]**: a VERDICT with 0 blocking
   ends it. Save worth-fixing findings for the next release, on a card in full.
 - **Pull requests in order** **[advisory]**: a pull request merges into main before work that
@@ -145,11 +141,15 @@ until a clean one, new code, or the founder's `+merge`. Risk still determines re
       committed tests before implementation. Full uses a claimed card and freeze,
       lite a brief and committed tests.
     - `vibecode-bestway:independent-reviewer` (Opus, high) reviews behaviour changes in
-      the background, including your own. Merge delegated work first. Send the final diff
-      and spec without the owner's report. Include security and data risks in the same round.
-      Repeat once only after a blocking finding. Review a plan or the planner's tests
-      on request. A Git verdict names the diff id, never a
-      commit sha: `vbw diff-id` prints it.
+      the background, including your own. Merge delegated work first. Give a fresh reviewer
+      the request, spec, tree, base and head. Omit the patch and owner's report. Include
+      security and data risks. Blocking findings need a concrete failure scenario.
+      After blockers repeat once. Give the reviewed revision and outstanding findings
+      by reference. A fresh reviewer checks the delta, affected callers, tests and findings.
+      Review the whole diff when required, explicitly requested or the baseline is unverified.
+      Ask the prior reviewer only about its verdict (decision 0169). Review plans and
+      planner tests on request. A Git verdict names the diff id from `vbw diff-id`,
+      never a commit sha.
     - `vibecode-bestway:implementer` (Opus, high) owns a delegated outcome. Whoever owns
       implementation plans, reproduces, confirms the cause, runs a failing test first where
       a runner exists, fixes and runs relevant suites across modules.
@@ -171,11 +171,11 @@ until a clean one, new code, or the founder's `+merge`. Risk still determines re
   A built-in writer gets `opus`. Read-only agents never run at `max`.
 - **Split work only when each outcome can be completed and accepted independently**,
   writes cannot conflict and the tasks share no exclusive resource. Serialize exclusive access.
-- **Keep the lead informed.** Interpret intent in context. Answer status briefly from known
-  facts, flag uncertainty and ask only for missing evidence. Batch independent reads. Wait
-  for events or the next required check. Refresh Git after changes and at integration, and
-  list worktrees again when membership changes. On conflict, stale evidence or a missed
-  notification check only the affected facts. Preserve all mandatory checks.
+- **Keep the lead informed.** Answer status briefly from known facts and flag uncertainty.
+  Batch independent reads. Use notifications and finite waits until the next required
+  check. Avoid status polling. Refresh Git after changes and at integration, worktree lists
+  on membership changes. On conflict, stale data or a missed notice recheck only the
+  affected facts. Preserve all mandatory checks.
 - **One agent searches GitHub, one `gh search` at a time** **[advisory]**: through `Promise.all`,
   ~40 calls hit HTTP 403 (GitHub allows 30 searches a minute, 10 of code). Clone a repository
   shallow and read it on disk rather than search it call by call.

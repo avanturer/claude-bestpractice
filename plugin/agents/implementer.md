@@ -69,7 +69,7 @@ cannot run stays unverified.
 
 ## Output
 
-In Git, commit on your branch and return branch and head. Never push. Give a short outcome
-per criterion, check commands and decisive results, risks and open decisions. Flag any
-scope exceptions and cite caller searches. Link evidence for details. Never claim success
-without the run.
+In Git, commit and return branch and head. Never push. Give brief outcomes by criterion,
+paths and lines, check commands, results, failures and limits. Cite caller searches,
+scope exceptions, risks and open decisions. Keep logs local. Link evidence and send
+only relevant excerpts on request. Never claim success without the run.

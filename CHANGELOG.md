@@ -1,5 +1,10 @@
 # Changelog
 
+## v4.5.0
+
+- Claude Code and Codex now ask the owner for concise results and keep logs local. Leads use notifications and request specific excerpts. A fresh reviewer checks fixes against the last verified review where allowed. Required checks still apply.
+- Listing every plugin could delay Codex Git marketplace updates on Windows by minutes. With an explicit enabled flag, Codex reads the active version from the launcher. Older installs without the flag or launcher keep the CLI check.
+
 ## v4.4.0
 
 - Active chats in Claude Code and Codex now check for releases in the background on startup and user prompts, at most once every 15 minutes across chats. The default installer clone fast-forwards only on a clean main tracking the official repository. Open chats use updated gates on their next call. Instructions already loaded by the host wait for a reload or new chat.
