@@ -819,6 +819,17 @@ class TestAMigrationsWholeDiffIsRead(DiffCase):
         self.ready({name: body})
         self.reviewed()
 
+    def test_a_numbered_merge_from_main_checks_the_open_worktrees_migration(self):
+        self.migrated("DELETE FROM audit_log;\n")
+        main = self.tmp / "main checkout"
+        git(["worktree", "add", "-q", str(main), "main"], self.repo)
+        blocked = self.ran("Bash", {"command": MERGE}, cwd=str(main))
+        self.assertIn(mergecheck.DESTRUCTIVE, self.reason(blocked))
+        self.gate("prompt-capture", {"session_id": "s1", "hook_event_name": "UserPromptSubmit",
+                                     "prompt": "+migration"})
+        merged = self.ran("Bash", {"command": MERGE}, cwd=str(main))
+        self.assertNotEqual("deny", self.decision(merged), self.reason(merged))
+
     def test_a_drop_waits_for_the_founders_migration_word(self):
         self.migrated("DROP TABLE users;\n")
         said = self.refused()

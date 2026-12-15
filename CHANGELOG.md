@@ -2,6 +2,9 @@
 
 ## v4.6.4
 
+- A numbered merge from another checkout now runs the final checks in the open
+  pull request's own worktree. Destructive migrations still need separate approval.
+
 - Choose an owner before reading implementation details. A backlog alone leaves the
   current outcome with the lead. Send bulk local searches to the read-only explorer
   and reserve the web researcher for web sources. Check a stable revision and resume

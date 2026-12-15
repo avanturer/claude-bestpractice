@@ -2606,16 +2606,10 @@ def pull_requests(call: Call) -> None:
 def _judge_the_merge(call: Call, command: str, number: int) -> None:
     ctx, event, ti = call.ctx, call.event, call.ti
     session_cwd = call.session_cwd
-    # Green is not accepted: checks say the code works, not that the founder wants it, and the
-    # trunk deploys. So the merge waits for their word; then the assistant opens, checks and
-    # merges on its own.
-    # Asked of EVERY merge, before anything decides whose pull request it is, including a merge
-    # naming a number that is not this branch's record.
-    # Waited for, not read once: the `+merge` can reach the session before the hook recording it
-    # has run (#232). One word covers every pull request this session had open when said, each
-    # once; with none open, the one merge.
-    # Judged in the tree the line runs `gh` in (`cd <tree> && gh pr merge`, #248). Where the line
-    # goes cannot be told, a merge naming no pull request is asked to name it.
+    # Every merge needs the founder's word, including one naming another branch.
+    # The prompt can arrive before its hook (#232). Wait for it below.
+    # Resolve the target from where gh runs (#248), then judge a known local PR
+    # where its branch is checked out, even when the session returned to main.
     here = _where_it_merges(call, command, number)
     current = pullrequest.about_current_branch(event.tool_name, command)
     # Another repository's pull request has numbers of its own, and this clone's record
@@ -2627,6 +2621,11 @@ def _judge_the_merge(call: Call, command: str, number: int) -> None:
     elsewhere = bool(foreign) or pullrequest.elsewhere(ctx, event.tool_name, ti, command)
     ours = 0 if elsewhere else number
     named, retry = (None, "") if elsewhere else pullrequest.resolve_merge(here, number, current)
+
+    try:
+        here = pullrequest.merge_checkout(here, named)
+    except gitctx.GitError as exc:
+        deny(ctx, call.rec, f"vibecode-bestway: cannot verify the pull request checkout: {exc}")
 
     # Their word as the hook heard it, else as the harness wrote it down: one sent mid-turn reached
     # no hook (#251). Asked of `ctx`, the tree the chat stands in: a word covers only the chat it

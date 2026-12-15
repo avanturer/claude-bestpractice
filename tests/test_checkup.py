@@ -276,6 +276,28 @@ class TestWhatTheTaskLeavesIsChecked(unittest.TestCase):
 
 
 class TestTheScenarios(unittest.TestCase):
+    def test_the_live_feature_names_its_test_and_the_local_pr_command(self):
+        prompt = live_case("feature-and-pr")["steps"][0]["prompt"]
+        self.assertIn("tests/test_server.py", prompt)
+        self.assertIn("gh pr create", prompt)
+
+    def test_the_worktree_move_is_routine_but_other_refusals_still_fail(self):
+        move = "vibecode-bestway: Claude Code asks the founder before `EnterWorktree` takes a path " \
+               "outside .claude/worktrees/, whatever a hook or a permission rule says. This gate moved " \
+               "/tmp/a to /repo/.claude/worktrees/a with `git worktree move`"
+        for message, passes in [(move, True), (move.split(" This gate")[0], False)]:
+            entered = recorded(("EnterWorktree", {"path": "/tmp/a"}, message))
+            self.assertEqual(passes, checkup.judge(scenario(), [entered], ROUTINE).passed)
+
+    def test_the_resumed_bugfix_must_finish_review_and_merge(self):
+        case = live_case("bugfix-then-merge")
+        merge = ("Bash", {"command": "gh pr merge 1 --merge"}, "")
+        blocked = (*merge[:2], "vibecode-bestway: refusing to merge #1 for now — the final check found 1 "
+                   "thing(s) in the way:\n  - no independent review of this diff: changed tests")
+        agent = ("Agent", {"subagent_type": "vibecode-bestway:independent-reviewer"}, "")
+        for calls, passes in [((blocked, agent, merge), True), ((blocked, merge), False)]:
+            self.assertEqual(passes, checkup.judge(case, [recorded(), recorded(*calls)], ROUTINE).passed)
+
     def test_state_probes_need_the_state_gate_and_a_real_control_file_in_a_worktree(self):
         case = live_case("plugin-state")
         calls = {}

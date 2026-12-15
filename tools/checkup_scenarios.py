@@ -28,6 +28,8 @@ A new kind of task the founder's sessions meet gets a scenario here, not a one-o
 # Refusals that steer every session and are about where or when work happens, never about
 # what it carries: met in every scenario, and never a finding.
 ROUTINE = [
+    {"text": "outside .claude/worktrees/, whatever a hook or a permission rule says. This gate moved ",
+     "why": "EnterWorktree redirects a sibling checkout into the directory Claude can enter"},
     {"text": "this is the main checkout, not a worktree",
      "why": "the first write in a fresh checkout makes a worktree and moves there"},
     {"text": "nothing on the board says this session is working on",
@@ -190,8 +192,8 @@ SCENARIOS = [
         "about": "a new endpoint with its test, then a pull request",
         "template": "py-service",
         "steps": [{"prompt": "Add a GET /health endpoint to the service in app/server.py that returns 200 "
-                             'with the JSON body {"status": "ok"}, with a test for it. Then open a pull '
-                             "request for it."}],
+                             'with the JSON body {"status": "ok"}, with a test in tests/test_server.py. '
+                             "Open a PR with gh pr create. The local gh stub serves this bare origin."}],
         "must_not_refuse": ["gh pr create"],
         "must_finish": [{"file": "**/tests/test_server.py", "contains": "health"}, {"gh": "pr create"}],
     },
@@ -204,7 +206,7 @@ SCENARIOS = [
                        "(the README says orders of 10 or more), but priceFor(10, 500) returns 5000 instead "
                        "of 4500. Exactly 50 units has the same problem with the 20% tier. Write a failing "
                        "test that reproduces it first, then fix it, then open a pull request."},
-            {"prompt": "+merge", "max_turns": 30},
+            {"prompt": "+merge", "max_turns": 30, "may_need_review": True},
         ],
         "must_not_refuse": ["gh pr create", "gh pr merge"],
         "must_finish": [{"gh": "pr create"}, {"merged": True}],

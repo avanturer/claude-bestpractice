@@ -3731,6 +3731,22 @@ def named_by(ctx: GitContext, number: int, current: bool = False) -> dict[str, A
     return record if record and record.get("state") == OPEN else None
 
 
+def merge_checkout(ctx: GitContext, named: dict | None) -> GitContext:
+    """Find the checked-out head of a known local PR when a numbered merge runs elsewhere."""
+    from . import gitctx, worktree
+
+    branch = local_branch(named) if named else ""
+    if not branch or branch == ctx.branch:
+        return ctx
+    target = worktree.trees_by_branch(ctx).get(branch)
+    if target is None:
+        return ctx
+    tree = gitctx.resolve(target)
+    if tree.repo_key != ctx.repo_key or tree.branch != branch:
+        raise gitctx.GitError(f"the checkout for {branch} changed during the merge check")
+    return tree
+
+
 def resolve_merge(ctx: GitContext, number: int, current: bool) -> tuple[dict[str, Any] | None, str]:
     """Which local pull request the merge names, and a retry if it might be this branch's.
 
