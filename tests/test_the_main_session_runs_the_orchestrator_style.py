@@ -10,7 +10,9 @@ The body names the agents it hands work to, so a rename of one of them shows her
 from __future__ import annotations
 
 import json
+import os
 import unittest
+from unittest.mock import patch
 
 from helpers import REPO_ROOT
 from test_codex_gates_answer_as_codex_reads import CodexCase
@@ -84,6 +86,30 @@ class TestACodexMainSessionStartsAsTheOrchestrator(CodexCase):
                 self.assertLess(said.find(style), fenced, "the style is not before the board")
                 self.assertIn("OTHER LIVE SESSIONS", said[fenced:])
                 self.assertNotIn("force-for-plugin", said)
+
+    def test_outside_git_only_the_codex_lead_gets_the_same_guidance_without_repository_state(self):
+        start = self.context(self.codex("session-start", "SessionStart.json", source="startup"))
+        guidance = start.split(hookio.PROVENANCE, 1)[0].strip()
+        self.repo = self.tmp / "outside"
+        self.repo.mkdir()
+        for source in ("startup", "resume", "compact"):
+            with self.subTest(source=source):
+                proc = self.codex("session-start", "SessionStart.json", source=source)
+                self.assertTrue(proc.stdout, f"Codex got no instructions on {source}: {proc.stderr}")
+                self.assertEqual(guidance, self.context(proc).strip())
+                child = self.codex("session-start", "SessionStart.json", source=source,
+                                   agent_id="a1", agent_type="implementer")
+                claude = self.gate("session-start", {"hook_event_name": "SessionStart",
+                                                     "session_id": "s1", "source": source})
+                for silent in (child, claude):
+                    self.assertEqual(0, silent.returncode, silent.stderr)
+                    self.assertNotIn("additionalContext", silent.stdout)
+                self.assertEqual([], list(self.repo.iterdir()))
+        with patch.dict(os.environ, PATH=str(self.repo)):
+            proc = self.codex("session-start", "SessionStart.json", source="startup")
+            self.assertTrue(proc.stdout, f"Codex got no instructions without git: {proc.stderr}")
+            self.assertEqual(guidance, self.context(proc).strip())
+            self.assertEqual([], list(self.repo.iterdir()))
 
     def test_the_orchestrator_gets_the_api_to_resume_an_idle_owner_after_compaction(self):
         said = self.context(self.codex("session-start", "SessionStart.json", source="compact"))

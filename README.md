@@ -4,7 +4,7 @@
 
 **Memory, coordination and enforcement for building products with several Claude Code sessions at once.**
 
-[![version](https://img.shields.io/badge/version-4.1.1-black)](https://github.com/avanturer/vibecode-bestway/releases)
+[![version](https://img.shields.io/badge/version-4.2.0-black)](https://github.com/avanturer/vibecode-bestway/releases)
 [![python](https://img.shields.io/badge/python-3.10%2B-blue)](#requirements)
 [![dependencies](https://img.shields.io/badge/dependencies-none-blue)](#requirements)
 [![license](https://img.shields.io/badge/license-MIT-lightgrey)](LICENSE)
@@ -674,14 +674,30 @@ In a session: `/vibecode-bestway:status` · `/vibecode-bestway:plan` · `/vibeco
 ### How agents share work
 
 Claude Code and Codex follow the same [Orchestrator instructions](plugin/output-styles/orchestrator.md)
-in both profiles. For a risky change or a bug with an unknown cause, the planner first writes
-the spec and failing tests. One implementer per module handles reproduction, fixes and local
-checks. Follow-ups go back to that agent. Independent tasks get a fresh agent.
+in both profiles. The lead sets the outcome, constraints and acceptance criteria. One
+implementer plans the work across modules, reproduces bugs, verifies the cause, writes
+tests, fixes and checks the result. Work splits only when the outcomes can be delivered
+and accepted independently without conflicting writes or a shared exclusive resource.
+
+Use the planner for explicitly requested independent planning or when the project requires
+a separate spec or independent acceptance tests. A filename or an unknown bug cause alone
+doesn't start a planner. Risk still matters for review.
+
+Researchers report blockers and evidence that changes a decision early. They return a short
+answer with sources and limits. Follow-ups go back to the author while their context helps.
+The lead checks disputed claims and gaps, answers progress questions from current evidence
+and waits for notifications or required checks. Independent tasks get a fresh agent.
 
 The main session integrates the branches, runs the project check once and verifies the user
 journey on the merged revision. An exit code of zero still needs current, complete evidence.
 For a behaviour change, a fresh independent reviewer checks the merged diff against the
 original request. A blocking finding can trigger one more round.
+
+Claude Code applies the style directly. Codex receives it at session start, on resume and
+after compaction, even outside Git. Repository state, worktrees, commits and merge checks
+require a repository. Host permissions still apply. Without a test runner use a build or
+reproducible user scenario where allowed. Missing required checks or independent review
+remain unverified.
 
 ### Measuring Codex requests
 
@@ -893,7 +909,7 @@ minimum version or a change to approval or compaction settings.
 In auto mode [`SubagentHandback`](https://code.claude.com/docs/en/hooks#subagentstop-input)
 can carry the report before the agent stops. The completion notice can be a placeholder
 and `SubagentStop` can contain just optional closing text. After three missed reports on
-2.1.346 (#561), plugin 4.1.1 reads the known reviewer's structured handback in the parent
+2.1.346 (#561), plugin 4.2.0 reads the known reviewer's structured handback in the parent
 transcript and applies the verdict to the named diff without rerunning the review.
 
 ### What appears in your repository, and what to do with it
@@ -946,8 +962,9 @@ counterfactual and invisible, which is a trade a founder should get to audit.
 
 One profile a clone, every tree of it, kept in `.git/vibecode-bestway/profile.json`. Since 3.6.0
 a clone runs lite unless that file pins `full` (`vbw profile full`), which is everything above;
-no file, an unreadable one or any other name is lite. In **lite** the planner hands over the
-spec in a brief and commits the tests directly. In **full** the spec goes on a card and the
+no file, an unreadable one or any other name is lite. When a planner supplies acceptance
+tests, **lite** passes the spec in a brief and the planner commits the tests directly.
+In **full** the spec goes on a card and the
 planner freezes the tests with `vbw freeze`. Both keep the board, the implementer's separate
 worktree and the secret scan. Lite skips Stop checks, merge protection, the main session's
 worktree, leases, per-call session updates, automatic pre-push setup, safety-net cards and

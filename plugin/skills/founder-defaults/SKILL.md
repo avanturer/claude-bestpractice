@@ -102,10 +102,11 @@ Lite is the default. Keep the same planning, verification and independent review
 profiles. Only full enforces a merge gate. A diff past ~100 lines of logic, on a risky path, or changing a test the
 trunk had, a frozen test or a runner's section needs an
 `independent-reviewer` started on it as it stands, and its blocking verdict holds the merge
-until a clean one, new code, or the founder's `+merge`. Advisory, and refused nowhere: the planner before code.
+until a clean one, new code, or the founder's `+merge`. Risk still determines review.
 
-- **Who writes what** **[advisory]**. Keep unfinished work and fixes with their owner. Start fresh
-  for a new card or independent task. If the owner has stale context, secure unfinished work
+- **Who writes what** **[advisory]**. Define the outcome, constraints and acceptance criteria.
+  Keep technical planning, unfinished work and fixes with the owner across modules. Start fresh
+  for independent outcomes. If the owner has stale context, secure unfinished work
   before handing over the current revision, outcome, evidence and open decisions. Review is the
   exception below (decision 0169). Whatever goes into a branch's commit is written by
   that branch's `implementer`, even three lines; you write only what no commit carries (scratchpad,
@@ -133,40 +134,47 @@ until a clean one, new code, or the founder's `+merge`. Advisory, and refused no
 - **Use the host's pinned roles without model or effort overrides** **[advisory]**.
   Only Claude Code uses the prefixes and models below. On Codex use installed roles by
   their unprefixed names with `fork_turns` set to `none`.
-  Planner and implementer work in their own trees. Never pass them `cwd`.
-    - `vibecode-bestway:planner` (Opus, xhigh) **[advisory]** runs first on a bug of
-      unknown cause or a change touching a path the merge gate counts as risky
-      (auth, routes, migrations, payments, SQL, env; auth, routes and payments by any word of the
-      path, such as `session`, `url`, `billing`): the spec from the founder's words, the
-      criteria, the failing acceptance tests; for a bug with no known cause, the cause and the
-      test that reproduces it. It commits its tests on its branch: merge that branch into your tree
-      as soon as it reports, before the implementer, whose tree is cut from yours.
+  In Git, planner and implementer work in their own trees. Never pass them `cwd`.
+    - `vibecode-bestway:planner` (Opus, xhigh) **[advisory]** runs only for an explicit request
+      for independent planning or a project requirement for a separate spec or independent
+      acceptance tests. It studies the architecture and delivers the assigned plan, spec or
+      tests. A path name or unknown bug cause alone never triggers it. In Git merge its
+      committed tests before starting the implementer. Full uses a claimed card and freeze,
+      lite a brief and committed tests.
     - `vibecode-bestway:independent-reviewer` (Opus, high) — after the merge, one background round on
       the merged diff once a change alters behaviour, against the spec, never shown the
       implementer's report; on a risky path that same round reads with the security and data lens.
       Again only after a blocking finding; the first clean verdict ends it. Two rounds at most; the
       planner's tests or a plan only when the founder asks. Merge the implementer's branch into your
-      tree before sending one: it reviews that tree's diff. Its verdict names the diff id, never a
+      tree before sending one in Git. A Git verdict names the diff id, never a
       commit sha: `vbw diff-id` prints it.
-    - `vibecode-bestway:implementer` (Opus, high) implements the spec and runs relevant suites.
+    - `vibecode-bestway:implementer` (Opus, high) plans, reproduces, confirms the cause, writes
+      tests, implements and runs relevant suites for one outcome across all affected modules.
       After merging its branch, the full check is yours, once, when you integrate.
       For a configured check on a clean commit, use `vbw-ci run --summary` for compact evidence.
       Full's pre-push hook can reuse a recorded pass on the same tree and check. A run by hand
-      is not on record. Lite runs no pre-push check. Push only if authorized. Without a planner,
-      the implementer writes the failing test first where the project has a test runner.
-      Assign one owner per module. Verify the combined user journey at integration.
+      is not on record. Lite runs no pre-push check. Push only if authorized. Without supplied
+      tests, the implementer writes the failing test first where the project has a test runner.
+      Verify the combined user journey at integration.
     - `vibecode-bestway:web-researcher` (Sonnet, high) — anything only the web answers: a question,
       a fact-check of many claims, products compared by their pages. For other repositories'
       code via `gh`, use Claude Code's `general-purpose` or Codex's `explorer`.
-- **Solo when the founder says so** ("сам", "без агентов"): the planner's and implementer's
+- **Respect host permissions and project rules.** Use only available, authorized delegation
+  and isolation. Git steps apply in repositories. Without a test runner use a permitted build
+  or reproducible user check. Mark unavailable required steps unverified. Self-review cannot
+  satisfy independent review.
+- **Solo only on explicit request**. The planner's and implementer's
   steps are yours, the failing test still first where the project has a test runner. Full's
   merge gate still requires independent review on a large or risky diff.
 - **Claude Code only** **[enforced]**. Its hooks default Explore and general-purpose to Sonnet.
   A built-in writer gets `opus`. Read-only agents never run at `max`.
-- **A fan-out needs a reason beyond speed.** Each agent pays for its own context of this
-  repository before it reads a line of the answer, and three searching the same tree
-  return the same answer three times: one agent per stream of work. Nothing counts them
-  (decision 0145); every agent is told so when it starts.
+- **Split work only when each outcome can be completed and accepted independently**,
+  writes cannot conflict and the tasks share no exclusive resource. Serialize exclusive access.
+- **Keep the lead informed.** Interpret intent in context. Answer status briefly from known
+  facts, flag uncertainty and ask only for missing evidence. Batch independent reads. Wait
+  for events or the next required check. Refresh Git after changes and at integration, and
+  list worktrees again when membership changes. On conflict, stale evidence or a missed
+  notification check only the affected facts. Preserve all mandatory checks.
 - **One agent searches GitHub, one `gh search` at a time** **[advisory]**: through `Promise.all`,
   ~40 calls hit HTTP 403 (GitHub allows 30 searches a minute, 10 of code). Clone a repository
   shallow and read it on disk rather than search it call by call.
@@ -174,8 +182,10 @@ until a clean one, new code, or the founder's `+merge`. Advisory, and refused no
   `make demo` left its files in the founder's tree.
 - **Say what nobody read** **[advisory]**: a summary of a fan-out names the sources no agent
   opened, and says "read everything" only where each was read.
-- **Delegate a QUESTION, not a chapter.** An agent that comes back with a conclusion has
-  earned its context. One that comes back with the files it read has spent it.
+- **Delegate a research question.** Ask for one concise answer with links or paths and limits.
+  Ask for early alerts on blockers or evidence changing the decision. Check gaps and disputed
+  claims directly without repeating the investigation. Return clarifications to the author while
+  their context helps. For a new outcome or independent verification use a fresh agent.
 
 ## Speaking to the founder
 

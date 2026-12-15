@@ -490,6 +490,16 @@ def _what_to_move(ctx) -> str:
     return said
 
 
+def _start_repository(event: hookio.HookEvent) -> GitContext:
+    """Codex relies on this hook for the lead's instructions even in an empty folder."""
+    try:
+        return hookio.repo(event.cwd or os.getcwd())
+    except (hookio.NotApplicable, FileNotFoundError):  # outside a repository or git absent
+        if style := _the_style():
+            hookio.emit_context("SessionStart", "", lead=style)
+        raise
+
+
 def main() -> None:
     event = hookio.read_event()
     # A subagent's own compaction, not a session starting: Claude Code puts the agent's id in the
@@ -498,7 +508,7 @@ def main() -> None:
     # chat's work (card 0146). Its record and checkpoint are the chat's to keep, so none is touched.
     if event.raw.get("agent_id"):
         hookio.emit_silent()
-    ctx = hookio.repo(event.cwd or os.getcwd())
+    ctx = _start_repository(event)
     followed = migrate.follow_the_rename(ctx)  # before anything reads or locks the state 3.x kept
     # Lite sets up less and says less (decision 0197): no pre-push hook, no safety-net cards, no
     # auto-mode facts, no `vbw init` request, nothing of held files or of what was tried.

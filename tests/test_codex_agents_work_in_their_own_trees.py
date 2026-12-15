@@ -274,17 +274,20 @@ class TestACodexAgentIsBriefedInCodexTerms(AgentCase):
         self.assertNotIn(instruction, json.loads(proc.stdout)["hookSpecificOutput"]["additionalContext"])
 
 
-class TestClaudeCodeIsUnchanged(AgentCase):
-    def test_claude_codes_agent_brief_opens_as_it_did(self):
+class TestClaudeCodeKeepsItsOwnTools(AgentCase):
+    def test_claude_codes_agent_brief_opens_with_its_own_roles_and_git_rules(self):
         proc = self.run_hook("subagent-brief", {"session_id": "s1", "hook_event_name": "SubagentStart",
                                                 "agent_id": "a1", "agent_type": "Explore"})
         said = json.loads(proc.stdout)["hookSpecificOutput"]["additionalContext"]
-        self.assertTrue(said.startswith(
-            "Delegate only a question you cannot answer by reading: one agent per stream of work, "
-            "never several reading the same files; code is written by vibecode-bestway:implementer, "
-            "a search is Explore's.\nRun git as one plain command alone on its line, `git …` in your "
+        delegation, git_line = said.splitlines()[:2]
+        for term in ("vibecode-bestway:implementer", "Explore"):
+            self.assertIn(term, delegation)
+        for term in ("spawn_agent", "fork_turns", "`explorer`"):
+            self.assertNotIn(term, delegation)
+        self.assertEqual(git_line,
+            "Run git as one plain command alone on its line, `git …` in your "
             "tree: never after `cd … &&` or `;`, inside `$(…)`, a pipe or a loop, which Claude Code "
-            "refuses an isolated agent."), said[:600])
+            "refuses an isolated agent.")
 
     def test_claude_codes_spawn_of_a_plugin_role_is_not_refused(self):
         """Claude Code's `Agent` has no `fork_turns`: its spawn of a role goes as it did."""
