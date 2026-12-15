@@ -51,6 +51,7 @@ _OLD_ACCESS = {
     "sandbox_mode": "workspace-write",
 }
 _OLD_LIMIT = "model_auto_compact_token_limit"
+_LARGE_CONTEXT = {"model_context_window": 1_000_000, _OLD_LIMIT: 600_000}
 _OLD_SETTINGS = {**_OLD_ACCESS, _OLD_LIMIT: 400_000}
 # Only choices different from the corresponding override could have been replaced.
 _PRIOR_CHOICES = {
@@ -117,7 +118,8 @@ def sync(repos: list[Path], origin: str | None = None, codex: str | None = None,
     said = [f"codex: {step['call']} -> {'ok' if step['exit'] == 0 else step['said'] or step['exit']}"
             for step in steps]
     install = not (reconcile or upgrade)
-    held = hold(repos if install else [], codex, home, timeout, explicit)
+    added = _steps_ok(steps)
+    held = hold(repos if install else [], codex, home, timeout, explicit, added=added)
     said += held["said"]
     wired_ok, wired_said = write_user_hooks(home, shipped)
     said.append(wired_said)
@@ -125,7 +127,7 @@ def sync(repos: list[Path], origin: str | None = None, codex: str | None = None,
     said += _trust_said(trusted)
     agents_ok, agents_said = _agents(home)
     said.append(agents_said)
-    ok = all((_steps_ok(steps), held["ok"], wired_ok, trusted["ok"], agents_ok))
+    ok = all((added, held["ok"], wired_ok, trusted["ok"], agents_ok))
     return {"codex": codex, "ok": ok, "steps": steps, "hooks": trusted["hooks"], "put_back": held["put_back"],
             "said": said}
 
@@ -511,8 +513,21 @@ def _write_restorations(server: codextrust._Server, edits: dict[str, object]) ->
     return list(edits), []
 
 
+def _context_defaults(user: dict, record: dict, edits: dict) -> bool:
+    """Check once, including a limit about to be restored from an older install.
+    Save intent before batchWrite so a failed write can be retried."""
+    if "context_reset" in record:
+        return record["context_reset"] is True
+    effective = user | edits
+    match = all(type(effective.get(k)) is int and effective[k] == v for k, v in _LARGE_CONTEXT.items())
+    if match:
+        record["context_pending"] = True
+        edits.update(dict.fromkeys(_LARGE_CONTEXT))
+    return match or (record.get("context_pending") is True and _LARGE_CONTEXT.keys().isdisjoint(user))
+
+
 def hold(repos: list[Path], codex: str, home: Path | None = None, timeout: float = CALL_TIMEOUT,
-         explicit: bool = False) -> dict:
+         explicit: bool = False, *, added: bool = False) -> dict:
     """Track projects to untrust on removal. Retire a prior install's settings record only
     after the app-server accepts the restoration, so a failed write can be retried."""
     path = _held_path(home)
@@ -528,11 +543,14 @@ def hold(repos: list[Path], codex: str, home: Path | None = None, timeout: float
             with _opened(codex, timeout) as server:
                 user = _user_layer(server.call("config/read", {"includeLayers": True}))
                 edits = _restore_settings(user, record)
+                context = {k: record[k] for k in ("context_pending", "context_reset") if k in record}
+                if added:
+                    context = {"context_reset": _context_defaults(user, record, edits)}
                 _note_projects(user, repos, record)
                 record.setdefault("created", _absent_tables(user))
                 store.write_json(path, record)
                 written, said = _write_restorations(server, edits)
-            store.write_json(path, {"projects": record["projects"], "created": record["created"]})
+            store.write_json(path, {"projects": record["projects"], "created": record["created"], **context})
     except (OSError, store.LockTimeout, codextrust.NoAnswer) as exc:
         return {**done, "said": [f"codex settings: not applied ({exc}); the next run tries again"]}
     return {**done, "ok": True, "written": written, "said": said}
@@ -637,6 +655,9 @@ def _release_edits(record: dict, user: dict, hooks_path: Path, data: dict) -> di
     state = _table(user, "hooks.state") or {}
     ours = {key for key in state if key.startswith(codextrust.OURS)} | set(_user_keys(hooks_path, data, state))
     back = _restore_settings(user, record)
+    if (record.get("context_reset") is True or record.get("context_pending") is True) and (
+            _LARGE_CONTEXT.keys().isdisjoint(user)):
+        back.update(_LARGE_CONTEXT)
     back.update({f"hooks.state.{_quoted(key)}": None for key in sorted(ours)})
     back.update({f"projects.{_quoted(key)}": None for key in record.get("projects") or []})
     back.update(_emptied_tables(user, record, ours))

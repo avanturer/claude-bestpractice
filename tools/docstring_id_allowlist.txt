@@ -18,7 +18,7 @@ plugin/bin/vbw-statusline 1
 plugin/bin/evidence-gate 71
 plugin/bin/evidence-gate-after-the-turn 3
 plugin/bin/pr-opened 17
-plugin/bin/pre-tool 129
+plugin/bin/pre-tool 127
 plugin/bin/prompt-capture 17
 plugin/bin/session-start 36
 plugin/bin/setup 3

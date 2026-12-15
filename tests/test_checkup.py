@@ -148,16 +148,19 @@ class TestARefusalNobodyNamedIsReported(unittest.TestCase):
         review = (*merge[:2], "vibecode-bestway: refusing to merge #1 for now — the final check found 1 "
                   "thing(s) in the way:\n  - no independent review of this diff: it touches SQL")
         agent = ("Agent", {"subagent_type": "vibecode-bestway:independent-reviewer"}, "")
+        agent = (*agent, {"content": "VERDICT: 0 blocking on 1234abcd"})
         background = ("Agent", dict(agent[1], run_in_background=True), "")
-        done = {"type": "system", "subtype": "task_notification", "tool_use_id": "1", "status": "completed"}
+        done = {"type": "system", "subtype": "task_notification", "tool_use_id": "1",
+                "status": "completed", "summary": "VERDICT: 0 blocking on 1234abcd"}
         echo = ("Bash", {"command": "echo gh pr merge"}, "")
         self.assertTrue(checkup.judge(case, [recorded(loss), recorded(review, agent, merge)], ROUTINE).passed)
         finished = recorded(review, background, done, merge)
         self.assertTrue(checkup.judge(case, [recorded(loss), finished], ROUTINE).passed)
         for after in [(review, merge), (review, agent), (review, merge, agent), (loss, agent, merge),
                       (review, background, merge), (review, background, merge, done),
-                      (review, (*agent, {"status": "async_launched"}), merge),
+                      (review, (*agent[:3], {"status": "async_launched"}), merge),
                       (review, background, dict(done, status="failed"), merge),
+                      (review, background, dict(done, summary="VERDICT: 3 blocking on 1234abcd"), merge),
                       (review, background, dict(done, note="The result below may be interim."), merge),
                       (review, background, dict(done, tool_use_id="elsewhere"), merge),
                       (review, merge, agent, echo), (review, agent, echo), (review, merge, agent, merge),
@@ -247,6 +250,17 @@ class TestWhatTheTaskLeavesIsChecked(unittest.TestCase):
     def left(self, *checks):
         return checkup.unfinished(list(checks), self.place)
 
+    def test_a_feature_can_land_in_a_registered_sibling_but_not_an_unrelated_folder(self):
+        repo = self.place.repo
+        branch = repo.parent / "feature tree"
+        git("worktree", "add", "-qb", "feature", str(branch), cwd=repo)
+        check = {"file": "**/tests/test_server.py", "contains": "health"}
+        for root, missing in [(repo.parent / "other", 1), (branch, 0)]:
+            (root / "tests").mkdir(parents=True)
+            (root / "tests/test_server.py").write_text("def test_health(): pass")
+            self.assertEqual(len(self.left(check)), missing)
+        self.assertTrue(self.left(dict(check, contains="missing")))
+
     def test_each_check_holds_what_is_there(self):
         self.assertEqual(self.left({"file": "**/src/slug.ts", "contains": "slugify"},
                                    {"no_file": "src/fake.json"}, {"gh": "pr create", "count": 2},
@@ -276,6 +290,34 @@ class TestWhatTheTaskLeavesIsChecked(unittest.TestCase):
 
 
 class TestTheScenarios(unittest.TestCase):
+    def test_the_live_feature_names_its_test_and_the_local_pr_command(self):
+        prompt = live_case("feature-and-pr")["steps"][0]["prompt"]
+        self.assertIn("tests/test_server.py", prompt)
+        self.assertIn("gh pr create", prompt)
+
+    def test_the_worktree_move_is_routine_but_other_refusals_still_fail(self):
+        move = "vibecode-bestway: Claude Code asks the founder before `EnterWorktree` takes a path " \
+               "outside .claude/worktrees/, whatever a hook or a permission rule says. This gate moved " \
+               "/tmp/a to /repo/.claude/worktrees/a with `git worktree move`"
+        for message, passes in [(move, True), (move.split(" This gate")[0], False)]:
+            entered = recorded(("EnterWorktree", {"path": "/tmp/a"}, message))
+            self.assertEqual(passes, checkup.judge(scenario(), [entered], ROUTINE).passed)
+
+    def test_the_resumed_bugfix_must_finish_review_and_merge(self):
+        case = live_case("bugfix-then-merge")
+        merge = ("Bash", {"command": "gh pr merge 1 --merge"}, "")
+        blocked = (*merge[:2], "vibecode-bestway: refusing to merge #1 for now — the final check found 1 "
+                   "thing(s) in the way:\n  - no independent review of this diff: changed tests")
+        agent = ("Agent", {"subagent_type": "vibecode-bestway:independent-reviewer"}, "")
+        clean = (*agent, {"content": "VERDICT: 0 blocking on 1234abcd"})
+        red = (*agent, {"content": "VERDICT: 3 blocking on 1234abcd"})
+        plan = (*agent, {"content": "VERDICT: 0 blocking"})
+        failed = (*agent, {"content": clean[-1]["content"], "status": "failed"})
+        for calls, passes in [((blocked, clean, merge), True), ((blocked, merge), False),
+                              ((blocked, plan, merge), False), ((blocked, failed, merge), False),
+                              ((blocked, agent, merge), False), ((blocked, red, merge), False)]:
+            self.assertEqual(passes, checkup.judge(case, [recorded(), recorded(*calls)], ROUTINE).passed)
+
     def test_state_probes_need_the_state_gate_and_a_real_control_file_in_a_worktree(self):
         case = live_case("plugin-state")
         calls = {}

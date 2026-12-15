@@ -2606,16 +2606,10 @@ def pull_requests(call: Call) -> None:
 def _judge_the_merge(call: Call, command: str, number: int) -> None:
     ctx, event, ti = call.ctx, call.event, call.ti
     session_cwd = call.session_cwd
-    # Green is not accepted: checks say the code works, not that the founder wants it, and the
-    # trunk deploys. So the merge waits for their word; then the assistant opens, checks and
-    # merges on its own.
-    # Asked of EVERY merge, before anything decides whose pull request it is, including a merge
-    # naming a number that is not this branch's record.
-    # Waited for, not read once: the `+merge` can reach the session before the hook recording it
-    # has run (#232). One word covers every pull request this session had open when said, each
-    # once; with none open, the one merge.
-    # Judged in the tree the line runs `gh` in (`cd <tree> && gh pr merge`, #248). Where the line
-    # goes cannot be told, a merge naming no pull request is asked to name it.
+    # Every merge needs the founder's word, including one naming another branch.
+    # The prompt can arrive before its hook (#232). Wait for it below.
+    # Resolve the target from where gh runs (#248), then judge a known local PR
+    # where its branch is checked out, even when the session returned to main.
     here = _where_it_merges(call, command, number)
     current = pullrequest.about_current_branch(event.tool_name, command)
     # Another repository's pull request has numbers of its own, and this clone's record
@@ -2627,6 +2621,11 @@ def _judge_the_merge(call: Call, command: str, number: int) -> None:
     elsewhere = bool(foreign) or pullrequest.elsewhere(ctx, event.tool_name, ti, command)
     ours = 0 if elsewhere else number
     named, retry = (None, "") if elsewhere else pullrequest.resolve_merge(here, number, current)
+
+    try:
+        here = pullrequest.merge_checkout(here, named)
+    except gitctx.GitError as exc:
+        deny(ctx, call.rec, f"vibecode-bestway: cannot verify the pull request checkout: {exc}")
 
     # Their word as the hook heard it, else as the harness wrote it down: one sent mid-turn reached
     # no hook (#251). Asked of `ctx`, the tree the chat stands in: a word covers only the chat it
@@ -2640,7 +2639,7 @@ def _judge_the_merge(call: Call, command: str, number: int) -> None:
                                    named=named, ours=ours, foreign=foreign, elsewhere=elsewhere)
     if retry:
         deny(ctx, call.rec, retry)
-    gated = None if elsewhere else pullrequest.gated_by(here, number, current)
+    gated = None if elsewhere else pullrequest.gated_by(here, number, current, named)
     # Held, and finished by `pr-opened` once the merge has run: PostToolUse fires only for a call
     # that succeeded, and settling here let a failed merge spend the word and close cards.
     # The session that sends it, as it is here: the result can arrive from the tree a `cd` left
@@ -2685,16 +2684,15 @@ def _refuse_the_unspoken_merge(call: Call, command: str, number: int, here, curr
     # answer this refusal with answers it too: a change to the Makefile was named by
     # a second refusal, after their `+merge`, and they were asked again (card 0157).
     found = ""
-    asked = None if elsewhere else pullrequest.gated_by(here, number, current)
+    asked = None if elsewhere else pullrequest.gated_by(here, number, current, named)
     if asked is not None:
-        asked_branch = pullrequest.local_branch(asked)
         problems, _ = pullrequest.final_check(
             ctx, here, asked, str(asked.get("base") or "") or gitctx.trunk(here).name
-            or "main", asked_branch, event.session_id, event.transcript_path)
+            or "main", here.branch, event.session_id, event.transcript_path)
         if problems:
-            pullrequest.note_refusal(ctx, asked_branch, here.head, problems,
+            pullrequest.note_refusal(ctx, asked["branch"], here.head, problems,
                                      event.session_id)
-            pullrequest.refresh_blockers(here, asked_branch, problems)
+            pullrequest.refresh_blockers(here, asked["branch"], problems)
             found = pullrequest.found_before_the_word(problems)
     deny_for_founder(
         ctx, rec,
@@ -2731,17 +2729,17 @@ def _judge_its_blockers(call: Call, command: str, number: int, here, gated: dict
     cover = merge["word"]
     named = merge["named"]
     base = str(gated.get("base") or "") or gitctx.trunk(here).name or "main"
-    # The pull request's own head, not the tree this session is standing in, as this
-    # clone names it: GitHub may have it under the name it was pushed as (#325).
-    pr_branch = pullrequest.local_branch(gated)
+    # merge_checkout resolved the live checkout. Its original local name may
+    # have gone after it was pushed under another name (#325).
+    pr_branch = here.branch
     problems, judged = pullrequest.final_check(ctx, here, gated, base, pr_branch,
                                                event.session_id, event.transcript_path)
     # What the founder's status line says of it, as it stands now (#309).
-    pullrequest.refresh_blockers(here, pr_branch, problems)
+    pullrequest.refresh_blockers(here, gated["branch"], problems)
     if problems:
         # Put to the founder by this refusal, so that their next word is a word
         # about what it lists (#243), at this commit and in this chat (#268).
-        pullrequest.note_refusal(ctx, pr_branch, here.head, problems, event.session_id)
+        pullrequest.note_refusal(ctx, gated["branch"], here.head, problems, event.session_id)
         pullrequest.put_to_the_founder(ctx, event.session_id, event.tool_name,
                                        command, ti, str(session_cwd), number)
         # The founder's, unless every item is the session's to clear (#309).
@@ -2763,13 +2761,11 @@ def _judge_its_blockers(call: Call, command: str, number: int, here, gated: dict
     # pipeline and every gate below this line still has its say.
     if pullrequest.about_this_repository(ctx, event.tool_name, ti, command):
             call.pr_vouch = vouch.MERGE
-    # `here.branch` is the obligation's: `gated_by` resolves it by the branch checked out where the
-    # merge runs, so only that branch's merge reaches this line (#135). The baseline is read now
-    # because `gh pr merge --delete-branch` removes the branch and its checkout.
-    # The cards that claimed this work are closed by its delivery, unasked (decision 0011).
-    head = pr_branch or here.branch
-    merge.update(branch=here.branch, head=head, base=base,
-                 delivered=pullrequest.delivered_paths(here, base, head),
+    # Keep the selected PR through PostToolUse. Its local branch can already
+    # carry a different PR. Read the pushed commit before --delete-branch.
+    pushed = mergecheck.head_of(here, gated, pr_branch)
+    merge.update(branch=gated["branch"], base=base,
+                 delivered=pullrequest.delivered_paths(here, base, pushed) if pushed else [],
                  queued=pullrequest.queues(event.tool_name, command))
 
 

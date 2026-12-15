@@ -596,6 +596,77 @@ class TestCodexChoosesItsCompactionLimit(CodexHomeCase):
         (self.codex_home / codexinstall.HELD).write_text(json.dumps(record), encoding="utf-8")
         self.config({**original, self.key: 400000})
 
+    def test_large_window_and_limit_return_to_model_defaults_once(self):
+        pair = {"model_context_window": 1000000, self.key: 600000}
+        self.config({**FOUNDERS_CONFIG, **pair})
+        self.assertTrue(self.sync()["ok"])
+        self.assertTrue(pair.keys().isdisjoint(self.config()))
+        self.config({**self.config(), **pair})
+        self.assertTrue(self.sync()["ok"])
+        self.assertEqual(pair, {key: self.config()[key] for key in pair})
+
+    def test_failed_add_keeps_the_pair_until_install_succeeds(self):
+        pair = {"model_context_window": 1000000, self.key: 600000}
+        self.config({**FOUNDERS_CONFIG, **pair})
+        executable = self.bin / "codex"
+        fake = executable.read_text(encoding="utf-8")
+        executable.write_text(fake.replace('    print(json.dumps({"pluginId": args[2], "version": install()}))',
+                                           '    sys.exit(1)'), encoding="utf-8")
+        self.assertFalse(self.sync()["ok"])
+        self.assertTrue(pair.items() <= self.config().items())
+        executable.write_text(fake, encoding="utf-8")
+        self.assertTrue(self.sync()["ok"])
+        self.assertTrue(pair.keys().isdisjoint(self.config()))
+
+    def lost_reply(self):
+        original = {**FOUNDERS_CONFIG, "model_context_window": 1000000, self.key: 600000}
+        self.config(original)
+        executable = self.bin / "codex"
+        fake = executable.read_text(encoding="utf-8")
+        fail = 'if any(e["keyPath"] == "model_context_window" for e in params.get("edits", [])): sys.exit(1)'
+        executable.write_text(fake.replace('result = {"status": "ok"}', fail), encoding="utf-8")
+        self.assertFalse(self.sync()["ok"])
+        self.assertNotIn("model_context_window", self.config())
+        self.assertNotIn(self.key, self.config())
+        executable.write_text(fake, encoding="utf-8")
+        return original
+
+    def test_removal_recovers_the_pair_after_a_lost_write_reply(self):
+        original = self.lost_reply()
+        self.assertTrue(codexinstall.remove(home=self.home, timeout=30)["ok"])
+        self.assertEqual(original, self.config())
+
+    def test_retry_keeps_the_pair_for_removal_after_a_lost_write_reply(self):
+        original = self.lost_reply()
+        self.assertTrue(self.sync()["ok"])
+        self.assertTrue(codexinstall.remove(home=self.home, timeout=30)["ok"])
+        self.assertEqual(original, self.config())
+
+    def test_removal_keeps_a_later_choice_of_window_without_a_limit(self):
+        self.config({**FOUNDERS_CONFIG, "model_context_window": 1000000, self.key: 600000})
+        self.assertTrue(self.sync()["ok"])
+        self.config({**self.config(), "model_context_window": 500000})
+        self.assertTrue(codexinstall.remove(home=self.home, timeout=30)["ok"])
+        self.assertEqual({**FOUNDERS_CONFIG, "model_context_window": 500000}, self.config())
+
+    def test_another_combination_is_left_intact(self):
+        original = {**FOUNDERS_CONFIG, "model_context_window": 1000000, self.key: 700000}
+        self.config(original)
+        self.assertTrue(self.sync()["ok"])
+        self.assertTrue(codexinstall.remove(home=self.home, timeout=30)["ok"])
+        self.assertEqual(original, self.config())
+
+    def test_upgrade_from_old_limit_saves_the_pair_for_removal(self):
+        original = {**FOUNDERS_CONFIG, "model_context_window": 1000000, self.key: 600000}
+        self.config(original)
+        self.installed_with_limit()
+        self.assertTrue(self.sync()["ok"])
+        self.assertNotIn("model_context_window", self.config())
+        self.assertNotIn(self.key, self.config())
+        self.assertTrue(self.sync()["ok"])
+        self.assertTrue(codexinstall.remove(home=self.home, timeout=30)["ok"])
+        self.assertEqual(original, self.config())
+
     def test_fresh_install_leaves_defaults_and_hand_edits_alone(self):
         self.assertTrue(self.sync()["ok"])
         self.assertNotIn(self.key, self.config())

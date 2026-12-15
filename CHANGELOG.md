@@ -1,5 +1,16 @@
 # Changelog
 
+## v4.6.4
+
+- A numbered merge from another checkout now runs the final checks in the open
+  pull request's own worktree. Destructive migrations still need separate approval.
+
+- Choose an owner before reading implementation details. A backlog alone leaves the
+  current outcome with the lead. Send bulk local searches to the read-only explorer
+  and reserve the web researcher for web sources. Check a stable revision and resume
+  the same Codex operation on timeout.
+- Codex returns to model defaults once when the user configuration sets a 1,000,000-token window and a 600,000-token compaction threshold together. Later edits and other combinations stay intact. Claude Code context settings are unchanged.
+
 ## v4.6.2
 
 - Related edits could trigger separate handoffs and reviews before one outcome was ready. Both hosts now group edits by outcome and ask the owner to check affected paths for the same cause before handoff. Independent review covers the completed outcome. Required checks and follow-up reviews still apply.

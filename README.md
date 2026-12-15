@@ -4,7 +4,7 @@
 
 **Memory, coordination and enforcement for building products with several Claude Code sessions at once.**
 
-[![version](https://img.shields.io/badge/version-4.6.2-black)](https://github.com/avanturer/vibecode-bestway/releases)
+[![version](https://img.shields.io/badge/version-4.6.4-black)](https://github.com/avanturer/vibecode-bestway/releases)
 [![python](https://img.shields.io/badge/python-3.10%2B-blue)](#requirements)
 [![dependencies](https://img.shields.io/badge/dependencies-none-blue)](#requirements)
 [![license](https://img.shields.io/badge/license-MIT-lightgrey)](LICENSE)
@@ -700,6 +700,11 @@ in both profiles. In a chat dedicated to one outcome, the lead implements it in 
 isolated tree. One owner keeps the technical plan, reproduction, diagnosis, failing test,
 fixes, checks and commit across modules and follow-ups.
 
+Choose the owner before deep reading. A project backlog or a long chat alone
+doesn't require another implementer. For example, a route, its map and a fix after
+review can belong to one playable scenario. Keep them with the same owner.
+Reassess ownership when starting a different independently accepted result.
+
 A lead coordinating other outcomes or preserving unrelated work delegates each result
 to one isolated implementer. The same applies when the user or project requires a
 separate implementer. Split only when results can be delivered and accepted independently
@@ -715,6 +720,12 @@ only for disputed or stale evidence or required verification.
 Use the planner for explicitly requested independent planning or when the project requires
 a separate spec or independent acceptance tests. A filename or an unknown bug cause alone
 doesn't start a planner. Risk still matters for review.
+
+Look up symbols first and expand only relevant sections. Use Explore (`explorer`
+in Codex) for independent bulk local reading and the web researcher for web sources.
+Prefer one local script for predictable steps. Keep failures visible and wait for
+completion or the next required check. Run the full project check on a stable
+revision. Changed inputs invalidate earlier evidence.
 
 Researchers report blockers and evidence that changes a decision early. They return a short
 answer with sources and limits. Follow-ups go back to the author while their context helps.
@@ -1045,11 +1056,12 @@ selected it. It removes overrides for settings that were originally absent. If y
 deleted any of the three, it leaves the whole group alone. If Codex explicitly rejects the
 retired `untrusted` approval policy, your current access settings stay in place.
 
-**Context compaction.** Codex uses its own defaults unless you set a limit. The plugin sets
-no `model_auto_compact_token_limit` in the main configuration or in its Codex roles. On upgrade,
-if the old plugin's override is still in place, sync restores your previous limit or removes
-the setting if it was originally absent. It keeps later edits and deletions. Claude Code's
-compaction settings and the models and effort levels for both hosts stay unchanged.
+**Context compaction.** On the first sync after installation or upgrade to this behavior,
+the plugin clears the specific combination of `model_context_window = 1000000` and
+`model_auto_compact_token_limit = 600000` from the Codex user configuration. This also applies
+when an earlier plugin would have restored that pair. Codex then chooses both defaults for the
+active model. Other combinations and later edits stay intact. Removing the plugin restores the
+pair only if both keys are still absent. Codex roles inherit these settings. Claude Code is unchanged.
 
 **Binding in Codex as in Claude Code:** the secret scan on `apply_patch` and shell writes, every
 pre-tool rule (protected paths, card before code, leases, other trees, push to trunk, the merge

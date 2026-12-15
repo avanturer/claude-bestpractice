@@ -45,7 +45,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parent.parent
 PLUGIN = ROOT / "plugin"
 sys.path.insert(0, str(PLUGIN / "lib"))
-from vibecode_bestway import config, pullrequest, store  # noqa: E402
+from vibecode_bestway import config, gitctx, mergecheck, pullrequest, store  # noqa: E402
 from vibecode_bestway.formerly import VOICE as _VOICE_3X  # noqa: E402
 from vibecode_bestway.rulescope import forget_session  # noqa: E402
 SCENARIOS = ROOT / "tools" / "checkup_scenarios.py"
@@ -95,6 +95,7 @@ class Call:
     args: dict = field(default_factory=dict)
     # Number of calls started by the time a successful result came back.
     completed: int = 0
+    clean_review: bool = False
 
     @property
     def merge(self) -> bool:
@@ -200,14 +201,22 @@ def _on_assistant(stream: Stream, event: dict) -> None:
             stream.calls[str(block.get("id"))] = Call(str(block.get("name")), _flat(args), args=args)
 
 
-def _successful_result(stream: Stream, ident: str, event: dict) -> None:
+def _clean_review(reply: str) -> bool:
+    count, revision = mergecheck._verdict_line(reply)
+    return count == 0 and bool(revision)
+
+
+def _successful_result(stream: Stream, ident: str, event: dict, content) -> None:
     """A background launch receipt precedes the task notification that ends the work."""
     call = stream.calls.get(ident)
     if not call or call.args.get("run_in_background"):
         return
     result = event.get("tool_use_result") or event.get("toolUseResult")
-    if isinstance(result, dict) and (result.get("status") == "async_launched" or result.get("isAsync")):
+    fields = result if isinstance(result, dict) else {}
+    if fields.get("status") == "async_launched" or fields.get("isAsync"):
         return
+    if call.tool == "Agent" and fields.get("status", "completed") == "completed":
+        call.clean_review = _clean_review(_flat(fields.get("content", content)))
     call.completed = len(stream.calls)
 
 
@@ -219,7 +228,7 @@ def _on_user(stream: Stream, event: dict) -> None:
         elif block.get("type") == "tool_result":
             ident = str(block.get("tool_use_id"))
             if not block.get("is_error"):
-                _successful_result(stream, ident, event)
+                _successful_result(stream, ident, event, block.get("content"))
                 continue
             content = block.get("content")
             text = _flat([part.get("text", "") for part in content if isinstance(part, dict)]
@@ -246,6 +255,7 @@ def _task_notification(stream: Stream, event: dict) -> None:
     note = str(event.get("note", "")).lower()
     if any(mark in note for mark in ("may be interim", "has not reported yet", "waiting on its own background work")):
         return
+    call.clean_review = _clean_review(str(event.get("summary", "")))
     call.completed = len(stream.calls)
 
 
@@ -343,7 +353,7 @@ def _review_then_merge(calls: list[Call], i: int) -> bool:
             return 0 < reviewed <= index
         if (index > i and call.tool == "Agent"
                 and call.args.get("subagent_type") == "vibecode-bestway:independent-reviewer"):
-            reviewed = call.completed
+            reviewed = call.completed if call.clean_review else 0
     return False
 
 
@@ -392,8 +402,13 @@ def _has_file(check: dict, place: Place) -> bool:
     if "equals" in check:
         path = place.repo / check["file"]
         return path.is_file() and path.read_text(errors="replace").rstrip("\n") == check["equals"]
+    # A session may create a sibling checkout instead of entering .claude/worktrees.
+    roots = [place.repo]
+    if check["file"].startswith("**/"):
+        roots += [p for p in gitctx.worktree_paths(gitctx.resolve(place.repo))
+                  if p.parent == place.repo.parent.resolve() and p != place.repo.resolve()]
     return any(path.is_file() and check.get("contains", "") in path.read_text(errors="replace")
-               for path in place.repo.glob(check["file"]))
+               for root in roots for path in root.glob(check["file"]))
 
 
 def _no_file(check: dict, place: Place) -> bool:

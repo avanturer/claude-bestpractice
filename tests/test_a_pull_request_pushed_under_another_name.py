@@ -58,6 +58,56 @@ class PushedCase(TwoPullRequestsCase):
         self.accept()
 
 
+class TestTheCheckoutForANumber(PushedCase):
+    def open_purge(self):
+        self.pushed_as()
+        self.write("migrations/002.sql", "DELETE FROM audit_log;\n")
+        self.commit("purge the audit log")
+        git(["push", "-q", "origin", f"{LOCAL}:{HEAD}"], self.repo)
+        self.opened_in_a_shell("gh pr create --fill", 1135)
+
+    def test_a_numbered_merge_checks_the_remote_name_when_only_that_is_checked_out(self):
+        self.open_purge()
+        git(["worktree", "add", "-qb", HEAD, str(self.tmp / "head"), LOCAL], self.repo)
+        self.deleted()
+        git(["update-ref", "-d", f"refs/remotes/origin/{HEAD}"], self.repo)
+        self.accept()
+        self.assertIn("loses data", self.reason(self.merge(1135)))
+
+    def test_a_numbered_merge_checks_its_own_record_when_the_local_name_is_also_a_pr(self):
+        self.open_purge()
+        git(["push", "-q", "-u", "origin", LOCAL], self.repo)
+        self.opened_in_a_shell("gh pr create --fill", 1136)
+        main = self.tmp / "trunk"
+        git(["worktree", "add", "-q", str(main), "main"], self.repo)
+        self.accept()
+        blocked = self.ran("Bash", {"command": "gh pr merge 1135 --merge"}, cwd=str(main))
+        self.assertIn("loses data", self.reason(blocked))
+        self.assertIn(pullrequest.REFUSED, self.record(HEAD))
+        self.assertNotIn(pullrequest.REFUSED, self.record(LOCAL))
+
+    def test_a_clean_pr_does_not_inherit_the_next_pr_migration_on_the_same_local_branch(self):
+        from vibecode_bestway import plan
+
+        self.opened_1135()
+        card = self.claim_a_task("s1", "src/app.py", "migrations/002.sql")
+        self.write("migrations/002.sql", "DELETE FROM audit_log;\n")
+        self.commit("purge the audit log")
+        git(["push", "-q", "-u", "origin", LOCAL], self.repo)
+        self.opened_in_a_shell("gh pr create --fill", 1136)
+        main = self.tmp / "trunk"
+        git(["worktree", "add", "-q", str(main), "main"], self.repo)
+        self.accept()
+        result = self.ran("Bash", {"command": f"cd '{main}' && gh pr merge 1135 --merge"})
+        self.assertNotEqual("deny", self.decision(result), self.reason(result))
+        self.assertEqual(pullrequest.MERGED, self.record(HEAD)["state"])
+        self.assertEqual(pullrequest.OPEN, self.record(LOCAL)["state"])
+        self.assertNotIn(pullrequest.REFUSED, self.record(LOCAL))
+        kept = plan.find(self.ctx(), card.id)
+        self.assertEqual(plan.DOING, kept.state)
+        self.assertIn("#1136", kept.body)
+
+
 class TestItIsFiledUnderTheHeadGitHubOpenedItOn(PushedCase):
     def test_under_the_name_it_was_pushed_as_with_the_local_branch_beside_it(self):
         self.opened_1135()

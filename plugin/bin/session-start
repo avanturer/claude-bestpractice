@@ -427,12 +427,14 @@ STYLE = Path(__file__).resolve().parent.parent / "output-styles" / "orchestrator
 # What the style names that Codex spells otherwise: its agent roles, its agent tools, how a tree is
 # entered, no language setting. Constant: it is said outside the fence.
 CODEX_ADDENDUM = (
-    "On Codex use `spawn_agent` with fork_turns `none` and unprefixed agent_type "
-    "(`planner`, `implementer`, `independent-reviewer`, `web-researcher` or `explorer`). "
-    "Use `send_message` for active agents, `followup_task` to wake idle owners where available, "
-    "or `send_input` on older hosts. Use the tree as workdir. Batch independent reads in one "
-    "`exec` with Promise.all. Set long finite `wait_agent` timeouts and cell `wait` yield_time_ms "
-    "up to the next required check. On timeout continue the same operation. "
+    "On Codex use `spawn_agent`, fork_turns `none`, unprefixed agent_type (`planner`, `implementer`, "
+    "`independent-reviewer`, `web-researcher`, `explorer`). "
+    "Use `send_message` if active, `followup_task` if idle, legacy `send_input`. "
+    "Use the tree as workdir. Symbols first, then relevant slices. Use `explorer` for bulk local reads. "
+    "Batch independent reads in one `exec` with Promise.all. "
+    "Chain routine steps locally, preserving errors. "
+    "Use long finite `wait_agent` and yield_time_ms until the next required check. "
+    "Resume `wait` by cell_id or `write_stdin` by session_id. Honor cancellation. "
     "Reply in the founder's language."
 )
 

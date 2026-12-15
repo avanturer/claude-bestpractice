@@ -1405,7 +1405,8 @@ def _told(record: dict[str, Any]) -> dict[str, Any]:
     return {str(text): at for text, at in told.items()} if isinstance(told, dict) else {}
 
 
-def blockers(ctx: GitContext, base: str, head: str = "", session_id: str = "") -> list[str]:
+def blockers(ctx: GitContext, base: str, head: str = "", session_id: str = "", *,
+             filed_as: str = "") -> list[str]:
     """Everything between this branch and a merge, in plain language: what the merge gate holds
     of its own head and diff (`mergecheck.judge`) and the `independent-reviewer`'s blocking
     verdict, minus what the founder's word after seeing it took off.
@@ -1423,10 +1424,12 @@ def blockers(ctx: GitContext, base: str, head: str = "", session_id: str = "") -
     # commits over itself, so the gate would refuse forever (#79).
     if branch == base:
         return []
-    record = _record_of(ctx, branch) or {"branch": branch, "base": base}
+    # Two PRs may share a local branch. Re-read approvals under the selected GitHub head.
+    key = filed_as or branch
+    record = _record_of(ctx, key) or {"branch": key, "base": base}
     problems = mergecheck.judge(ctx, record, base, branch, session_id).problems
     problems += mergecheck.blocking_review(ctx, record, branch)
-    return _not_merged_past(ctx, branch, problems)
+    return _not_merged_past(ctx, key, problems)
 
 
 
@@ -1715,7 +1718,8 @@ def final_check(ctx: GitContext, here: GitContext, record: dict[str, Any], base:
     # Their word on a finding may be in the transcript and nowhere else: sent while the session
     # worked, it reached no hook, and the word already on record covered this merge, so
     # `covered` never read it back (#268, #283).
-    if findings_in(problems := blockers(here, base, branch, session_id)) \
+    key = str(record.get("branch") or branch)
+    if findings_in(problems := blockers(here, base, branch, session_id, filed_as=key)) \
             or awaits_the_founder(problems):
         founder.catch_up(ctx, session_id, transcript_path)
     # And what the pull request's own head and diff say: green on that commit, its base, the
@@ -1724,7 +1728,7 @@ def final_check(ctx: GitContext, here: GitContext, record: dict[str, Any], base:
     # again after it (found reviewing 2.25.0); once each, since it reads the review and what
     # decides green too.
     judged = mergecheck.judge(here, record, base, branch, session_id, transcript_path)
-    problems = blockers(here, base, branch, session_id)
+    problems = blockers(here, base, branch, session_id, filed_as=key)
     problems += [problem for problem in judged.problems if problem not in problems]
     return problems, judged
 
@@ -3731,6 +3735,25 @@ def named_by(ctx: GitContext, number: int, current: bool = False) -> dict[str, A
     return record if record and record.get("state") == OPEN else None
 
 
+def merge_checkout(ctx: GitContext, named: dict | None) -> GitContext:
+    """Find the checked-out head of a known local PR when a numbered merge runs elsewhere."""
+    from . import gitctx, worktree
+
+    branch = local_branch(named) if named else ""
+    if not branch or branch == ctx.branch:
+        return ctx
+    trees = worktree.trees_by_branch(ctx)
+    if branch not in trees:
+        branch = str(named.get("branch") or "")
+    target = trees.get(branch)
+    if target is None:
+        return ctx
+    tree = gitctx.resolve(target)
+    if tree.repo_key != ctx.repo_key or tree.branch != branch:
+        raise gitctx.GitError(f"the checkout for {branch} changed during the merge check")
+    return tree
+
+
 def resolve_merge(ctx: GitContext, number: int, current: bool) -> tuple[dict[str, Any] | None, str]:
     """Which local pull request the merge names, and a retry if it might be this branch's.
 
@@ -4114,15 +4137,19 @@ def _merged_after_it_went(ctx: GitContext, number: int) -> None:
             _write(ctx, {**kept, "state": MERGED, "settled_at": time.time()})
 
 
-def gated_by(ctx: GitContext, number: int, current: bool = False) -> dict[str, Any] | None:
+def gated_by(ctx: GitContext, number: int, current: bool = False,
+             named: dict | None = None) -> dict[str, Any] | None:
     """The obligation this merge is judged against, or None to let it through.
 
     Judged only when the answer is about the right branch: every check reads the CURRENT
     working tree, so refusing someone else's branch on it would give a reason untrue of the
     thing refused. A pull request with no obligation on record (opened before install or on the
     website) is still judged when the call names the checked-out branch, the one case where the
-    local checks are about it.
+    local checks are about it. A known number takes precedence over another PR filed
+    under the same local branch.
     """
+    if named and number and ctx.branch in (local_branch(named), named.get("branch")):
+        return named
     record = _record_of(ctx, ctx.branch)
     if not record or record.get("state") != OPEN:
         return {"branch": ctx.branch, "base": ""} if current else None

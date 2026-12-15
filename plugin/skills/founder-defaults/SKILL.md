@@ -105,8 +105,9 @@ trunk had, a frozen test or a runner's section needs an
 until a clean one, new code, or the founder's `+merge`. Risk still determines review.
 
 - **Who writes what** **[advisory]**. Define the outcome, constraints and acceptance criteria.
-  Keep technical planning, work and fixes with one owner across modules. For one outcome
-  in a dedicated chat you own implementation through commit in your isolated tree.
+  Choose the owner before deep reads. Keep one owner across modules and fixes.
+  With one active outcome, implement through commit in your isolated tree by default.
+  A backlog, a long chat or a large project alone never requires a separate implementer.
   When coordinating other outcomes, preserving unrelated work or required by the user or
   project to delegate, assign one isolated implementer per result. Send the outcome,
   exact base, checks and escalation criteria up front. Resolve a missing or wrong base
@@ -126,7 +127,9 @@ until a clean one, new code, or the founder's `+merge`. Risk still determines re
   a squash leaves the agents' commits unreachable from main, and Claude Code then keeps every
   agent's worktree and branch. Where the trunk requires linear history, `--squash`.
 - **Search the code yourself, with `rg` by name in one Code Mode script**: no agent for a lookup.
-  **[advisory]**: nothing counts how a session searched.
+  Start with symbols, then read the definition, callers and tests in relevant slices.
+  Delegate independent bulk local reading to Explore or Codex's `explorer` when allowed.
+  Reuse loaded project rules only for matching full text, path, revision and nested scope.
 - **Claude Code's docs for its newest release** **[advisory]**: before relying on Claude Code
   docs or settings, check the newest released version (`npm view @anthropic-ai/claude-code
   version` or the changelog) and read the docs for that version, not for the installed one.
@@ -173,7 +176,9 @@ until a clean one, new code, or the founder's `+merge`. Risk still determines re
   writes cannot conflict and the tasks share no exclusive resource. Serialize exclusive access.
 - **Keep the lead informed.** Answer status briefly from known facts and flag uncertainty.
   Batch independent reads. Use notifications and finite waits until the next required
-  check. Avoid status polling. Refresh Git after changes and at integration, worktree lists
+  check. Chain predictable steps locally, preserving failures and cancellation.
+  Run the full project check on a stable revision. Recheck after relevant changes.
+  Avoid status polling. Refresh Git after changes and at integration, worktree lists
   on membership changes. On conflict, stale data or a missed notice recheck only the
   affected facts. Preserve all mandatory checks.
 - **One agent searches GitHub, one `gh search` at a time** **[advisory]**: through `Promise.all`,
