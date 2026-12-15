@@ -766,7 +766,7 @@ def _git_cache(home: Path | None) -> dict | None:
         return None
     root = Path(which["stdout"].strip())
     cache = codex_home(home) / "plugins" / "cache" / MARKETPLACE / PLUGIN
-    if root.parent != cache.resolve() or not re.fullmatch(r"[0-9][0-9A-Za-z.+_-]*", root.name):
+    if root.parent != hostos.resolve(cache) or not re.fullmatch(r"[0-9][0-9A-Za-z.+_-]*", root.name):
         return None
     manifest = store.read_json(root / ".codex-plugin" / "plugin.json")
     if not isinstance(manifest, dict) or manifest.get("name") != PLUGIN or manifest.get("version") != root.name:
@@ -784,7 +784,7 @@ def _configured_current(codex: str, home: Path | None, config: dict) -> dict | N
     if not isinstance(source, str) or not source.strip():
         return None
     plugin = _table(config, f"plugins.{PLUGIN_ID}") or {}
-    if "enabled" not in plugin or not launcher(home).is_file():
+    if "enabled" not in plugin or not hostos.is_file(launcher(home)):
         return _current(codex)
     return _git_cache(home) if plugin["enabled"] is True or plugin["enabled"] == "true" else None
 
