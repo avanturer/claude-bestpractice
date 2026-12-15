@@ -75,6 +75,19 @@ class TestACodexMainSessionStartsAsTheOrchestrator(CodexCase):
         self.assertEqual(0, proc.returncode, proc.stdout + proc.stderr)
         return json.loads(proc.stdout)["hookSpecificOutput"]["additionalContext"]
 
+    def test_both_hosts_deliver_the_outcome_policy_to_the_lead(self):
+        codex = self.context(self.codex("session-start", "SessionStart.json", source="compact"))
+        for host, instructions in (("Claude Code", self.style_body()),
+                                   ("Codex", codex.partition(hookio.PROVENANCE)[0])):
+            with self.subTest(host=host):
+                policy = " ".join(instructions.lower().replace("`", "").split())
+                self.assertIn("one vibecode-bestway:implementer owns a result across modules", policy)
+                self.assertIn("split only independently deliverable and verifiable results "
+                              "without write conflicts or shared exclusive resources", policy)
+                self.assertIn("planner only for explicitly requested independent planning or a "
+                              "project-required separate spec or independent acceptance tests", policy)
+                self.assertIn("early alerts on blockers or decision changes", policy)
+
     def test_every_start_of_a_main_session_leads_with_the_style_before_the_board(self):
         style = self.style_body()
         for source in self.SOURCES:

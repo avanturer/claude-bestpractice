@@ -274,6 +274,23 @@ class TestACodexAgentIsBriefedInCodexTerms(AgentCase):
         self.assertNotIn(instruction, json.loads(proc.stdout)["hookSpecificOutput"]["additionalContext"])
 
 
+class TestResearchBriefs(AgentCase):
+    def test_research_alerts_reach_both_hosts_before_repository_data(self):
+        for role in ("Explore", "vibecode-bestway:web-researcher", "explorer", "web-researcher"):
+            with self.subTest(role=role):
+                if role in ("explorer", "web-researcher"):
+                    said = self.started(role)
+                else:
+                    proc = self.run_hook("subagent-brief", {"session_id": "s1", "agent_id": "a1",
+                                                           "hook_event_name": "SubagentStart",
+                                                           "agent_type": role})
+                    self.assertEqual(0, proc.returncode, proc.stderr)
+                    said = json.loads(proc.stdout)["hookSpecificOutput"]["additionalContext"]
+                guidance = " ".join(said.partition(hookio.PROVENANCE)[0].lower().split())
+                self.assertIn("one concise conclusion with links or file locations and limits", guidance)
+                self.assertIn("flag blockers or facts that change the decision as soon as possible", guidance)
+
+
 class TestClaudeCodeKeepsItsOwnTools(AgentCase):
     def test_claude_codes_agent_brief_opens_with_its_own_roles_and_git_rules(self):
         proc = self.run_hook("subagent-brief", {"session_id": "s1", "hook_event_name": "SubagentStart",
