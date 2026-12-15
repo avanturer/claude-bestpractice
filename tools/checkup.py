@@ -45,7 +45,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parent.parent
 PLUGIN = ROOT / "plugin"
 sys.path.insert(0, str(PLUGIN / "lib"))
-from vibecode_bestway import config, pullrequest, store  # noqa: E402
+from vibecode_bestway import config, mergecheck, pullrequest, store  # noqa: E402
 from vibecode_bestway.formerly import VOICE as _VOICE_3X  # noqa: E402
 from vibecode_bestway.rulescope import forget_session  # noqa: E402
 SCENARIOS = ROOT / "tools" / "checkup_scenarios.py"
@@ -95,6 +95,7 @@ class Call:
     args: dict = field(default_factory=dict)
     # Number of calls started by the time a successful result came back.
     completed: int = 0
+    clean_review: bool = False
 
     @property
     def merge(self) -> bool:
@@ -200,7 +201,7 @@ def _on_assistant(stream: Stream, event: dict) -> None:
             stream.calls[str(block.get("id"))] = Call(str(block.get("name")), _flat(args), args=args)
 
 
-def _successful_result(stream: Stream, ident: str, event: dict) -> None:
+def _successful_result(stream: Stream, ident: str, event: dict, content) -> None:
     """A background launch receipt precedes the task notification that ends the work."""
     call = stream.calls.get(ident)
     if not call or call.args.get("run_in_background"):
@@ -208,6 +209,9 @@ def _successful_result(stream: Stream, ident: str, event: dict) -> None:
     result = event.get("tool_use_result") or event.get("toolUseResult")
     if isinstance(result, dict) and (result.get("status") == "async_launched" or result.get("isAsync")):
         return
+    if call.tool == "Agent":
+        reply = result.get("content") if isinstance(result, dict) else None
+        call.clean_review = mergecheck._verdict_line(_flat(reply or content))[0] == 0
     call.completed = len(stream.calls)
 
 
@@ -219,7 +223,7 @@ def _on_user(stream: Stream, event: dict) -> None:
         elif block.get("type") == "tool_result":
             ident = str(block.get("tool_use_id"))
             if not block.get("is_error"):
-                _successful_result(stream, ident, event)
+                _successful_result(stream, ident, event, block.get("content"))
                 continue
             content = block.get("content")
             text = _flat([part.get("text", "") for part in content if isinstance(part, dict)]
@@ -246,6 +250,7 @@ def _task_notification(stream: Stream, event: dict) -> None:
     note = str(event.get("note", "")).lower()
     if any(mark in note for mark in ("may be interim", "has not reported yet", "waiting on its own background work")):
         return
+    call.clean_review = mergecheck._verdict_line(str(event.get("summary", "")))[0] == 0
     call.completed = len(stream.calls)
 
 
@@ -343,7 +348,7 @@ def _review_then_merge(calls: list[Call], i: int) -> bool:
             return 0 < reviewed <= index
         if (index > i and call.tool == "Agent"
                 and call.args.get("subagent_type") == "vibecode-bestway:independent-reviewer"):
-            reviewed = call.completed
+            reviewed = call.completed if call.clean_review else 0
     return False
 
 

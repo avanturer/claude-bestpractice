@@ -2639,7 +2639,7 @@ def _judge_the_merge(call: Call, command: str, number: int) -> None:
                                    named=named, ours=ours, foreign=foreign, elsewhere=elsewhere)
     if retry:
         deny(ctx, call.rec, retry)
-    gated = None if elsewhere else pullrequest.gated_by(here, number, current)
+    gated = None if elsewhere else pullrequest.gated_by(here, number, current, named)
     # Held, and finished by `pr-opened` once the merge has run: PostToolUse fires only for a call
     # that succeeded, and settling here let a failed merge spend the word and close cards.
     # The session that sends it, as it is here: the result can arrive from the tree a `cd` left
@@ -2684,7 +2684,7 @@ def _refuse_the_unspoken_merge(call: Call, command: str, number: int, here, curr
     # answer this refusal with answers it too: a change to the Makefile was named by
     # a second refusal, after their `+merge`, and they were asked again (card 0157).
     found = ""
-    asked = None if elsewhere else pullrequest.gated_by(here, number, current)
+    asked = None if elsewhere else pullrequest.gated_by(here, number, current, named)
     if asked is not None:
         asked_branch = pullrequest.local_branch(asked)
         problems, _ = pullrequest.final_check(

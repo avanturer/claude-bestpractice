@@ -3738,7 +3738,10 @@ def merge_checkout(ctx: GitContext, named: dict | None) -> GitContext:
     branch = local_branch(named) if named else ""
     if not branch or branch == ctx.branch:
         return ctx
-    target = worktree.trees_by_branch(ctx).get(branch)
+    trees = worktree.trees_by_branch(ctx)
+    if branch not in trees:
+        branch = str(named.get("branch") or "")
+    target = trees.get(branch)
     if target is None:
         return ctx
     tree = gitctx.resolve(target)
@@ -4130,15 +4133,19 @@ def _merged_after_it_went(ctx: GitContext, number: int) -> None:
             _write(ctx, {**kept, "state": MERGED, "settled_at": time.time()})
 
 
-def gated_by(ctx: GitContext, number: int, current: bool = False) -> dict[str, Any] | None:
+def gated_by(ctx: GitContext, number: int, current: bool = False,
+             named: dict | None = None) -> dict[str, Any] | None:
     """The obligation this merge is judged against, or None to let it through.
 
     Judged only when the answer is about the right branch: every check reads the CURRENT
     working tree, so refusing someone else's branch on it would give a reason untrue of the
     thing refused. A pull request with no obligation on record (opened before install or on the
     website) is still judged when the call names the checked-out branch, the one case where the
-    local checks are about it.
+    local checks are about it. A known number takes precedence over another PR filed
+    under the same local branch.
     """
+    if named and number and ctx.branch in (local_branch(named), named.get("branch")):
+        return named
     record = _record_of(ctx, ctx.branch)
     if not record or record.get("state") != OPEN:
         return {"branch": ctx.branch, "base": ""} if current else None
