@@ -515,6 +515,32 @@ class TestTheSelfUpdateBringsTheNewVersionIntoCodexTrusted(CodexInstallCase):
         selfupdate.run([self.repo], self.home)
         self.assertEqual([], json.loads((self.bin / "installed.json").read_text()))
 
+    def test_a_local_refresh_cannot_undo_changes_made_while_fetching(self):
+        clone = self.home / ".vibecode-bestway"
+        manifest = clone / "plugin" / ".codex-plugin" / "plugin.json"
+        manifest.parent.mkdir(parents=True)
+        manifest.write_text(json.dumps({"version": "3.8.0"}))
+        config = self.codex_home / "config.toml"
+        local = f'[marketplaces.vibecode-bestway]\nsource_type = "local"\nsource = "{clone}"\n'
+        for changed in (local + "auto_update = false", local + 'ref = "v3.7.0"',
+                        local + f'[plugins."{codexinstall.PLUGIN_ID}"]\nenabled = false',
+                        local.replace(str(clone), str(self.root / "other")), None):
+            with self.subTest(changed=changed):
+                config.write_text(local)
+                (self.bin / "cache.txt").write_text("3.7.0")
+
+                def refresh():
+                    if changed is None:
+                        subprocess.run(["codex", "plugin", "remove", codexinstall.PLUGIN_ID, "--json"],
+                                       check=True, capture_output=True, timeout=15)
+                    else:
+                        config.write_text(changed)
+                    return True
+
+                codexinstall.update([self.repo], self.home, refresh)
+                self.assertEqual("3.7.0", (self.bin / "cache.txt").read_text())
+        self.assertEqual([], json.loads((self.bin / "installed.json").read_text()))
+
     def test_a_native_git_upgrade_uses_the_new_roles_and_launcher_without_new_project_trust(self):
         config = self.codex_home / "config.toml"
         config.write_text('[marketplaces.vibecode-bestway]\nsource_type = "git"\n'

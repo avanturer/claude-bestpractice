@@ -794,12 +794,19 @@ def update_state(home: Path | None) -> dict | None:
     return state
 
 
-def _local_update(codex: str, home: Path | None, state: dict, current: dict) -> dict:
+def _local_update(codex: str, home: Path | None, market: dict) -> dict | None:
     """A local marketplace needs plugin add, and only for a newer version."""
+    # A slow fetch can outlive a removal, an opt-out or a change of source.
+    state = update_state(home)
+    if not state or market != _table(_config(home), f"marketplaces.{MARKETPLACE}"):
+        return None
+    current = _current(codex)
+    if not current:
+        return None
     path = selfupdate.default_clone(home) / "plugin" / ".codex-plugin" / "plugin.json"
     manifest = store.read_json(path)
     version = manifest.get("version") if isinstance(manifest, dict) else None
-    if not version or not current.get("version"):
+    if not all((version, current.get("version"))):
         return {"ok": False}
     if upgrade.version_key(version) > upgrade.version_key(current["version"]):
         if _cli(codex, ["plugin", "add", PLUGIN_ID, "--json"], CALL_TIMEOUT)["exit"]:
@@ -828,7 +835,7 @@ def update(repos: list[Path], home: Path | None, refresh: Callable[[], bool]) ->
         return _sync_cache(home, _current(codex), state)
     if Path(source).is_absolute():
         if _plain(source) == _plain(str(selfupdate.default_clone(home))) and refresh():
-            return _local_update(codex, home, state, current)
+            return _local_update(codex, home, market)
         return None
     # Older installs without a source path used plugin hooks tied to the cache hash.
     return run(repos, home, upgrade=True)
