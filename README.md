@@ -4,7 +4,7 @@
 
 **Memory, coordination and enforcement for building products with several Claude Code sessions at once.**
 
-[![version](https://img.shields.io/badge/version-4.1.0-black)](https://github.com/avanturer/vibecode-bestway/releases)
+[![version](https://img.shields.io/badge/version-4.1.1-black)](https://github.com/avanturer/vibecode-bestway/releases)
 [![python](https://img.shields.io/badge/python-3.10%2B-blue)](#requirements)
 [![dependencies](https://img.shields.io/badge/dependencies-none-blue)](#requirements)
 [![license](https://img.shields.io/badge/license-MIT-lightgrey)](LICENSE)
@@ -596,10 +596,10 @@ is run on the file with `--no-fix`, and what it finds on the lines that edit wro
 with the edit's result. Nothing is reformatted, and a file with no linter configured costs a
 process and says nothing.
 
-**A new file is told its scoped rule.** A rule with `paths:` loads only beside the files it
-names, which is what keeps a large instruction layer out of sessions that never go near its
-subject, and a new file is written before its rule loads. A Write of a file that does not exist
-yet is told, in one line, the rule files its path falls under.
+**Scoped rules follow the files you edit.** Claude Code loads rules with `paths:` when it
+reads a matching file. For a new file, the plugin names the rules at the first write.
+On Codex, each `apply_patch` gets the paths of matching project rules under `.claude/rules/`
+once per patch, for both new and existing files. The hook leaves the rule text on disk.
 `vbw rules` says what each instruction file costs and what is wrong with the scoping, and
 `/vibecode-bestway:scope-rules`, which only you start, moves what only some files need out of every
 turn, every line kept, and proves it with `vbw rules --since` and `--probe`.

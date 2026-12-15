@@ -21,9 +21,12 @@ import json
 import os
 import subprocess
 import sys
+from unittest import mock
 
 from helpers import BIN, REPO_ROOT
 from test_gates import GateCase
+
+from vibecode_bestway import config, store
 
 FIXTURES = REPO_ROOT / "tests" / "fixtures" / "codex"
 # A token GitHub's scanners know the shape of, put together here so this file carries none.
@@ -128,6 +131,55 @@ class CodexCase(GateCase):
     def assert_let_through(self, proc: subprocess.CompletedProcess) -> None:
         self.assertEqual("", codex_refusal("PreToolUse", proc), proc.stdout + proc.stderr)
         self.assertNotEqual("deny", self.hook_decision(proc), proc.stdout + proc.stderr)
+
+
+class TestScopedRulesOnCodex(CodexCase):
+    def test_an_unmatched_patch_stays_silent_even_with_a_bad_glob(self) -> None:
+        self.write(".claude/rules/bad.md", '---\npaths: ["[z-a]"]\n---\n')
+        self.write(".claude/rules/ops.md", '---\npaths: ["ops/**"]\n---\n')
+        proc = self.patch("*** Add File: notes.txt", "+ok")
+        self.assertEqual(0, proc.returncode, proc.stderr)
+        self.assert_let_through(proc)
+        self.assertNotIn("ops.md", proc.stdout)
+        self.assertNotIn("bad.md", proc.stdout)
+
+    def test_existing_and_new_files_name_only_their_project_rules_once_per_patch(self) -> None:
+        self.write("app/home.tsx", "export {}\n")
+        design = self.write(".claude/rules/ui/design.md", '---\npaths: ["app/**"]\n---\nPRIVATE BODY\n')
+        style = self.write(".claude/rules/style.md", '---\npaths: ["app/*.css"]\n---\n')
+        self.write(".claude/rules/ops.md", '---\npaths: ["ops/**"]\n---\n')
+        self.write(".claude/rules/all.md", "# Everywhere\n")
+        home = self.tmp / "claude"
+        (home / "rules").mkdir(parents=True)
+        (home / "rules/personal.md").write_text('---\npaths: ["app/**"]\n---\n')
+        for profile in (config.FULL, config.LITE):
+            with self.subTest(profile=profile), mock.patch.dict(os.environ, {"CLAUDE_CONFIG_DIR": str(home)}):
+                store.write_json(store.tier_b(self.ctx(), config.PROFILE_FILE), {"profile": profile})
+                update = (f"*** Update File: {self.repo / 'app/home.tsx'}", "@@", " export {}", "+// header")
+                existing = self.patch(*update)
+                self.assert_let_through(existing)
+                self.assertIsNone(self.hook_decision(existing))
+                self.assertIn(
+                    str(design.resolve()),
+                    json.loads(existing.stdout)["hookSpecificOutput"]["additionalContext"],
+                )
+                self.assertNotIn("style.md", existing.stdout)
+                patch = self.patch(
+                    *update,
+                    "*** Add File: app/home.css",
+                    "+body {}",
+                    "*** Add File: app/new.css",
+                    "+p {}",
+                    "*** Add File: notes.txt",
+                    "+ok",
+                )
+                self.assert_let_through(patch)
+                self.assertIsNone(self.hook_decision(patch))
+                context = json.loads(patch.stdout)["hookSpecificOutput"]["additionalContext"]
+                self.assertEqual(1, context.count(str(design.resolve())))
+                self.assertEqual(1, context.count(str(style.resolve())))
+                for excluded in ("ops.md", "all.md", "personal.md", "PRIVATE BODY"):
+                    self.assertNotIn(excluded, context)
 
 
 class TestAPatchIsJudgedAsTheWritesItMakes(CodexCase):

@@ -1,4 +1,4 @@
-"""What the instruction layer costs, how it is scoped, and the rules a new file is governed by.
+"""What the instruction layer costs, how it is scoped, and the rules governing a write.
 
 Claude Code loads a rule with `paths:` only when a session reads, writes or edits a file the
 globs match, and drops it at compaction until such a file is touched again
@@ -240,7 +240,31 @@ def rules(ctx: GitContext, user_dir: Path | None = None) -> list[Rule]:
     return found
 
 
-# --- what a new file is governed by ----------------------------------------------------------
+# --- what a write is governed by ------------------------------------------------------------
+
+def project_rules_for(root: Path, targets: set[str]) -> list[str]:
+    """Codex gets pointers to matching project files only. A link out of the tree must
+    not bring the user's private Claude rules into that list."""
+    directory = hostos.resolve(root) / RULES_DIR
+    if not hostos.is_dir(directory) or hostos.resolve(directory) != directory:
+        return []
+    found = []
+    for path in sorted(store.files_under(directory)):
+        if not path.name.endswith(".md") or not hostos.is_file(path) or hostos.resolve(path) != path:
+            continue
+        if any(_matches_write(pattern, targets) for pattern in field(_read(path), "paths")):
+            found.append(f"`{path}`")
+    return found
+
+
+def _matches_write(pattern: str, targets: set[str]) -> bool:
+    try:
+        glob = glob_regex(pattern)
+    except re.error:
+        # An invalid range in one glob cannot turn a hint into a refused patch.
+        return False
+    return any(glob.fullmatch(target) for target in targets)
+
 
 def governing(ctx: GitContext, relative: str) -> list[Rule]:
     """The scoped rules whose `paths:` match `relative`, a path from the project root."""

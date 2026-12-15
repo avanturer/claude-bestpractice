@@ -2206,8 +2206,10 @@ class Call:
         # The tree and record of a merge the merge gate let through, whose lane is taken last.
         self.merge_lane = None
         # What else the session is told once the call goes, one line each: the card claimed for it
-        # (decision 0145) and the scoped rules a new file is governed by.
+        # (decision 0145) and the scoped rules governing its writes.
         self.noted: list[str] = []
+        # One Codex patch can have many writes. Read each tree's rules once, at the end.
+        self.rule_targets: dict[Path, set[str]] = {}
         # The paths of this call no card covers, claimed for the session once every gate has passed;
         # none for work that writes no file. None where nothing is owed a card.
         self.to_claim: list[str] | None = None
@@ -2244,6 +2246,7 @@ def judge(heard: hookio.HookEvent, rules, said: "Call | None" = None) -> "Call":
     call = Call(event, ctx, cfg, config.profile(ctx) == config.LITE)
     if said is not None:
         call.noted = list(said.noted)
+        call.rule_targets = said.rule_targets
     if event.event_name == PERMISSION_REQUEST:
         answer_the_escalation(call)
     # In order; the rule that decides ends the process, and the last one always decides.
@@ -2883,16 +2886,17 @@ def conflict_markers(call: Call) -> None:
             deny(ctx, rec, f"vibecode-bestway: {conflicted}")
 
 
-def scoped_rule_of_a_new_file(call: Call) -> None:
+def scoped_rules_for_write(call: Call) -> None:
     ctx, event, target, absolute = call.ctx, call.event, call.target, call.absolute
-    noted = call.noted
-    # A new file is written before Claude Code loads the scoped rule governing it, so the rule is
-    # named beside the write, in one line, and nothing is refused (decision 0145). An existing
-    # file was read before it could be edited, and its rule came with the read.
-    if event.tool_name in WRITE_TOOLS and target and absolute and not hostos.exists(absolute[0]):
+    if event.tool_name not in WRITE_TOOLS or not target or not absolute:
+        return
+    # Only Claude Code loads a scoped rule with the read before an edit (decision 0145).
+    if hookio.codex():
+        call.rule_targets.setdefault(ctx.worktree_root, set()).add(target)
+    elif not hostos.exists(absolute[0]):
         needed = rulescope.governing(ctx, target)
         if needed:
-            noted.append(rulescope.named(needed, f"`{target}`"))
+            call.noted.append(rulescope.named(needed, f"`{target}`"))
 
 
 def promotion_to_production(call: Call) -> None:
@@ -3578,6 +3582,10 @@ def vouch_and_say(call: Call) -> None:
     # Second, never first: a pull request call that any gate above refused never reaches
     # this line, and one that reached it has been judged rather than merely tolerated.
     vouched = "" if lite else vouched or call.pr_vouch
+    for root, targets in call.rule_targets.items():
+        paths = rulescope.project_rules_for(root, targets)
+        if paths:
+            noted.append("vibecode-bestway: project rules for this write: " + ", ".join(paths))
     context = "\n".join(noted)
     told = _told_its_session(call)
     # Never in a server's place: its own tools keep the prompt the founder set for them.
@@ -3623,7 +3631,7 @@ RULES = (
     entering_a_worktree,
     staging_others_work,
     conflict_markers,
-    scoped_rule_of_a_new_file,
+    scoped_rules_for_write,
     promotion_to_production,
     destructive_migration,
     writes_into_other_trees,

@@ -1,5 +1,9 @@
 # Changelog
 
+## v4.1.1
+
+- Codex missed project rules on edits to existing files. In both profiles, `apply_patch` now names each matching file under `.claude/rules/` once, even when several files in the patch share a rule. Invalid glob ranges no longer block a Codex patch.
+
 ## v4.1.0
 
 - `vbw spend --codex` breaks down requests, cached and uncached input tokens and output tokens by role and model. It counts compactions and agent follow-up turns across the whole report. Select a project, a thread with its agents or all projects, and narrow the time range with `--between`.
