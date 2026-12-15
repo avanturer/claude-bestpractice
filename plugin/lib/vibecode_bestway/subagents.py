@@ -554,14 +554,13 @@ def came_back(transcript_path: str, kind: str,
               agents: frozenset[str] = frozenset()) -> list[tuple[str, str, float]]:
     """Each reply a spawn of agent type `kind` (`vibecode-bestway:` or not) came back with in the
     chat's transcript, oldest first: the agent's id (its call's where none is given), what it
-    said, and when. A foreground spawn's is its call's `tool_result`; a background one's is
-    the `<task-notification>` the harness queued when it ended, which no hook is handed.
+    said, and when. A foreground spawn replies in its call's `tool_result`. A background one
+    replies in a queued `<task-notification>` or hands back its report separately (#561).
 
-    A notification counts by its call's id or by its `<task-id>`, the agent's: a reviewer spawned
-    from a script has no call here, only its `<task-id>`. `agents` are ids known to be of `kind` beyond the spawns this transcript shows, as a
-    SubagentStart recorded them: a spawn made from a script is no `tool_use` here."""
+    A notification counts by its call's id or by its `<task-id>`, the agent's. A handback has
+    its own tool call id, so only the sender counts. `agents` are ids SubagentStart recorded
+    for `kind`, including agents spawned from a script with no `tool_use` here."""
     calls: set[str] = set()
-    known = set(agents)
     back: list[tuple[str, str, float]] = []
     for raw in founder.lines(transcript_path):
         if b'"tool_use"' in raw and _A_SPAWN.search(raw):
@@ -569,9 +568,25 @@ def came_back(transcript_path: str, kind: str,
         elif calls and b'"tool_result"' in raw:
             entry = _decoded(raw)
             back += _replies(entry, calls)
-        elif (calls or known) and b'"queue-operation"' in raw and _NOTIFICATION.encode() in raw:
-            back += _notified(_decoded(raw), calls, known)
+        elif b'"queue-operation"' in raw and _NOTIFICATION.encode() in raw:
+            back += _notified(_decoded(raw), calls, agents)
+        elif agents and b'"handbackReportText"' in raw:
+            back += _handback(_decoded(raw), agents)
     return back
+
+
+def _handback(entry: dict, agents: frozenset[str]) -> list[tuple[str, str, float]]:
+    """Claude Code 2.1.346 puts the report in the peer message's origin. Anyone can quote
+    the rendered message. An undated report would count as new each time it was read."""
+    match entry:
+        case {"type": "user", "isMeta": True, "promptSource": "system", "turnOrigin": "peer",
+              "timestamp": stamp, "origin": {"kind": "peer", "handback": True, "from": source,
+                                             "senderTaskId": str(sender),
+                                             "handbackReportText": str(report)}}:
+            at = founder.moment(stamp)
+            if sender == source and sender in agents and report and at > 0:
+                return [(sender, report, at)]
+    return []
 
 
 def _spawns_of(entry: dict, kind: str) -> set[str]:
