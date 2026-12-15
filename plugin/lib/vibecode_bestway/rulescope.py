@@ -1,4 +1,4 @@
-"""What the instruction layer costs, how it is scoped, and the rules a new file is governed by.
+"""What the instruction layer costs, how it is scoped, and the rules governing a write.
 
 Claude Code loads a rule with `paths:` only when a session reads, writes or edits a file the
 globs match, and drops it at compaction until such a file is touched again
@@ -88,6 +88,24 @@ def _unquote(value: str) -> str:
     return value
 
 
+def _without_comment(value: str) -> str:
+    """A YAML comment starts at a separated hash outside a quoted item."""
+    quote, previous = "", " "
+    chars = enumerate(value)
+    for index, char in chars:
+        if quote:
+            if char == quote:
+                quote = ""
+            elif quote == '"' and char == "\\":
+                next(chars, None)
+        elif char in "\"'" and previous in " \t[,'":
+            quote = char
+        elif char == "#" and previous.isspace():
+            return value[:index].strip()
+        previous = char
+    return value.strip()
+
+
 def field(text: str, key: str) -> tuple[str, ...]:
     """A frontmatter list in any of the three spellings rule files use.
 
@@ -97,7 +115,7 @@ def field(text: str, key: str) -> tuple[str, ...]:
     lines = _block(text).splitlines()
     for index, line in enumerate(lines):
         if re.match(rf"{re.escape(key)}\s*:", line):
-            value = line.split(":", 1)[1].strip()
+            value = _without_comment(line.split(":", 1)[1])
             found = _inline_items(value) if value else _listed_items(lines[index + 1:])
             return tuple(item for item in found if item)
     return ()
@@ -112,7 +130,7 @@ def _listed_items(lines: list[str]) -> list[str]:
     """The `- item` lines under a key, up to the next key."""
     found = []
     for line in lines:
-        stripped = line.strip()
+        stripped = _without_comment(line)
         if stripped.startswith("- "):
             found.append(_unquote(stripped[2:]))
         elif stripped and not line.startswith((" ", "\t")):
@@ -240,7 +258,31 @@ def rules(ctx: GitContext, user_dir: Path | None = None) -> list[Rule]:
     return found
 
 
-# --- what a new file is governed by ----------------------------------------------------------
+# --- what a write is governed by ------------------------------------------------------------
+
+def project_rules_for(root: Path, targets: set[str]) -> list[str]:
+    """Codex gets pointers to matching project files only. A link out of the tree must
+    not bring the user's private Claude rules into that list."""
+    directory = hostos.resolve(root) / RULES_DIR
+    if not hostos.is_dir(directory) or hostos.resolve(directory) != directory:
+        return []
+    found = []
+    for path in sorted(store.files_under(directory)):
+        if not path.name.endswith(".md") or not hostos.is_file(path) or hostos.resolve(path) != path:
+            continue
+        if any(_matches_write(pattern, targets) for pattern in field(_read(path), "paths")):
+            found.append(f"`{path}`")
+    return found
+
+
+def _matches_write(pattern: str, targets: set[str]) -> bool:
+    try:
+        glob = glob_regex(pattern)
+    except re.error:
+        # An invalid range in one glob cannot turn a hint into a refused patch.
+        return False
+    return any(glob.fullmatch(target) for target in targets)
+
 
 def governing(ctx: GitContext, relative: str) -> list[Rule]:
     """The scoped rules whose `paths:` match `relative`, a path from the project root."""

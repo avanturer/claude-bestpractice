@@ -1,0 +1,122 @@
+"""Only an absent protocol permits fallback to personal preferences."""
+
+from __future__ import annotations
+
+import os
+from pathlib import Path
+from unittest import mock
+
+import test_preferences_follow_the_clone as shared
+from helpers import git
+
+from vibecode_bestway import preferences
+
+
+class TestUnknownOwner(shared.RepoCase):
+    call = shared.TestSharedPreferences.call
+    start_as = shared.TestSharedPreferences.start_as
+    sibling = shared.TestSharedPreferences.sibling
+
+    def test_separate_git_dir_cannot_speak_for_the_main_checkout(self) -> None:
+        git(["init", "--separate-git-dir", str(self.tmp / "metadata")], self.repo)
+        self.call("set", "old", "0", "--pin", body="hidden personal rule")
+        old = self.sibling()
+        self.write(preferences.OWNER, "Use project memory")
+        before = preferences.path(self.ctx()).read_bytes()
+        for codex in (True, False):
+            context = self.start_as(codex, old, "resume")
+            self.assertNotIn("hidden personal rule", context)
+            self.assertIn("unavailable", context)
+        self.assertNotIn("hidden personal rule", self.call("get", "old", cwd=old, ok=False))
+        self.call("set", "new", "0", body="second rule", cwd=old, ok=False)
+        self.assertEqual(preferences.path(self.ctx()).read_bytes(), before)
+        self.assertIn("old r1", self.call("retired", cwd=old))
+        self.call("forget", "old", "1", cwd=old)
+        self.assertNotIn("hidden personal rule", preferences.path(self.ctx()).read_text())
+
+    def test_bare_repository_named_dot_git_has_no_main_checkout(self) -> None:
+        self.call("set", "old", "0", "--pin", body="hidden personal rule")
+        old = self.sibling()
+        git(["config", "core.bare", "true"], self.repo)
+        self.assertNotIn("hidden personal rule", self.call("find", cwd=old, ok=False))
+
+    def test_metadata_named_dot_git_cannot_take_over_after_a_main_save(self) -> None:
+        metadata = self.tmp / "metadata"
+        metadata.mkdir()
+        git(["init", "--separate-git-dir", str(metadata / ".git")], self.repo)
+        self.call("set", "old", "0", "--pin", body="hidden personal rule")
+        old = self.sibling()
+        self.write(preferences.OWNER, "Use project memory")
+        self.assertNotIn("hidden personal rule", self.start_as(True, old, "resume"))
+        (metadata / "README.md").write_text("seed\n")
+        self.assertNotIn("hidden personal rule", self.start_as(True, metadata, "startup"))
+        self.call("get", "old", cwd=metadata, ok=False)
+        self.call("set", "new", "0", body="second rule", cwd=metadata, ok=False)
+        for codex in (True, False):
+            self.assertNotIn("hidden personal rule", self.start_as(codex, old, "resume"))
+        self.assertNotIn("hidden personal rule", self.call("find", cwd=old, ok=False))
+        self.call("set", "new", "0", body="second rule", cwd=old, ok=False)
+        self.assertIn(preferences.OWNER, self.call())
+        self.assertIn("old r1", self.call("retired", cwd=metadata))
+        self.call("forget", "old", "1", cwd=old)
+        self.assertNotIn("hidden personal rule", preferences.path(self.ctx()).read_text())
+
+    def test_a_matching_filename_cannot_authorize_the_first_linked_save(self) -> None:
+        metadata = self.tmp / "metadata"
+        metadata.mkdir()
+        git(["init", "--separate-git-dir", str(metadata / ".git")], self.repo)
+        (metadata / "README.md").write_text("unrelated\n")
+        old = self.sibling()
+        self.call("set", "old", "0", "--pin", body="hidden personal rule", cwd=old, ok=False)
+        self.write(preferences.OWNER, "Use project memory")
+        for codex in (True, False):
+            self.assertNotIn("hidden personal rule", self.start_as(codex, old, "resume"))
+        self.call("get", "old", cwd=old, ok=False)
+        self.call("set", "new", "0", body="second rule", cwd=old, ok=False)
+
+    def test_a_linked_tree_waits_for_the_first_enabled_main_start(self) -> None:
+        old = self.sibling()
+        self.configure(enabled=False)
+        self.start_as(True, self.repo, "startup")
+        self.configure(enabled=True)
+        self.call("set", "first", "0", body="first rule", cwd=old, ok=False)
+        self.start_as(False, self.repo, "startup")
+        self.call("set", "first", "0", body="first rule", cwd=old)
+        self.assertIn("first rule", self.call("get", "first"))
+
+    def test_case_can_change_a_unit_or_path(self) -> None:
+        self.call("set", "bits", "0", body="Limit 1 Mb")
+        self.assertIn("bits", self.call("set", "bytes", "0", body="Limit 1 MB", ok=False))
+        self.call("set", "bytes", "0", "--distinct-from", "bits", body="Limit 1 MB")
+        self.assertIn("Limit 1 MB", self.call("get", "bytes"))
+        self.call("set", "same", "0", "--distinct-from", "bits", body="Limit 1 Mb", ok=False)
+
+    def test_denied_metadata_is_not_an_absent_owner(self) -> None:
+        ctx = self.ctx()
+        preferences.change(ctx, "old", 0, "hidden personal rule", pin=True)
+        owner = self.write(preferences.OWNER, "Use project memory")
+        before = preferences.path(ctx).read_bytes()
+        # Python 3.10 keeps the original os.stat in a pathlib accessor.
+        original = Path.stat
+
+        def denied(file: Path, *, follow_symlinks: bool = True) -> os.stat_result:
+            if file == owner:
+                raise PermissionError("private")
+            return original(file, follow_symlinks=follow_symlinks)
+
+        with mock.patch.object(Path, "stat", denied):
+            self.assertIn("unavailable", preferences.start(ctx))
+            with self.assertRaises((OSError, ValueError)):
+                preferences.change(ctx, "second", 0, "second rule")
+        self.assertEqual(preferences.path(ctx).read_bytes(), before)
+
+    def test_unreadable_owner_still_allows_erasure_without_exposing_content(self) -> None:
+        self.call("set", "old", "0", "--pin", body="hidden personal rule")
+        self.write(preferences.OWNER, " ")
+        self.assertIn("unavailable", self.start_as(True, self.repo, "startup"))
+        answer = self.call("retired")
+        self.assertIn("old r1", answer)
+        self.assertIn("unavailable", answer)
+        self.assertNotIn("hidden personal rule", answer)
+        self.call("forget", "old", "1")
+        self.assertNotIn("hidden personal rule", preferences.path(self.ctx()).read_text())

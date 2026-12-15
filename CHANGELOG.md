@@ -1,5 +1,17 @@
 # Changelog
 
+## v4.6.1
+
+- Upgrading from 4.5.0 also brings the changes tested locally in 4.6.0. Both hosts follow the project's memory protocol when present. Otherwise they can save explicit preferences locally for this clone. Codex also finds project rules when editing existing files.
+
+- Large batches could bury errors or unfinished calls in truncated output. Both hosts now ask the lead to keep the combined output brief, retain each call's status, errors and pending IDs, and check the original output when evidence is missing.
+
+## v4.6.0
+
+- Both hosts locate the project's memory protocol. For repositories without one, the memory skill curates explicit clone-local preferences with revision checks, expiry, bounded recall and erasure.
+
+- Codex missed project rules on edits to existing files. In both profiles, `apply_patch` now names each matching file under `.claude/rules/` once, even when several files in the patch share a rule. Invalid glob ranges no longer block a Codex patch.
+
 ## v4.5.0
 
 - Claude Code and Codex now ask the owner for concise results and keep logs local. Leads use notifications and request specific excerpts. A fresh reviewer checks fixes against the last verified review where allowed. Required checks still apply.

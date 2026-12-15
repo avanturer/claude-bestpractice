@@ -95,6 +95,11 @@ class TestACodexMainSessionStartsAsTheOrchestrator(CodexCase):
                     self.assertIn("integrate without copying patches or repeating local work", policy)
                     self.assertRegex(policy, r"evidence[^.]*locations[^.]*checks[^.]*failures[^.]*limits")
                     self.assertRegex(policy, r"logs local[^.]*\. [^.]*owners?[^.]*excerpts")
+                with self.subTest(route="batch"):
+                    self.assertIn("keep combined output brief", policy)
+                    self.assertRegex(policy, r"each call's status[^.]*errors[^.]*pending ids")
+                    self.assertRegex(policy, r"inspect originals[^.]*gaps[^.]*truncation")
+                    self.assertRegex(policy, r"missing[^.]*partial evidence unverified even on exit 0")
                 with self.subTest(route="status"):
                     self.assertRegex(policy, r"notifications[^.]*checks[^.]*without polling")
                 with self.subTest(route="solo"):

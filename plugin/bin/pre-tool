@@ -2149,6 +2149,15 @@ def implementer_pushes(event: hookio.HookEvent, cwd: Path) -> bool:
             and next(_pushes(command, cwd), None) is not None)
 
 
+def _patch_source(event: hookio.HookEvent, cwd: Path) -> Path | None:
+    """A patch removes the directory entry, even when it is a link to another file."""
+    source = event.raw.get(patch.SOURCE)
+    if not isinstance(source, Path):
+        return None
+    path = cwd / source
+    return hostos.resolve(path.parent) / path.name
+
+
 def _written(event: hookio.HookEvent, cwd: str) -> list[Path]:
     """The absolute paths this call writes or deletes, as the rules below read them: from
     outside every repository, the first of them in one places the call there.
@@ -2162,7 +2171,10 @@ def _written(event: hookio.HookEvent, cwd: str) -> list[Path]:
         target = _resolve(Path(cwd), str(ti["file_path"]))
         return [target] if target else []
     if event.tool_name == "Bash":
-        return line_writes(event, Path(cwd))[0]
+        # A patch removes the name in its own project. Following a link here would
+        # let the target's opt-out hide the removal. A move has a separate Write.
+        source = _patch_source(event, Path(cwd))
+        return [source] if source else line_writes(event, Path(cwd))[0]
     return []
 
 
@@ -2206,8 +2218,10 @@ class Call:
         # The tree and record of a merge the merge gate let through, whose lane is taken last.
         self.merge_lane = None
         # What else the session is told once the call goes, one line each: the card claimed for it
-        # (decision 0145) and the scoped rules a new file is governed by.
+        # (decision 0145) and the scoped rules governing its writes.
         self.noted: list[str] = []
+        # One Codex patch can have many writes. Read each tree's rules once, at the end.
+        self.rule_targets: dict[Path, set[str]] = {}
         # The paths of this call no card covers, claimed for the session once every gate has passed;
         # none for work that writes no file. None where nothing is owed a card.
         self.to_claim: list[str] | None = None
@@ -2230,7 +2244,15 @@ def main() -> None:
     said: Call | None = None
     for write in earlier:
         said = _judged_before(write, said)
-    judge(last, RULES, said)
+    try:
+        judge(last, RULES, said)
+    except hookio.NotApplicable:
+        # A trailing scratch file or disabled project gets no approval. Earlier writes still have context.
+        if said is not None and hookio.codex() and said.event.event_name == "PreToolUse":
+            context = _write_context(said)
+            if context:
+                hookio.emit_context("PreToolUse", context)
+        raise
 
 
 def judge(heard: hookio.HookEvent, rules, said: "Call | None" = None) -> "Call":
@@ -2244,6 +2266,7 @@ def judge(heard: hookio.HookEvent, rules, said: "Call | None" = None) -> "Call":
     call = Call(event, ctx, cfg, config.profile(ctx) == config.LITE)
     if said is not None:
         call.noted = list(said.noted)
+        call.rule_targets = said.rule_targets
     if event.event_name == PERMISSION_REQUEST:
         answer_the_escalation(call)
     # In order; the rule that decides ends the process, and the last one always decides.
@@ -2289,10 +2312,9 @@ def switched_off(call: Call) -> None:
     # the founder's: `config.json` is refused to sessions, and the settings write that flips the
     # other is refused below while this is on.
     if not config.enforcing(ctx)[0]:
-        # SILENT, not approved. Approving would still be this plugin deciding something —
-        # it suppresses the permission prompt the founder would otherwise have seen — and a
-        # switched-off gate has no business having an opinion either way.
-        hookio.emit_silent()
+        # Stand down for this write alone. The shared boundary leaves permissions to
+        # the host and keeps any earlier context from enabled projects in this patch.
+        raise hookio.NotApplicable
 
 
 def one_pull_request_read(call: Call) -> None:
@@ -2883,16 +2905,22 @@ def conflict_markers(call: Call) -> None:
             deny(ctx, rec, f"vibecode-bestway: {conflicted}")
 
 
-def scoped_rule_of_a_new_file(call: Call) -> None:
+def scoped_rules_for_write(call: Call) -> None:
     ctx, event, target, absolute = call.ctx, call.event, call.target, call.absolute
-    noted = call.noted
-    # A new file is written before Claude Code loads the scoped rule governing it, so the rule is
-    # named beside the write, in one line, and nothing is refused (decision 0145). An existing
-    # file was read before it could be edited, and its rule came with the read.
-    if event.tool_name in WRITE_TOOLS and target and absolute and not hostos.exists(absolute[0]):
+    # Only Claude Code loads a scoped rule with the read before an edit (decision 0145).
+    if hookio.codex():
+        # The move destination gets its own Write. Scope the departure by the patch's
+        # name, independently of how the shell gates interpreted the synthetic command.
+        source = _patch_source(event, call.session_cwd)
+        for path in [source] if source else absolute:
+            tree = hookio.tree_of(str(path.parent if source else path))
+            if tree:
+                relative = path.relative_to(tree).as_posix()
+                call.rule_targets.setdefault(Path(tree), set()).add(relative)
+    elif event.tool_name in WRITE_TOOLS and absolute and target and not hostos.exists(absolute[0]):
         needed = rulescope.governing(ctx, target)
         if needed:
-            noted.append(rulescope.named(needed, f"`{target}`"))
+            call.noted.append(rulescope.named(needed, f"`{target}`"))
 
 
 def promotion_to_production(call: Call) -> None:
@@ -3560,10 +3588,27 @@ def claim_and_note(call: Call) -> None:
             plan.note_written(ctx, event.session_id, [target])
 
 
+def _write_context(call: Call) -> str:
+    noted = list(call.noted)
+    for root, targets in call.rule_targets.items():
+        # A patch launched inside one repository can also write to another. Only
+        # the session's project has passed switched_off on this call.
+        if root != call.ctx.worktree_root:
+            try:
+                if not config.enforcing(gitctx.resolve(root))[0]:
+                    continue
+            except (GitError, OSError, subprocess.TimeoutExpired):
+                # Without a readable checkout we cannot establish its opt-in state.
+                continue
+        paths = rulescope.project_rules_for(root, targets)
+        if paths:
+            noted.append("vibecode-bestway: project rules for this write: " + ", ".join(paths))
+    return "\n".join(noted)
+
+
 def vouch_and_say(call: Call) -> None:
     ctx, event, ti, cfg, lite = call.ctx, call.event, call.ti, call.cfg, call.lite
     session_cwd, absolute = call.session_cwd, call.absolute
-    noted = call.noted
     # Last, and only here: `allow_tool` ends the permission pipeline, so an earlier vouch would
     # skip this gate's own refusals (credential scan, leases, protected state). Here all of them
     # have already allowed the call.
@@ -3578,7 +3623,7 @@ def vouch_and_say(call: Call) -> None:
     # Second, never first: a pull request call that any gate above refused never reaches
     # this line, and one that reached it has been judged rather than merely tolerated.
     vouched = "" if lite else vouched or call.pr_vouch
-    context = "\n".join(noted)
+    context = _write_context(call)
     told = _told_its_session(call)
     # Never in a server's place: its own tools keep the prompt the founder set for them.
     if vouched and not event.raw.get(servers.SERVED_BY):
@@ -3623,7 +3668,7 @@ RULES = (
     entering_a_worktree,
     staging_others_work,
     conflict_markers,
-    scoped_rule_of_a_new_file,
+    scoped_rules_for_write,
     promotion_to_production,
     destructive_migration,
     writes_into_other_trees,

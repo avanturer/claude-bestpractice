@@ -21,9 +21,12 @@ import json
 import os
 import subprocess
 import sys
+from unittest import mock
 
-from helpers import BIN, REPO_ROOT
+from helpers import BIN, REPO_ROOT, make_repo
 from test_gates import GateCase
+
+from vibecode_bestway import config, store
 
 FIXTURES = REPO_ROOT / "tests" / "fixtures" / "codex"
 # A token GitHub's scanners know the shape of, put together here so this file carries none.
@@ -110,7 +113,8 @@ class CodexCase(GateCase):
 
     def codex(self, gate: str, fixture: str, **changed) -> subprocess.CompletedProcess:
         payload = json.loads((FIXTURES / fixture).read_text(encoding="utf-8"))
-        payload.update(cwd=str(self.repo), transcript_path=str(self.tmp / "rollout.jsonl"), **changed)
+        payload.update(cwd=str(self.repo), transcript_path=str(self.tmp / "rollout.jsonl"))
+        payload.update(changed)
         return subprocess.run([sys.executable, str(BIN / gate), "--host=codex"],
                               input=json.dumps(payload), capture_output=True, text=True,
                               cwd=str(self.repo), timeout=180, check=False)
@@ -128,6 +132,169 @@ class CodexCase(GateCase):
     def assert_let_through(self, proc: subprocess.CompletedProcess) -> None:
         self.assertEqual("", codex_refusal("PreToolUse", proc), proc.stdout + proc.stderr)
         self.assertNotEqual("deny", self.hook_decision(proc), proc.stdout + proc.stderr)
+
+
+class TestScopedRulesOnCodex(CodexCase):
+    def test_windows_patch_names_both_ends_of_a_move_and_a_deletion(self) -> None:
+        self.write("old/a.py", "a = 1\n")
+        self.write("drop/b.py", "b = 2\n")
+        for directory in ("old", "new", "drop"):
+            self.write(f".claude/rules/{directory}.md", f'---\npaths: ["{directory}/**"]\n---\n')
+        text = ("*** Begin Patch\n*** Update File: old/a.py\n*** Move to: new/a.py\n@@\n"
+                "-a = 1\n+a = 2\n*** Delete File: drop/b.py\n*** End Patch")
+        proc = self.codex("pre-tool", "PreToolUse.apply_patch.json", tool_input={"command": text},
+                          transcript_path=r"C:\Users\Test\.codex\rollout.jsonl")
+        self.assert_let_through(proc)
+        for directory in ("old", "new", "drop"):
+            self.assertEqual(1, proc.stdout.count(directory + ".md"), proc.stdout)
+
+    def test_windows_patch_deleting_from_outside_git_finds_the_project(self) -> None:
+        page = self.write("drop/b.py", "b = 2\n")
+        self.write(".claude/rules/drop.md", '---\npaths: ["drop/**"]\n---\n')
+        text = f"*** Begin Patch\n*** Delete File: {page}\n*** End Patch"
+        with mock.patch.object(self, "repo", self.tmp), mock.patch.dict(os.environ):
+            os.environ.pop("CLAUDE_PROJECT_DIR", None)
+            proc = self.codex("pre-tool", "PreToolUse.apply_patch.json", tool_input={"command": text},
+                              transcript_path=r"C:\Users\Test\.codex\rollout.jsonl")
+        self.assert_let_through(proc)
+        self.assertIn("drop.md", proc.stdout)
+
+    def test_a_departing_link_is_scoped_by_its_name(self) -> None:
+        target = self.write("old/a.py", "a = 1\n")
+        (self.repo / "linked").mkdir()
+        (self.repo / "linked/gone.py").symlink_to(target)
+        self.write(".claude/rules/link.md", '---\npaths: ["linked/**"]\n---\n')
+        self.write(".claude/rules/old.md", '---\npaths: ["old/**"]\n---\n')
+        proc = self.patch("*** Delete File: linked/gone.py")
+        self.assert_let_through(proc)
+        self.assertIn("link.md", proc.stdout)
+        self.assertNotIn("old.md", proc.stdout)
+
+    def test_from_outside_git_a_departing_link_uses_its_own_projects_opt_in(self) -> None:
+        enabled = self.repo
+        disabled = make_repo(self.tmp, "other", relax_git_policy=True)
+        (disabled / ".claude/vibecode-bestway/config.json").write_text('{"enabled": false}')
+        for owner, target, rule in ((enabled, disabled, "link.md"), (disabled, enabled, "private.md")):
+            (target / "old.py").write_text("a = 1\n")
+            (owner / "linked").mkdir()
+            link = owner / "linked/gone.py"
+            link.symlink_to(target / "old.py")
+            (owner / ".claude/rules").mkdir()
+            (owner / ".claude/rules" / rule).write_text('---\npaths: ["linked/**", "old.py"]\n---\n')
+        with mock.patch.object(self, "repo", self.tmp), mock.patch.dict(os.environ):
+            os.environ.pop("CLAUDE_PROJECT_DIR", None)
+            for owner in (enabled, disabled):
+                with self.subTest(owner=owner):
+                    proc = self.patch(f"*** Delete File: {owner / 'linked/gone.py'}")
+                    self.assert_let_through(proc)
+                    self.assertEqual(int(owner == enabled), proc.stdout.count("link.md"), proc.stdout)
+                    self.assertNotIn("private.md", proc.stdout)
+
+    def test_an_opted_out_project_neither_contributes_nor_hides_a_rule(self) -> None:
+        self.write(".claude/rules/design.md", '---\npaths: ["app/**"]\n---\n')
+        other = make_repo(self.tmp, "other", relax_git_policy=True)
+        (other / ".claude/rules").mkdir()
+        (other / ".claude/rules/private.md").write_text('---\npaths: ["app/**"]\n---\n')
+        (other / ".claude/vibecode-bestway/config.json").write_text('{"enabled": false}')
+        active = (f"*** Add File: {self.repo / 'app/a.py'}", "+a = 1")
+        disabled = (f"*** Add File: {other / 'app/b.py'}", "+b = 2")
+        for cwd in (self.repo, self.tmp):
+            with mock.patch.object(self, "repo", cwd), mock.patch.dict(os.environ):
+                os.environ.pop("CLAUDE_PROJECT_DIR", None)
+                for first, last in ((active, disabled), (disabled, active)):
+                    with self.subTest(cwd=cwd, last=last[0]):
+                        proc = self.patch(*first, *last)
+                        self.assert_let_through(proc)
+                        self.assertIsNone(self.hook_decision(proc))
+                        self.assertEqual(1, proc.stdout.count("design.md"))
+                        self.assertNotIn("private.md", proc.stdout)
+
+    def test_scratch_file_before_or_after_a_project_edit_keeps_its_rule(self) -> None:
+        page = self.write("app/home.tsx", "export {}\n")
+        self.write(".claude/rules/design.md", '---\npaths: ["app/**"]\n---\n')
+        update = (f"*** Update File: {page}", "@@", " export {}", "+// header")
+        scratch = (f"*** Add File: {self.tmp / 'notes.txt'}", "+ok")
+        for profile in (config.FULL, config.LITE):
+            store.write_json(store.tier_b(self.ctx(), config.PROFILE_FILE), {"profile": profile})
+            # Run the hook from outside Git, with no project or transcript fallback.
+            with mock.patch.object(self, "repo", self.tmp), mock.patch.dict(os.environ):
+                os.environ.pop("CLAUDE_PROJECT_DIR", None)
+                for first, last in ((update, scratch), (scratch, update)):
+                    with self.subTest(profile=profile, last=last[0]):
+                        proc = self.patch(*first, *last)
+                        self.assert_let_through(proc)
+                        self.assertIsNone(self.hook_decision(proc))
+                        self.assertEqual(1, proc.stdout.count("design.md"))
+
+    def test_each_edit_uses_its_own_tree_even_when_the_shell_is_in_another(self) -> None:
+        self.write(".claude/rules/docs.md", '---\npaths: ["docs/**"]\n---\n')
+        self.write(".claude/rules/local.md", '---\npaths: ["app/**"]\n---\n')
+        other = make_repo(self.tmp, "other")
+        rules = other / ".claude/rules"
+        rules.mkdir(parents=True)
+        (rules / "design.md").write_text('---\npaths: ["app/**"]\n---\n')
+        private = self.tmp / "private.md"
+        private.write_text('---\npaths: ["app/**"]\n---\n')
+        (rules / "linked.md").symlink_to(private)
+        page = other / "app/home.tsx"
+        page.parent.mkdir()
+        page.write_text("export {}\n")
+        proc = self.patch(
+            "*** Add File: docs/page.md", "+ok", f"*** Update File: {page}", "@@", " export {}", "+// header"
+        )
+        self.assert_let_through(proc)
+        self.assertIsNone(self.hook_decision(proc))
+        self.assertIn("docs.md", proc.stdout)
+        self.assertIn("design.md", proc.stdout)
+        self.assertNotIn("linked.md", proc.stdout)
+        self.assertNotIn("local.md", proc.stdout)
+
+    def test_an_unmatched_patch_stays_silent_even_with_a_bad_glob(self) -> None:
+        self.write(".claude/rules/bad.md", '---\npaths: ["[z-a]"]\n---\n')
+        self.write(".claude/rules/ops.md", '---\npaths: ["ops/**"]\n---\n')
+        proc = self.patch("*** Add File: notes.txt", "+ok")
+        self.assertEqual(0, proc.returncode, proc.stderr)
+        self.assert_let_through(proc)
+        self.assertNotIn("ops.md", proc.stdout)
+        self.assertNotIn("bad.md", proc.stdout)
+
+    def test_existing_and_new_files_name_only_their_project_rules_once_per_patch(self) -> None:
+        self.write("app/home.tsx", "export {}\n")
+        design = self.write(".claude/rules/ui/design.md", '---\npaths: ["app/**"]\n---\nPRIVATE BODY\n')
+        style = self.write(".claude/rules/style.md", '---\npaths: ["app/*.css"]\n---\n')
+        self.write(".claude/rules/ops.md", '---\npaths: ["ops/**"]\n---\n')
+        self.write(".claude/rules/all.md", "# Everywhere\n")
+        home = self.tmp / "claude"
+        (home / "rules").mkdir(parents=True)
+        (home / "rules/personal.md").write_text('---\npaths: ["app/**"]\n---\n')
+        for profile in (config.FULL, config.LITE):
+            with self.subTest(profile=profile), mock.patch.dict(os.environ, {"CLAUDE_CONFIG_DIR": str(home)}):
+                store.write_json(store.tier_b(self.ctx(), config.PROFILE_FILE), {"profile": profile})
+                update = (f"*** Update File: {self.repo / 'app/home.tsx'}", "@@", " export {}", "+// header")
+                existing = self.patch(*update)
+                self.assert_let_through(existing)
+                self.assertIsNone(self.hook_decision(existing))
+                self.assertIn(
+                    str(design.resolve()),
+                    json.loads(existing.stdout)["hookSpecificOutput"]["additionalContext"],
+                )
+                self.assertNotIn("style.md", existing.stdout)
+                patch = self.patch(
+                    *update,
+                    "*** Add File: app/home.css",
+                    "+body {}",
+                    "*** Add File: app/new.css",
+                    "+p {}",
+                    "*** Add File: notes.txt",
+                    "+ok",
+                )
+                self.assert_let_through(patch)
+                self.assertIsNone(self.hook_decision(patch))
+                context = json.loads(patch.stdout)["hookSpecificOutput"]["additionalContext"]
+                self.assertEqual(1, context.count(str(design.resolve())))
+                self.assertEqual(1, context.count(str(style.resolve())))
+                for excluded in ("ops.md", "all.md", "personal.md", "PRIVATE BODY"):
+                    self.assertNotIn(excluded, context)
 
 
 class TestAPatchIsJudgedAsTheWritesItMakes(CodexCase):
