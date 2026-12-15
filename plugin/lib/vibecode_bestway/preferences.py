@@ -10,6 +10,7 @@ from __future__ import annotations
 import argparse
 import json
 import math
+import os
 import re
 import stat
 import sys
@@ -77,9 +78,22 @@ def _protocol(root: Path) -> bytes | None:
     return body
 
 
+def _main_protocol(ctx: GitContext) -> bytes | None:
+    # A separate Git directory has no backlink to its checkout. Even a directory
+    # named .git can be bare, so ask Git to confirm the proposed root.
+    root = worktree.main_checkout(ctx)
+    if (root == ctx.worktree_root or root / ".git" != hostos.resolve(ctx.common_dir)
+            or not os.access(root, os.R_OK)):
+        raise ValueError(UNAVAILABLE)
+    top = worktree._git_said(root, ["rev-parse", "--show-toplevel"])
+    if not top or Path(top.removesuffix("\n")) != root:
+        raise ValueError(UNAVAILABLE)
+    return _protocol(root)
+
+
 def owner(ctx: GitContext) -> str:
     here = _protocol(ctx.worktree_root)
-    main = _protocol(worktree.main_checkout(ctx)) if ctx.is_worktree else here
+    main = _main_protocol(ctx) if ctx.is_worktree else here
     if main is None and here is None:
         return ""
     if main != here:

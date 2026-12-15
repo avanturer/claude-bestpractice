@@ -7,6 +7,7 @@ from pathlib import Path
 from unittest import mock
 
 import test_preferences_follow_the_clone as shared
+from helpers import git
 
 from vibecode_bestway import preferences
 
@@ -14,6 +15,30 @@ from vibecode_bestway import preferences
 class TestUnknownOwner(shared.RepoCase):
     call = shared.TestSharedPreferences.call
     start_as = shared.TestSharedPreferences.start_as
+    sibling = shared.TestSharedPreferences.sibling
+
+    def test_separate_git_dir_cannot_speak_for_the_main_checkout(self) -> None:
+        git(["init", "--separate-git-dir", str(self.tmp / "metadata")], self.repo)
+        self.call("set", "old", "0", "--pin", body="hidden personal rule")
+        old = self.sibling()
+        self.write(preferences.OWNER, "Use project memory")
+        before = preferences.path(self.ctx()).read_bytes()
+        for codex in (True, False):
+            context = self.start_as(codex, old, "resume")
+            self.assertNotIn("hidden personal rule", context)
+            self.assertIn("unavailable", context)
+        self.assertNotIn("hidden personal rule", self.call("get", "old", cwd=old, ok=False))
+        self.call("set", "new", "0", body="second rule", cwd=old, ok=False)
+        self.assertEqual(preferences.path(self.ctx()).read_bytes(), before)
+        self.assertIn("old r1", self.call("retired", cwd=old))
+        self.call("forget", "old", "1", cwd=old)
+        self.assertNotIn("hidden personal rule", preferences.path(self.ctx()).read_text())
+
+    def test_bare_repository_named_dot_git_has_no_main_checkout(self) -> None:
+        self.call("set", "old", "0", "--pin", body="hidden personal rule")
+        old = self.sibling()
+        git(["config", "core.bare", "true"], self.repo)
+        self.assertNotIn("hidden personal rule", self.call("find", cwd=old, ok=False))
 
     def test_case_can_change_a_unit_or_path(self) -> None:
         self.call("set", "bits", "0", body="Limit 1 Mb")
