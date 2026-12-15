@@ -170,6 +170,26 @@ class TestScopedRulesOnCodex(CodexCase):
         self.assertIn("link.md", proc.stdout)
         self.assertNotIn("old.md", proc.stdout)
 
+    def test_from_outside_git_a_departing_link_uses_its_own_projects_opt_in(self) -> None:
+        enabled = self.repo
+        disabled = make_repo(self.tmp, "other", relax_git_policy=True)
+        (disabled / ".claude/vibecode-bestway/config.json").write_text('{"enabled": false}')
+        for owner, target, rule in ((enabled, disabled, "link.md"), (disabled, enabled, "private.md")):
+            (target / "old.py").write_text("a = 1\n")
+            (owner / "linked").mkdir()
+            link = owner / "linked/gone.py"
+            link.symlink_to(target / "old.py")
+            (owner / ".claude/rules").mkdir()
+            (owner / ".claude/rules" / rule).write_text('---\npaths: ["linked/**", "old.py"]\n---\n')
+        with mock.patch.object(self, "repo", self.tmp), mock.patch.dict(os.environ):
+            os.environ.pop("CLAUDE_PROJECT_DIR", None)
+            for owner in (enabled, disabled):
+                with self.subTest(owner=owner):
+                    proc = self.patch(f"*** Delete File: {owner / 'linked/gone.py'}")
+                    self.assert_let_through(proc)
+                    self.assertEqual(int(owner == enabled), proc.stdout.count("link.md"), proc.stdout)
+                    self.assertNotIn("private.md", proc.stdout)
+
     def test_an_opted_out_project_neither_contributes_nor_hides_a_rule(self) -> None:
         self.write(".claude/rules/design.md", '---\npaths: ["app/**"]\n---\n')
         other = make_repo(self.tmp, "other", relax_git_policy=True)
