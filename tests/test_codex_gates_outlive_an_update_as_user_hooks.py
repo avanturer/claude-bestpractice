@@ -605,6 +605,30 @@ class TestCodexChoosesItsCompactionLimit(CodexHomeCase):
         self.assertTrue(self.sync()["ok"])
         self.assertEqual(pair, {key: self.config()[key] for key in pair})
 
+    def lost_reply(self):
+        original = {**FOUNDERS_CONFIG, "model_context_window": 1000000, self.key: 600000}
+        self.config(original)
+        executable = self.bin / "codex"
+        fake = executable.read_text(encoding="utf-8")
+        fail = 'if any(e["keyPath"] == "model_context_window" for e in params.get("edits", [])): sys.exit(1)'
+        executable.write_text(fake.replace('result = {"status": "ok"}', fail), encoding="utf-8")
+        self.assertFalse(self.sync()["ok"])
+        self.assertNotIn("model_context_window", self.config())
+        self.assertNotIn(self.key, self.config())
+        executable.write_text(fake, encoding="utf-8")
+        return original
+
+    def test_removal_recovers_the_pair_after_a_lost_write_reply(self):
+        original = self.lost_reply()
+        self.assertTrue(codexinstall.remove(home=self.home, timeout=30)["ok"])
+        self.assertEqual(original, self.config())
+
+    def test_retry_keeps_the_pair_for_removal_after_a_lost_write_reply(self):
+        original = self.lost_reply()
+        self.assertTrue(self.sync()["ok"])
+        self.assertTrue(codexinstall.remove(home=self.home, timeout=30)["ok"])
+        self.assertEqual(original, self.config())
+
     def test_removal_keeps_a_later_choice_of_window_without_a_limit(self):
         self.config({**FOUNDERS_CONFIG, "model_context_window": 1000000, self.key: 600000})
         self.assertTrue(self.sync()["ok"])
