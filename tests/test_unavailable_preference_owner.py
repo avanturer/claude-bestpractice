@@ -40,6 +40,29 @@ class TestUnknownOwner(shared.RepoCase):
         git(["config", "core.bare", "true"], self.repo)
         self.assertNotIn("hidden personal rule", self.call("find", cwd=old, ok=False))
 
+    def test_metadata_named_dot_git_cannot_take_over_after_a_main_save(self) -> None:
+        metadata = self.tmp / "metadata"
+        metadata.mkdir()
+        git(["init", "--separate-git-dir", str(metadata / ".git")], self.repo)
+        self.call("set", "old", "0", "--pin", body="hidden personal rule")
+        old = self.sibling()
+        self.write(preferences.OWNER, "Use project memory")
+        self.assertNotIn("hidden personal rule", self.start_as(True, old, "resume"))
+        (metadata / "README.md").write_text("seed\n")
+        self.assertNotIn("hidden personal rule", self.call("find", cwd=old, ok=False))
+        self.call("set", "new", "0", body="second rule", cwd=old, ok=False)
+        self.call("forget", "old", "1", cwd=old)
+        self.assertNotIn("hidden personal rule", preferences.path(self.ctx()).read_text())
+
+    def test_a_linked_tree_can_start_only_with_evidence_of_a_checkout(self) -> None:
+        old = self.sibling()
+        self.call("set", "first", "0", body="first rule", cwd=old)
+        self.assertIn("first rule", self.call("get", "first"))
+        (self.repo / "README.md").unlink()
+        self.assertIn("first rule", self.call("get", "first", cwd=old))
+        (self.repo / ".claude/vibecode-bestway/config.json").unlink()
+        self.call("set", "new", "0", body="second rule", cwd=old, ok=False)
+
     def test_case_can_change_a_unit_or_path(self) -> None:
         self.call("set", "bits", "0", body="Limit 1 Mb")
         self.assertIn("bits", self.call("set", "bytes", "0", body="Limit 1 MB", ok=False))
