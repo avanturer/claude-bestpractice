@@ -2232,7 +2232,15 @@ def main() -> None:
     said: Call | None = None
     for write in earlier:
         said = _judged_before(write, said)
-    judge(last, RULES, said)
+    try:
+        judge(last, RULES, said)
+    except hookio.NotApplicable:
+        # A trailing scratch file carries no approval. Earlier writes still have context.
+        if said is not None and hookio.codex() and said.event.event_name == "PreToolUse":
+            context = _write_context(said)
+            if context:
+                hookio.emit_context("PreToolUse", context)
+        raise
 
 
 def judge(heard: hookio.HookEvent, rules, said: "Call | None" = None) -> "Call":
@@ -2888,12 +2896,16 @@ def conflict_markers(call: Call) -> None:
 
 def scoped_rules_for_write(call: Call) -> None:
     ctx, event, target, absolute = call.ctx, call.event, call.target, call.absolute
-    if event.tool_name not in WRITE_TOOLS or not target or not absolute:
+    if event.tool_name not in WRITE_TOOLS or not absolute:
         return
     # Only Claude Code loads a scoped rule with the read before an edit (decision 0145).
     if hookio.codex():
-        call.rule_targets.setdefault(ctx.worktree_root, set()).add(target)
-    elif not hostos.exists(absolute[0]):
+        # The gates belong to the session's tree. A patch can name files in other trees.
+        tree = hookio.tree_of(str(absolute[0]))
+        if tree:
+            relative = absolute[0].relative_to(tree).as_posix()
+            call.rule_targets.setdefault(Path(tree), set()).add(relative)
+    elif target and not hostos.exists(absolute[0]):
         needed = rulescope.governing(ctx, target)
         if needed:
             call.noted.append(rulescope.named(needed, f"`{target}`"))
@@ -3564,10 +3576,18 @@ def claim_and_note(call: Call) -> None:
             plan.note_written(ctx, event.session_id, [target])
 
 
+def _write_context(call: Call) -> str:
+    noted = list(call.noted)
+    for root, targets in call.rule_targets.items():
+        paths = rulescope.project_rules_for(root, targets)
+        if paths:
+            noted.append("vibecode-bestway: project rules for this write: " + ", ".join(paths))
+    return "\n".join(noted)
+
+
 def vouch_and_say(call: Call) -> None:
     ctx, event, ti, cfg, lite = call.ctx, call.event, call.ti, call.cfg, call.lite
     session_cwd, absolute = call.session_cwd, call.absolute
-    noted = call.noted
     # Last, and only here: `allow_tool` ends the permission pipeline, so an earlier vouch would
     # skip this gate's own refusals (credential scan, leases, protected state). Here all of them
     # have already allowed the call.
@@ -3582,11 +3602,7 @@ def vouch_and_say(call: Call) -> None:
     # Second, never first: a pull request call that any gate above refused never reaches
     # this line, and one that reached it has been judged rather than merely tolerated.
     vouched = "" if lite else vouched or call.pr_vouch
-    for root, targets in call.rule_targets.items():
-        paths = rulescope.project_rules_for(root, targets)
-        if paths:
-            noted.append("vibecode-bestway: project rules for this write: " + ", ".join(paths))
-    context = "\n".join(noted)
+    context = _write_context(call)
     told = _told_its_session(call)
     # Never in a server's place: its own tools keep the prompt the founder set for them.
     if vouched and not event.raw.get(servers.SERVED_BY):

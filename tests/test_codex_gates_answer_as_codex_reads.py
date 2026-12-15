@@ -23,7 +23,7 @@ import subprocess
 import sys
 from unittest import mock
 
-from helpers import BIN, REPO_ROOT
+from helpers import BIN, REPO_ROOT, make_repo
 from test_gates import GateCase
 
 from vibecode_bestway import config, store
@@ -134,6 +134,46 @@ class CodexCase(GateCase):
 
 
 class TestScopedRulesOnCodex(CodexCase):
+    def test_scratch_file_before_or_after_a_project_edit_keeps_its_rule(self) -> None:
+        page = self.write("app/home.tsx", "export {}\n")
+        self.write(".claude/rules/design.md", '---\npaths: ["app/**"]\n---\n')
+        update = (f"*** Update File: {page}", "@@", " export {}", "+// header")
+        scratch = (f"*** Add File: {self.tmp / 'notes.txt'}", "+ok")
+        for profile in (config.FULL, config.LITE):
+            store.write_json(store.tier_b(self.ctx(), config.PROFILE_FILE), {"profile": profile})
+            # Run the hook from outside Git, with no project or transcript fallback.
+            with mock.patch.object(self, "repo", self.tmp), mock.patch.dict(os.environ):
+                os.environ.pop("CLAUDE_PROJECT_DIR", None)
+                for first, last in ((update, scratch), (scratch, update)):
+                    with self.subTest(profile=profile, last=last[0]):
+                        proc = self.patch(*first, *last)
+                        self.assert_let_through(proc)
+                        self.assertIsNone(self.hook_decision(proc))
+                        self.assertEqual(1, proc.stdout.count("design.md"))
+
+    def test_each_edit_uses_its_own_tree_even_when_the_shell_is_in_another(self) -> None:
+        self.write(".claude/rules/docs.md", '---\npaths: ["docs/**"]\n---\n')
+        self.write(".claude/rules/local.md", '---\npaths: ["app/**"]\n---\n')
+        other = make_repo(self.tmp, "other")
+        rules = other / ".claude/rules"
+        rules.mkdir(parents=True)
+        (rules / "design.md").write_text('---\npaths: ["app/**"]\n---\n')
+        private = self.tmp / "private.md"
+        private.write_text('---\npaths: ["app/**"]\n---\n')
+        (rules / "linked.md").symlink_to(private)
+        page = other / "app/home.tsx"
+        page.parent.mkdir()
+        page.write_text("export {}\n")
+        proc = self.patch(
+            "*** Add File: docs/page.md", "+ok", f"*** Update File: {page}", "@@", " export {}", "+// header"
+        )
+        self.assert_let_through(proc)
+        self.assertIsNone(self.hook_decision(proc))
+        self.assertIn("docs.md", proc.stdout)
+        self.assertIn("design.md", proc.stdout)
+        self.assertNotIn("linked.md", proc.stdout)
+        self.assertNotIn("local.md", proc.stdout)
+
     def test_an_unmatched_patch_stays_silent_even_with_a_bad_glob(self) -> None:
         self.write(".claude/rules/bad.md", '---\npaths: ["[z-a]"]\n---\n')
         self.write(".claude/rules/ops.md", '---\npaths: ["ops/**"]\n---\n')
