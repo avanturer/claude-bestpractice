@@ -735,7 +735,7 @@ def at_start(repos: list[Path]) -> None:
         installed = bool(state.get("installed"))
         if installed:
             codex = codextrust.find()
-            current = _current(codex) if codex else None
+            current = _configured_current(codex, None, _config(None)) if codex else None
             if not current or current.get("version") != __version__:
                 return
         run(repos, reconcile=installed)
@@ -757,6 +757,36 @@ def run(repos: list[Path], home: Path | None = None, origin: str | None = None,
     with contextlib.suppress(OSError, store.LockTimeout):
         _record(home, **fields)
     return done
+
+
+def _git_cache(home: Path | None) -> dict | None:
+    """Ask the stable launcher which version runs, even across a cache replacement."""
+    which = _cli(sys.executable, ["-I", "-B", "-X", "utf8", str(launcher(home)), "--which"], 5)
+    if which["exit"]:
+        return None
+    root = Path(which["stdout"].strip())
+    cache = codex_home(home) / "plugins" / "cache" / MARKETPLACE / PLUGIN
+    if root.parent != hostos.resolve(cache) or not re.fullmatch(r"[0-9][0-9A-Za-z.+_-]*", root.name):
+        return None
+    manifest = store.read_json(root / ".codex-plugin" / "plugin.json")
+    if not isinstance(manifest, dict) or manifest.get("name") != PLUGIN or manifest.get("version") != root.name:
+        return None
+    return {"version": root.name}
+
+
+def _configured_current(codex: str, home: Path | None, config: dict) -> dict | None:
+    # Even `plugin list --marketplace` reads unrelated marketplaces on Codex 0.177.4.
+    # Older installs without an explicit enabled flag or launcher still need the CLI.
+    market = _table(config, f"marketplaces.{MARKETPLACE}") or {}
+    if market.get("source_type") != "git":
+        return _current(codex)
+    source = market.get("source")
+    if not isinstance(source, str) or not source.strip():
+        return None
+    plugin = _table(config, f"plugins.{PLUGIN_ID}") or {}
+    if "enabled" not in plugin or not hostos.is_file(launcher(home)):
+        return _current(codex)
+    return _git_cache(home) if plugin["enabled"] is True or plugin["enabled"] == "true" else None
 
 
 def _current(codex: str) -> dict | None:
@@ -817,22 +847,30 @@ def _local_update(codex: str, home: Path | None, market: dict) -> dict | None:
     return _sync_cache(home, current, state)
 
 
+def _git_update(codex: str, home: Path | None, market: dict) -> dict | None:
+    args = ["plugin", "marketplace", "upgrade", MARKETPLACE, "--json"]
+    if _cli(codex, args, CALL_TIMEOUT)["exit"]:
+        return {"ok": False}
+    state = update_state(home)
+    config = _config(home)
+    if not state or market != _table(config, f"marketplaces.{MARKETPLACE}"):
+        return None
+    return _sync_cache(home, _configured_current(codex, home, config), state)
+
+
 def update(repos: list[Path], home: Path | None, refresh: Callable[[], bool]) -> dict | None:
     """Refresh only an enabled install. A native Git upgrade also updates its installed cache."""
     codex = codextrust.find(home)
     state = update_state(home)
     if not codex or not state:
         return None
-    current = _current(codex)
-    market = _table(_config(home), f"marketplaces.{MARKETPLACE}") or {}
-    if not current:
+    config = _config(home)
+    market = _table(config, f"marketplaces.{MARKETPLACE}") or {}
+    if not _configured_current(codex, home, config):
         return None
     source = market.get("source", "")
     if market.get("source_type") == "git":
-        args = ["plugin", "marketplace", "upgrade", MARKETPLACE, "--json"]
-        if _cli(codex, args, CALL_TIMEOUT)["exit"]:
-            return {"ok": False}
-        return _sync_cache(home, _current(codex), state)
+        return _git_update(codex, home, market)
     if Path(source).is_absolute():
         if _plain(source) == _plain(str(selfupdate.default_clone(home))) and refresh():
             return _local_update(codex, home, market)

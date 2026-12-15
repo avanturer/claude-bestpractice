@@ -73,6 +73,22 @@ class TestEachRoleIsItsDefinitionOnTheFoundersModel(unittest.TestCase):
                                  chosen)
                 self.assertFalse(roles[name]["model"].startswith("gpt-5.6"))
 
+    def test_owners_and_reviewers_get_the_same_evidence_rules_on_both_hosts(self):
+        roles = self.roles()
+        for name in ("implementer", "independent-reviewer"):
+            source = REPO_ROOT / "plugin" / "agents" / f"{name}.md"
+            for host, body in (("Claude Code", codex_agents.parse(source)[1]),
+                               ("Codex", roles[name]["developer_instructions"])):
+                with self.subTest(name=name, host=host):
+                    policy = " ".join(body.lower().split())
+                    if name == "implementer":
+                        self.assertRegex(policy, r"logs local[^.]*\. [^.]*excerpts")
+                        self.assertRegex(policy, r"paths?[^.]*lines?[^.]*checks?[^.]*failures")
+                    else:
+                        self.assertRegex(policy, r"whole diff[^.]*cannot verify[^.]*earlier review")
+                        self.assertRegex(policy, r"delta[^.]*callers[^.]*tests")
+                        self.assertRegex(policy, r"check [^.]*blocking finding")
+
     def test_only_the_roles_that_cannot_write_are_marked_read_only_for_pre_tool(self):
         marked = {name for name, role in self.roles().items()
                   if role.get("sandbox_mode") == "read-only"}
