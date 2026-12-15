@@ -15,7 +15,6 @@ import re
 import stat
 import sys
 import time
-from collections.abc import Iterator
 from dataclasses import asdict, dataclass, replace
 from datetime import datetime, timezone
 from pathlib import Path
@@ -87,37 +86,12 @@ def _main_identity(root: Path) -> bytes:
     return f"{info.st_dev}:{info.st_ino}".encode()
 
 
-def _checkout_entries(root: Path, folder: Path) -> Iterator[tuple[str, Path]]:
-    tree = "HEAD" if folder == root else "HEAD:" + folder.relative_to(root).as_posix()
-    listing = worktree._git_said(root, ["ls-tree", "-z", tree])
-    for line in (listing or "").split("\0"):
-        kind, _, name = line.partition("\t")
-        file = folder / name
-        if name and file.parent == folder and name != ".." and not hostos.is_symlink(file):
-            yield kind, file
-
-
-def _checked_out(root: Path) -> bool:
-    # Before the first main save, look for a file from HEAD. A plugin-created
-    # directory alone proves nothing. Bound the search even for sparse trees.
-    pending = [root]
-    for _ in range(8):
-        if not pending:
-            break
-        for kind, file in _checkout_entries(root, pending.pop()):
-            if kind.startswith("100") and hostos.is_file(file):
-                return True
-            if kind.startswith("040000 ") and hostos.is_dir(file):
-                pending.append(file)
-    return False
-
-
 def _known_main(ctx: GitContext, root: Path) -> bool:
     marker = path(ctx).with_suffix(".main")
     try:
         mode = marker.lstat().st_mode
     except FileNotFoundError:
-        return _checked_out(root)
+        return False
     if not stat.S_ISREG(mode):
         return False
     expected = _main_identity(root)
@@ -133,13 +107,19 @@ def _main_protocol(ctx: GitContext) -> bytes | None:
             or not os.access(root, os.R_OK)):
         raise ValueError(UNAVAILABLE)
     top = worktree._git_said(root, ["rev-parse", "--show-toplevel"])
-    if not top or Path(top.removesuffix("\n")) != root or not _known_main(ctx, root):
+    if not top or Path(top.removesuffix("\n")) != root:
         raise ValueError(UNAVAILABLE)
+    if not _known_main(ctx, root):
+        raise Refused(f"{UNAVAILABLE} Run `vbw memory` in the main checkout first to verify {OWNER}.")
     return _protocol(root)
 
 
 def owner(ctx: GitContext) -> str:
     here = _protocol(ctx.worktree_root)
+    # Only the main checkout can identify itself. Even Git can mistake the
+    # parent of a separate .git directory for the actual working tree.
+    if not ctx.is_worktree and not _known_main(ctx, ctx.worktree_root) and config.enforcing(ctx)[0]:
+        store.atomic_write(path(ctx).with_suffix(".main"), _main_identity(ctx.worktree_root))
     main = _main_protocol(ctx) if ctx.is_worktree else here
     if main is None and here is None:
         return ""
@@ -260,8 +240,6 @@ def change(ctx: GitContext, key: str, revision: int, rule: str | None,
 
 
 def _publish(ctx: GitContext, entries: dict[str, Entry], key: str, new: Entry) -> None:
-    if new.rule and not ctx.is_worktree:
-        store.atomic_write(path(ctx).with_suffix(".main"), _main_identity(ctx.worktree_root))
     entries[key] = new
     store.write_json(path(ctx), {"format": 1, "entries": {k: asdict(v) for k, v in entries.items()}})
     if _read(ctx) != entries:
@@ -276,6 +254,8 @@ def start(ctx: GitContext) -> str:
         if protocol := owner(ctx):
             return "\n" + protocol + "\n"
         entries = _read(ctx)
+    except Refused as exc:
+        return f"\n{exc}\n"
     except (OSError, ValueError, TypeError, OverflowError):
         return "\n" + UNAVAILABLE + "\n"
     now = time.time()
