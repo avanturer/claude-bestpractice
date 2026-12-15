@@ -6,6 +6,7 @@
   current outcome with the lead. Send bulk local searches to the read-only explorer
   and reserve the web researcher for web sources. Check a stable revision and resume
   the same Codex operation on timeout.
+- Codex returns to model defaults once when the user configuration sets a 1,000,000-token window and a 600,000-token compaction threshold together. Later edits and other combinations stay intact. Claude Code context settings are unchanged.
 
 ## v4.6.2
 

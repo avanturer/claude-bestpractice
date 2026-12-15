@@ -1056,11 +1056,12 @@ selected it. It removes overrides for settings that were originally absent. If y
 deleted any of the three, it leaves the whole group alone. If Codex explicitly rejects the
 retired `untrusted` approval policy, your current access settings stay in place.
 
-**Context compaction.** Codex uses its own defaults unless you set a limit. The plugin sets
-no `model_auto_compact_token_limit` in the main configuration or in its Codex roles. On upgrade,
-if the old plugin's override is still in place, sync restores your previous limit or removes
-the setting if it was originally absent. It keeps later edits and deletions. Claude Code's
-compaction settings and the models and effort levels for both hosts stay unchanged.
+**Context compaction.** On the first sync after installation or upgrade to this behavior,
+the plugin clears the specific combination of `model_context_window = 1000000` and
+`model_auto_compact_token_limit = 600000` from the Codex user configuration. This also applies
+when an earlier plugin would have restored that pair. Codex then chooses both defaults for the
+active model. Other combinations and later edits stay intact. Removing the plugin restores the
+pair only if both keys are still absent. Codex roles inherit these settings. Claude Code is unchanged.
 
 **Binding in Codex as in Claude Code:** the secret scan on `apply_patch` and shell writes, every
 pre-tool rule (protected paths, card before code, leases, other trees, push to trunk, the merge
