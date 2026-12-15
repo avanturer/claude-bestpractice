@@ -118,7 +118,8 @@ def sync(repos: list[Path], origin: str | None = None, codex: str | None = None,
     said = [f"codex: {step['call']} -> {'ok' if step['exit'] == 0 else step['said'] or step['exit']}"
             for step in steps]
     install = not (reconcile or upgrade)
-    held = hold(repos if install else [], codex, home, timeout, explicit)
+    added = _steps_ok(steps)
+    held = hold(repos if install else [], codex, home, timeout, explicit, added=added)
     said += held["said"]
     wired_ok, wired_said = write_user_hooks(home, shipped)
     said.append(wired_said)
@@ -126,7 +127,7 @@ def sync(repos: list[Path], origin: str | None = None, codex: str | None = None,
     said += _trust_said(trusted)
     agents_ok, agents_said = _agents(home)
     said.append(agents_said)
-    ok = all((_steps_ok(steps), held["ok"], wired_ok, trusted["ok"], agents_ok))
+    ok = all((added, held["ok"], wired_ok, trusted["ok"], agents_ok))
     return {"codex": codex, "ok": ok, "steps": steps, "hooks": trusted["hooks"], "put_back": held["put_back"],
             "said": said}
 
@@ -526,7 +527,7 @@ def _context_defaults(user: dict, record: dict, edits: dict) -> bool:
 
 
 def hold(repos: list[Path], codex: str, home: Path | None = None, timeout: float = CALL_TIMEOUT,
-         explicit: bool = False) -> dict:
+         explicit: bool = False, *, added: bool = False) -> dict:
     """Track projects to untrust on removal. Retire a prior install's settings record only
     after the app-server accepts the restoration, so a failed write can be retried."""
     path = _held_path(home)
@@ -542,13 +543,14 @@ def hold(repos: list[Path], codex: str, home: Path | None = None, timeout: float
             with _opened(codex, timeout) as server:
                 user = _user_layer(server.call("config/read", {"includeLayers": True}))
                 edits = _restore_settings(user, record)
-                reset = _context_defaults(user, record, edits)
+                context = {k: record[k] for k in ("context_pending", "context_reset") if k in record}
+                if added:
+                    context = {"context_reset": _context_defaults(user, record, edits)}
                 _note_projects(user, repos, record)
                 record.setdefault("created", _absent_tables(user))
                 store.write_json(path, record)
                 written, said = _write_restorations(server, edits)
-            store.write_json(path, {"projects": record["projects"], "created": record["created"],
-                                    "context_reset": reset})
+            store.write_json(path, {"projects": record["projects"], "created": record["created"], **context})
     except (OSError, store.LockTimeout, codextrust.NoAnswer) as exc:
         return {**done, "said": [f"codex settings: not applied ({exc}); the next run tries again"]}
     return {**done, "ok": True, "written": written, "said": said}

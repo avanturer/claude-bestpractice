@@ -605,6 +605,19 @@ class TestCodexChoosesItsCompactionLimit(CodexHomeCase):
         self.assertTrue(self.sync()["ok"])
         self.assertEqual(pair, {key: self.config()[key] for key in pair})
 
+    def test_failed_add_keeps_the_pair_until_install_succeeds(self):
+        pair = {"model_context_window": 1000000, self.key: 600000}
+        self.config({**FOUNDERS_CONFIG, **pair})
+        executable = self.bin / "codex"
+        fake = executable.read_text(encoding="utf-8")
+        executable.write_text(fake.replace('    print(json.dumps({"pluginId": args[2], "version": install()}))',
+                                           '    sys.exit(1)'), encoding="utf-8")
+        self.assertFalse(self.sync()["ok"])
+        self.assertTrue(pair.items() <= self.config().items())
+        executable.write_text(fake, encoding="utf-8")
+        self.assertTrue(self.sync()["ok"])
+        self.assertTrue(pair.keys().isdisjoint(self.config()))
+
     def lost_reply(self):
         original = {**FOUNDERS_CONFIG, "model_context_window": 1000000, self.key: 600000}
         self.config(original)
