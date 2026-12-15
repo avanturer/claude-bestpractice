@@ -310,8 +310,20 @@ class TestASessionStartRunsItDetachedOncePerVersion(CodexInstallCase):
         self.assertEqual("", second)
 
     def test_a_version_change_after_native_removal_does_not_install_again(self):
-        codexinstall.run([self.repo], home=self.home, origin="avanturer/vibecode-bestway")
+        codexinstall.run([self.root], home=self.home, origin="avanturer/vibecode-bestway")
         codexinstall._record(self.home, version="3.7.0")
+        self.check_native_removal()
+
+    def test_native_removal_after_a_legacy_add_with_failed_trust_stays_removed(self):
+        with mock.patch.object(codextrust, "trust", return_value={"ok": False, "hooks": [], "said": "failed"}):
+            codexinstall.run([self.root], home=self.home, origin="avanturer/vibecode-bestway")
+        path = self.codex_home / codexinstall.STATE
+        legacy = json.loads(path.read_text())
+        legacy.pop("installed")
+        path.write_text(json.dumps({**legacy, "version": "4.2.0"}))
+        self.check_native_removal()
+
+    def check_native_removal(self):
         subprocess.run(["codex", "plugin", "remove", codexinstall.PLUGIN_ID, "--json"],
                        check=True, capture_output=True, timeout=15)
         settings = self.config()
@@ -319,6 +331,7 @@ class TestASessionStartRunsItDetachedOncePerVersion(CodexInstallCase):
         if start.called:
             subprocess.run(start.call_args.args[0], check=True, env={**os.environ, "HOME": str(self.home)},
                            capture_output=True, timeout=20)
+        self.assertNotIn(codextrust.project_key(self.repo), self.config().get("projects", {}))
         self.assertEqual([], json.loads((self.bin / "installed.json").read_text()))
         self.assertEqual(settings, self.config())
 

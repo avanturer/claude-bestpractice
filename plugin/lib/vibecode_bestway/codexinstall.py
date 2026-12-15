@@ -689,7 +689,9 @@ def due(home: Path | None = None, now: float | None = None, version: str = __ver
         moment = time.time() if now is None else now
         if state.get("removed") or _settled(state, moment, version):
             return False
-        state.setdefault("installed", bool(state.get("ok")))
+        # Before 4.4, ok covered hook trust and roles too. A prior claim may have added
+        # the plugin even when that work failed. Check Codex before touching it again.
+        state.setdefault("installed", bool(state.get("version")))
         store.write_json(path, {**state, "version": version, "started_at": moment, "ok": False})
     return True
 
