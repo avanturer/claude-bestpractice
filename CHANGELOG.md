@@ -1,5 +1,9 @@
 # Changelog
 
+## v4.6.2
+
+- Related edits could trigger separate handoffs and reviews before one outcome was ready. Both hosts now group edits by outcome and ask the owner to check affected paths for the same cause before handoff. Independent review covers the completed outcome. Required checks and follow-up reviews still apply.
+
 ## v4.6.1
 
 - Upgrading from 4.5.0 also brings the changes tested locally in 4.6.0. Both hosts follow the project's memory protocol when present. Otherwise they can save explicit preferences locally for this clone. Codex also finds project rules when editing existing files.
