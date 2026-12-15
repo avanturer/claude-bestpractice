@@ -555,7 +555,7 @@ def came_back(transcript_path: str, kind: str,
     """Each reply a spawn of agent type `kind` (`vibecode-bestway:` or not) came back with in the
     chat's transcript, oldest first: the agent's id (its call's where none is given), what it
     said, and when. A foreground spawn replies in its call's `tool_result`. A background one
-    replies in a queued `<task-notification>` or hands back its report separately (#561).
+    replies in a queued `<task-notification>` or hands back its report separately.
 
     A notification counts by its call's id or by its `<task-id>`, the agent's. A handback has
     its own tool call id, so only the sender counts. `agents` are ids SubagentStart recorded
