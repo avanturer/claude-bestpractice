@@ -6,7 +6,7 @@ on, and installs a plugin only when told to. The founder asked for neither step:
 > я не хочу сам ничего выполнять все должно было обновиться в этом чате и всем соседним
 > активным чатам
 
-So a session's start, at most once in `INTERVAL` on this machine, sets off a detached process
+So a session's start or a user prompt, at most once in `INTERVAL`, sets off a detached process
 that asks the CLI to refresh this marketplace, to update every plugin installed from it at a
 scope this session can name, and to uninstall `curated` where a run of this installed it: the
 skill packs left the marketplace with card 0105, and the marketplace's
@@ -14,10 +14,8 @@ skill packs left the marketplace with card 0105, and the marketplace's
 running then gates on the new copy through `upgrade.handover`; what Claude Code loaded for it
 itself waits for a new chat.
 
-Where the plugin went into Codex (`codexinstall`), the same run updates it there too, in one step
-with the trust Codex needs before it runs a changed hook (`codexinstall.update`); a run
-starts where either CLI is found. A Codex thread keeps the version it loaded: Codex trusts a hook by
-the hash of the installed copy, so nothing hands over to the new one there.
+The same run updates Codex. Its stable user hooks launch the version in the cache on each call.
+The installers register a local marketplace, so the two hosts share one fetch of the default clone.
 
 Nothing runs where Claude Code's own switches turn updates off (`DISABLE_AUTOUPDATER`,
 `DISABLE_UPDATES`, `CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC` without
@@ -30,15 +28,18 @@ from __future__ import annotations
 
 import contextlib
 import os
+import re
 import shutil
 import subprocess
 import sys
 import time
+from collections.abc import Callable
+from functools import cache
 from pathlib import Path
 
 from . import MARKETPLACE, PLUGIN, formerly, hostos, store, upgrade
 
-INTERVAL = 6 * 3600
+INTERVAL = 15 * 60
 # One CLI call that takes longer than this is waited on no further; the next start retries.
 CALL_TIMEOUT = 300
 CURATED = f"curated@{MARKETPLACE}"
@@ -70,9 +71,21 @@ def off(home: Path | None = None) -> str:
     return _marketplace_off(home)
 
 
+def _claude_dir(home: Path | None) -> Path:
+    return Path(os.environ.get("CLAUDE_CONFIG_DIR") or (home or Path.home()) / ".claude")
+
+
+def _marketplace(home: Path | None) -> dict:
+    known = store.read_json(_claude_dir(home) / "plugins" / "known_marketplaces.json")
+    entry = known.get(MARKETPLACE) if isinstance(known, dict) else None
+    return entry if isinstance(entry, dict) else {}
+
+
 def _marketplace_off(home: Path | None) -> str:
     """Why the founder's settings keep this marketplace from updating, or empty."""
-    settings = store.read_json((home or Path.home()) / ".claude" / "settings.json", default={})
+    if _marketplace(home).get("autoUpdate") is False:
+        return f"known_marketplaces.{MARKETPLACE}.autoUpdate is false"
+    settings = store.read_json(_claude_dir(home) / "settings.json", default={})
     known = settings.get("extraKnownMarketplaces") if isinstance(settings, dict) else None
     entry = known.get(MARKETPLACE) if isinstance(known, dict) else None
     off_here = isinstance(entry, dict) and entry.get("autoUpdate") is False
@@ -81,7 +94,7 @@ def _marketplace_off(home: Path | None) -> str:
 
 def installed(home: Path | None = None) -> dict[str, list[dict]]:
     """Each plugin of this marketplace the CLI has installed, with its install entries."""
-    data = store.read_json((home or Path.home()) / INSTALLED, default={})
+    data = store.read_json(_claude_dir(home) / "plugins" / INSTALLED.name, default={})
     plugins = data.get("plugins") if isinstance(data, dict) else None
     return {name: [entry for entry in entries if isinstance(entry, dict)]
             for name, entries in (plugins.items() if isinstance(plugins, dict) else ())
@@ -117,18 +130,40 @@ def _update(name: str, entry: dict, here: set[str]) -> tuple[list[str], Path | N
     return None
 
 
+def _stamp(home: Path | None) -> Path:
+    # The hosts set CLAUDE_PLUGIN_DATA to different directories, even for the same user.
+    return (home or Path.home()) / ".cache" / PLUGIN / "update-start.json"
+
+
+def _recent(path: Path, now: float) -> bool:
+    started = store.read_json(path)
+    return isinstance(started, (float, int)) and 0 <= now - started < INTERVAL
+
+
 def due(home: Path | None = None, now: float | None = None) -> bool:
     """Whether a run may start now, claimed for this process when it may: the last run's
     start is stamped under the lock, so two sessions starting together run one."""
-    path = data_dir(home) / STATE
-    with store.file_lock(path.with_suffix(".lock")):
-        state = store.read_json(path, default={})
-        state = state if isinstance(state, dict) else {}
-        moment = time.time() if now is None else now
-        if moment - float(state.get("started_at") or 0) < INTERVAL:
-            return False
-        store.write_json(path, {**state, "started_at": moment})
-    return True
+    path = _stamp(home)
+    moment = time.time() if now is None else now
+    with contextlib.suppress(store.LockTimeout):
+        with store.file_lock(path.with_suffix(".lock"), timeout=0):
+            if not _recent(path, moment):
+                store.write_json(path, moment)
+                return True
+    return False
+
+
+def activity(ctx=None) -> None:
+    """A warm prompt needs just the shared timestamp, even outside a repository."""
+    with contextlib.suppress(OSError):
+        if _recent(_stamp(None), time.time()) or not upgrade.installed_copy():
+            return
+        from . import worktree
+
+        projects = [ctx.worktree_root, worktree.main_checkout(ctx)] if ctx else []
+        if project := os.environ.get("CLAUDE_PROJECT_DIR"):
+            projects.append(Path(project))
+        start(projects)
 
 
 def start(projects: list[Path], home: Path | None = None) -> None:
@@ -145,20 +180,90 @@ def start(projects: list[Path], home: Path | None = None) -> None:
             "selfupdate.run([Path(p) for p in sys.argv[2:]])")
     with contextlib.suppress(OSError):
         subprocess.Popen(
-            [sys.executable, "-c", code, str(library), *map(str, projects)],
+            [sys.executable, "-I", "-B", "-c", code, str(library), *map(str, projects)],
             stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
             start_new_session=True,
         )
 
 
+def default_clone(home: Path | None) -> Path:
+    return (home or Path.home()) / f".{PLUGIN}"
+
+
+def _refresh(clone: Path) -> bool:
+    """Only the installer's clean main tracking the official origin. Never switch branches."""
+    from .defects import REPORT_REPO
+
+    if clone.is_symlink() or not (clone / ".git").is_dir():
+        return False
+    env = {**os.environ, "GIT_TERMINAL_PROMPT": "0", "GCM_INTERACTIVE": "never", "LC_ALL": "C"}
+    for key in ("GIT_DIR", "GIT_WORK_TREE", "GIT_COMMON_DIR", "GIT_INDEX_FILE", "GIT_OBJECT_DIRECTORY"):
+        env.pop(key, None)
+
+    def git(*args: str) -> str:
+        return subprocess.run(["git", *args], cwd=clone, env=env, stdin=subprocess.DEVNULL,
+                              capture_output=True, text=True, errors="replace", timeout=CALL_TIMEOUT,
+                              check=True).stdout.strip()
+
+    def clean() -> bool:
+        status = git("status", "--porcelain", "--branch", "--ahead-behind", "--untracked-files=normal")
+        return bool(re.fullmatch(r"## main\.\.\.origin/main( \[behind [0-9]+\])?", status))
+
+    if git("config", "--local", "--get-all", "remote.origin.url") != f"https://github.com/{REPORT_REPO}.git":
+        return False
+    if Path(git("rev-parse", "--show-toplevel")) != clone or not clean():
+        return False
+    git("fetch", "--quiet", "--no-tags", "--no-recurse-submodules", "origin", "main")
+    if not clean():
+        return False
+    head, fetched = git("rev-parse", "HEAD", "FETCH_HEAD").splitlines()
+    if head != fetched:
+        git("merge", "--ff-only", "--no-overwrite-ignore", "--no-autostash", fetched)
+    return True
+
+
 def run(projects: list[Path], home: Path | None = None) -> list[dict]:
+    """A slow or offline CLI may outlast the interval. Never overlap it."""
+    stamp = _stamp(home)
+    store.ensure_dir(stamp.parent)
+    with contextlib.suppress(BlockingIOError):
+        with hostos.command_lock(stamp.with_suffix(".running"), wait=False):
+            return _run(projects, home)
+    return []
+
+
+def _claude_ready(home: Path | None, refresh: Callable[[], bool]) -> bool:
+    if not installed(home) or _marketplace_off(home):
+        return False
+    source = _marketplace(home).get("source", {})
+    if not isinstance(source, dict) or source.get("ref") or source.get("sha"):
+        return False
+    local = source.get("path")
+    return not local or (Path(local) == default_clone(home) and refresh())
+
+
+def _run(projects: list[Path], home: Path | None) -> list[dict]:
     """Make the calls `plan` names and keep what each answered; the record of a run."""
     claude = shutil.which("claude")
     path = data_dir(home) / STATE
     state = store.read_json(path, default={})
     state = state if isinstance(state, dict) else {}
-    ran = [_call(claude, argv, cwd) for argv, cwd in plan(projects, state, home)] if claude else []
-    codex = _codex(projects, home)
+    ran = []
+
+    @cache
+    def refresh() -> bool:
+        try:
+            return _refresh(default_clone(home))
+        except (OSError, subprocess.SubprocessError) as exc:
+            ran.append({"call": "update local marketplace", "exit": -1, "said": str(exc)})
+            return False
+
+    if claude and _claude_ready(home, refresh):
+        for argv, cwd in plan(projects, state, home):
+            ran.append(_call(claude, argv, cwd))
+            if ran[-1]["exit"] and argv[1] == "marketplace":
+                break
+    codex = _codex(projects, home, refresh)
     with store.file_lock(path.with_suffix(".lock")):
         state = store.read_json(path, default={})
         state = _kept(state if isinstance(state, dict) else {}, ran, codex)
@@ -180,13 +285,13 @@ def _a_cli(home: Path | None) -> bool:
     return shutil.which("claude") is not None or bool(codextrust.find(home))
 
 
-def _codex(projects: list[Path], home: Path | None) -> dict | None:
+def _codex(projects: list[Path], home: Path | None, refresh: Callable[[], bool]) -> dict | None:
     """The Codex half of a run: `codexinstall.update`'s outcome, None where nothing ran there."""
     from . import codexinstall  # here: it imports codextrust, which reads this module as it loads
     try:
-        return codexinstall.update(projects, home)
+        return codexinstall.update(projects, home, refresh)
     except (OSError, store.LockTimeout):
-        return None
+        return {"ok": False}
 
 
 def _call(claude: str, argv: list[str], cwd: Path | None) -> dict:

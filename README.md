@@ -4,7 +4,7 @@
 
 **Memory, coordination and enforcement for building products with several Claude Code sessions at once.**
 
-[![version](https://img.shields.io/badge/version-4.3.0-black)](https://github.com/avanturer/vibecode-bestway/releases)
+[![version](https://img.shields.io/badge/version-4.4.0-black)](https://github.com/avanturer/vibecode-bestway/releases)
 [![python](https://img.shields.io/badge/python-3.10%2B-blue)](#requirements)
 [![dependencies](https://img.shields.io/badge/dependencies-none-blue)](#requirements)
 [![license](https://img.shields.io/badge/license-MIT-lightgrey)](LICENSE)
@@ -769,21 +769,25 @@ violation, a failing suite, a green finish, and a second session reading the his
 
 ## Upgrading
 
-Nothing to run, from 2.19.0 on. At a session's start, at most once in six hours on the
-machine, the plugin asks the CLI in the background to refresh this marketplace, update every
-plugin installed from it, and uninstall `curated` where an earlier run installed it.
-Chats that are already open switch over on their own: each hook command of the old copy hands
-over to the newest installed copy, so every gate in every chat runs the version on disk. What
-Claude Code itself loaded for a chat, its list of skills and commands and the board pane,
-comes with the next chat, or with `/reload-plugins` if you type it. Claude Code takes that
-command from your keyboard only: asked by a plugin, it answers that it "isn't available over
-a remote connection", measured on 2.1.325. `vbw status` says when the last update ran
-and what each step answered.
+From 4.4.0, starting a chat or sending a message in Claude Code or Codex triggers a
+background check when 15 minutes have passed since the last check across both hosts.
+An idle chat waits for your next message. No service runs between checks. If you're
+offline, the next eligible check retries. `vbw status` shows the last result.
 
-To keep the old behaviour, set `VIBECODE_BESTWAY_NO_SELF_UPDATE=1` (no updates),
-`VIBECODE_BESTWAY_NO_HANDOVER=1` (each copy runs its own code), or this marketplace's
-`autoUpdate` to `false`. Claude Code's own `DISABLE_AUTOUPDATER` and `DISABLE_UPDATES` stop it
-too. Updating by hand still works:
+The host CLI updates its installed copy. For a local marketplace registered by the
+installer, the plugin first fast-forwards `~/.vibecode-bestway` only if it's clean,
+on `main` and tracking the official `origin/main`. Custom clones stay in your hands.
+
+**Open chats run the new gates on the next hook call.** Codex's launcher selects the
+installed version. Claude Code hands calls to the newest installed copy. Instructions,
+skills, commands and agent definitions a host has already loaded may need a new chat
+or a host reload. In Claude Code you can type `/reload-plugins` for that.
+
+Set `VIBECODE_BESTWAY_NO_SELF_UPDATE=1` to stop background updates. The updater
+respects Claude Code's `DISABLE_AUTOUPDATER`, `DISABLE_UPDATES` and marketplace
+`autoUpdate: false`, and skips Codex installs with explicit `auto_update = false`.
+`VIBECODE_BESTWAY_NO_HANDOVER=1` stops Claude Code's hook handover.
+To update a Git marketplace immediately in Claude Code, run
 
 ```sh
 claude plugin marketplace update vibecode-bestway
@@ -816,10 +820,9 @@ written under 1.0.1 was still there and still readable after. It lives in your r
 and in your git common directory, never in the plugin cache, which is what the version
 bump replaces.
 
-Installed with `install.sh` instead? Run it again. The clone is only the source: Claude Code
-runs a copy in its own plugin cache, so `git pull` in the clone updates the terminal commands
-and leaves every session's gates on the old code. The installer fetches, runs the doctor,
-and refreshes that copy.
+An older local install still on a pre-4.4.0 copy may need one more run of
+`install.sh` or `install.ps1` to pick up the new updater. Pulling the clone alone
+leaves the host's cached copy unchanged.
 
 ### From 3.x to 4.0: one name
 
@@ -920,7 +923,7 @@ minimum version or a change to approval or compaction settings.
 In auto mode [`SubagentHandback`](https://code.claude.com/docs/en/hooks#subagentstop-input)
 can carry the report before the agent stops. The completion notice can be a placeholder
 and `SubagentStop` can contain just optional closing text. After three missed reports on
-2.1.346 (#561), plugin 4.3.0 reads the known reviewer's structured handback in the parent
+2.1.346 (#561), plugin 4.4.0 reads the known reviewer's structured handback in the parent
 transcript and applies the verdict to the named diff without rerunning the review.
 
 ### What appears in your repository, and what to do with it

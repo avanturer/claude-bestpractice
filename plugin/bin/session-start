@@ -455,7 +455,7 @@ def _the_style() -> str:
 
 def _updates(ctx, housekeeping: list[str]) -> str:
     """What the last updates brought, each said once into `housekeeping`, and the next ones set off
-    in processes nobody waits on. The plugin brings its own update to disk at most every six hours
+    in processes nobody waits on. The plugin checks on starts and user prompts at most every 15 minutes
     (decision 0102), from every place a plugin installed for this project may have been installed
     from; and goes into Codex where codex is on this machine, trusted there, once per version.
     Returned, for the session: a Codex key written back over the founder's hand edit, which kept as
@@ -463,8 +463,7 @@ def _updates(ctx, housekeeping: list[str]) -> str:
     lines = []
     with contextlib.suppress(Exception):
         lines.append(selfupdate.line())
-        selfupdate.start([ctx.worktree_root, worktree.main_checkout(ctx),
-                          *[Path(p) for p in [os.environ.get("CLAUDE_PROJECT_DIR", "")] if p]])
+        selfupdate.activity(ctx)
     with contextlib.suppress(Exception):
         lines.append(codexinstall.line())
         codexinstall.start([ctx.worktree_root, worktree.main_checkout(ctx)])
@@ -495,6 +494,7 @@ def _start_repository(event: hookio.HookEvent) -> GitContext:
     try:
         return hookio.repo(event.cwd or os.getcwd())
     except (hookio.NotApplicable, FileNotFoundError):  # outside a repository or git absent
+        selfupdate.activity()
         if style := _the_style():
             hookio.emit_context("SessionStart", "", lead=style)
         raise

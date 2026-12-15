@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import json
 import os
+import shutil
 import subprocess
 import sys
 import tempfile
@@ -460,7 +461,55 @@ class TestTheSelfUpdateBringsTheNewVersionIntoCodexTrusted(CodexInstallCase):
     def trusted(self) -> dict:
         return self.config().get("hooks", {}).get("state", {}).get(HOOK_KEY, {})
 
+    def test_an_explicit_opt_out_or_removal_in_codex_stays_put(self):
+        config = self.codex_home / "config.toml"
+        for setting in ('[marketplaces.vibecode-bestway]\nauto_update = false',
+                        '[marketplaces.vibecode-bestway]\nref = "v3.7.0"',
+                        '[plugins."vibecode-bestway@vibecode-bestway"]\nenabled = false'):
+            config.write_text(setting)
+            before = len(self.calls())
+            selfupdate.run([self.repo], self.home)
+            self.assertEqual([], self.calls()[before:])
+        config.unlink()
+        (self.bin / "installed.json").write_text("[]")
+        selfupdate.run([self.repo], self.home)
+        self.assertEqual([], json.loads((self.bin / "installed.json").read_text()))
+
+    def test_a_native_git_upgrade_uses_the_new_roles_and_launcher_without_new_project_trust(self):
+        config = self.codex_home / "config.toml"
+        config.write_text('[marketplaces.vibecode-bestway]\nsource_type = "git"\n'
+                          'source = "https://github.com/avanturer/vibecode-bestway.git"\n')
+        cache = self.codex_home / "plugins" / "cache" / "vibecode-bestway" / "vibecode-bestway"
+        new = self.bin / "release"
+        shutil.copytree(REPO_ROOT / "plugin", new, ignore=shutil.ignore_patterns("__pycache__"))
+        role = new / "codex" / "agents" / "planner.toml"
+        launcher = new / "codex" / "codex-gate"
+        for path in (role, launcher):
+            with path.open("a") as out:
+                out.write("\n# new release\n")
+        fake = self.bin / "codex"
+        fake.write_text(fake.read_text().replace('print(json.dumps({"upgradedRoots"',
+                        f'import shutil\n    shutil.copytree(here / "release", {str(cache / "3.8.0")!r}, dirs_exist_ok=True)\n'
+                        '    print(json.dumps({"upgradedRoots"').replace(
+                            '"version": "3.7.0", "enabled"', '"version": text("cache.txt"), "enabled"'))
+        before = len(self.calls())
+        original = self.config()
+        with mock.patch.object(codexinstall, "copy_agents", side_effect=OSError("interrupted")):
+            selfupdate.run([self.root], self.home)
+        self.assertNotEqual(role.read_bytes(), (self.agents / "planner.toml").read_bytes())
+        selfupdate.run([self.root], self.home)
+        self.assertEqual(role.read_bytes(), (self.agents / "planner.toml").read_bytes())
+        self.assertEqual(launcher.read_bytes(), codexinstall.launcher(self.home).read_bytes())
+        self.assertEqual(original, self.config())
+        self.assertFalse(any(args[:2] == ["plugin", "add"] for args in self.calls()[before:]))
+        which = subprocess.check_output([sys.executable, str(codexinstall.launcher(self.home)), "--which"],
+                                        text=True, timeout=15)
+        self.assertEqual(cache / "3.8.0", Path(which.strip()))
+
     def test_one_run_upgrades_the_marketplace_adds_the_new_version_and_trusts_it(self):
+        registry = self.home / selfupdate.INSTALLED
+        registry.parent.mkdir(parents=True)
+        registry.write_text(json.dumps({"plugins": {codexinstall.PLUGIN_ID: [{"scope": "user"}]}}))
         selfupdate.run([self.repo], self.home)
 
         cli = [call[:3] for call in self.calls() if call[0] == "plugin"]
