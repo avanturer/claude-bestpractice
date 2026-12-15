@@ -119,8 +119,8 @@ def project_key(repo: Path) -> str:
 
 
 def trust(repos: list[Path], codex: str | None = None, timeout: float = CALL_TIMEOUT,
-          home: Path | None = None) -> dict:
-    """Trust this plugin's hooks at their current hash, and each repository as a project.
+          home: Path | None = None, *, trust_projects: bool = True) -> dict:
+    """Trust this plugin's hooks at their current hash. Only an install also trusts projects.
 
     Returns {"codex", "hooks": keys trusted now, "projects": keys trusted now, "ok", "said"}.
     """
@@ -142,17 +142,20 @@ def trust(repos: list[Path], codex: str | None = None, timeout: float = CALL_TIM
             server.call("config/value/write", {"keyPath": "hooks.state", "mergeStrategy": "upsert",
                                                "value": stale})
             done["hooks"] = sorted(stale)
-        projects = {project_key(repo): {"trust_level": "trusted"} for repo in repos}
-        if projects:
-            server.call("config/value/write", {"keyPath": "projects", "mergeStrategy": "upsert",
-                                               "value": projects})
-            done["projects"] = sorted(projects)
+        if trust_projects and repos:
+            done["projects"] = _trust_projects(server, repos)
         return {**done, "ok": True, "said": f"codex trust: {_tally(done)}"}
     except NoAnswer as exc:
         left = "nothing changed" if not done["hooks"] else f"{_tally(done)}, projects not"
         return {**done, "said": f"codex trust: {exc}; {left}"}
     finally:
         server.end()
+
+
+def _trust_projects(server: _Server, repos: list[Path]) -> list[str]:
+    projects = {project_key(repo): {"trust_level": "trusted"} for repo in repos}
+    server.call("config/value/write", {"keyPath": "projects", "mergeStrategy": "upsert", "value": projects})
+    return sorted(projects)
 
 
 def _stale(answer: object, home: Path | None = None) -> dict:

@@ -23,8 +23,8 @@ once, on upgrade or removal. After `remove` nothing is applied until an explicit
 Triggers: `install.sh` / `install.ps1` run `vbw codex install`; a session start of either
 host calls `start`, which runs `sync` in a process nobody waits on, at most once per plugin version
 (a failed run again at the next start, one still running or killed after `RETRY`), only from a copy
-a CLI installed, never after `remove`. The self-update calls `update`, which fetches the marketplace
-again before `plugin add`.
+a CLI installed, never after `remove`. The self-update calls `update` to refresh an enabled install,
+leaving its stable hook declarations and project permissions in place.
 """
 
 from __future__ import annotations
@@ -36,9 +36,10 @@ import re
 import subprocess
 import sys
 import time
+from collections.abc import Callable
 from pathlib import Path
 
-from . import MARKETPLACE, PLUGIN, __version__, codextrust, formerly, hostos, manifests, store, upgrade
+from . import MARKETPLACE, PLUGIN, __version__, codextrust, formerly, hostos, manifests, selfupdate, store, upgrade
 from .defects import REPORT_REPO
 
 CALL_TIMEOUT = codextrust.CALL_TIMEOUT
@@ -98,7 +99,7 @@ def source(home: Path | None = None) -> str:
 
 def sync(repos: list[Path], origin: str | None = None, codex: str | None = None,
          home: Path | None = None, timeout: float = CALL_TIMEOUT, explicit: bool = False,
-         upgrade: bool = False) -> dict:
+         upgrade: bool = False, reconcile: bool = False) -> dict:
     """Install, update and trust the plugin in Codex. `explicit`: the founder asked to reinstall
     after a past `remove`. `upgrade`: the self-update's run, which fetches the
     marketplace again first (a marketplace added from a local path answers that it is not a Git one,
@@ -112,18 +113,19 @@ def sync(repos: list[Path], origin: str | None = None, codex: str | None = None,
                 "said": ["codex: no codex on PATH (nor the app's CODEX_CLI_PATH); nothing installed"]}
     # Read before `plugin add`: the copy this runs from may be Codex's cache, which it replaces.
     shipped = _shipped()
-    steps = _added(codex, origin, home, timeout, upgrade)
+    steps = [] if reconcile else _added(codex, origin, home, timeout, upgrade)
     said = [f"codex: {step['call']} -> {'ok' if step['exit'] == 0 else step['said'] or step['exit']}"
             for step in steps]
-    held = hold(repos, codex, home, timeout, explicit)
+    install = not (reconcile or upgrade)
+    held = hold(repos if install else [], codex, home, timeout, explicit)
     said += held["said"]
     wired_ok, wired_said = write_user_hooks(home, shipped)
     said.append(wired_said)
-    trusted = codextrust.trust(repos, codex, timeout, home)
+    trusted = codextrust.trust(repos, codex, timeout, home, trust_projects=install)
     said += _trust_said(trusted)
     agents_ok, agents_said = _agents(home)
     said.append(agents_said)
-    ok = _steps_ok(steps) and held["ok"] and wired_ok and trusted["ok"] and agents_ok
+    ok = all((_steps_ok(steps), held["ok"], wired_ok, trusted["ok"], agents_ok))
     return {"codex": codex, "ok": ok, "steps": steps, "hooks": trusted["hooks"], "put_back": held["put_back"],
             "said": said}
 
@@ -231,18 +233,22 @@ def write_user_hooks(home: Path | None, shipped: tuple[dict, dict[str, bytes]] |
     if data is None:
         return False, f"codex hooks.json: {path} {why}; left as it is, so no gate runs in Codex until it parses"
     try:
-        for name, content in launchers.items():
-            there = data_dir(home) / name
-            with contextlib.suppress(OSError):
-                if there.read_bytes() == content:
-                    continue
-            store.atomic_write(there, content, mode=0o755)
+        _write_launchers(home, launchers)
         if not _placed(data, user_hooks(template, launcher(home))):
             return True, "codex hooks.json: the gates are there, up to date"
         _write_hooks(path, data)
     except OSError as exc:
         return False, f"codex hooks.json: not written ({exc}); the next run tries again"
     return True, f"codex hooks.json: the gates written as user hooks in {path}"
+
+
+def _write_launchers(home: Path | None, launchers: dict[str, bytes]) -> None:
+    for name, content in launchers.items():
+        there = data_dir(home) / name
+        with contextlib.suppress(OSError):
+            if there.read_bytes() == content:
+                continue
+        store.atomic_write(there, content, mode=0o755)
 
 
 def _write_hooks(path: Path, data: dict) -> None:
@@ -299,20 +305,29 @@ def _steps_ok(steps: list[dict]) -> bool:
                for step in steps)
 
 
-def _marketplace_held(home: Path | None) -> bool:
-    """Whether Codex's config.toml holds this marketplace (`[marketplaces.vibecode-bestway]`)."""
+def _config(home: Path | None) -> dict:
     try:
         text = (codex_home(home) / "config.toml").read_text(encoding="utf-8")
     except (OSError, UnicodeDecodeError):
-        return False
-    held = manifests.toml(text).get("marketplaces")
-    return isinstance(held, dict) and MARKETPLACE in held
+        return {}
+    return manifests.toml(text)
+
+
+def _updates_off(home: Path | None) -> bool:
+    config = _config(home)
+    market = _table(config, f"marketplaces.{MARKETPLACE}") or {}
+    plugin = _table(config, f"plugins.{PLUGIN_ID}") or {}
+    if market.get("ref") or market.get("sha"):
+        return True
+    # The Python 3.10 TOML reader returns boolean literals as strings.
+    return any(value in (False, "false") for value in
+               (market.get("auto_update"), plugin.get("auto_update"), plugin.get("enabled")))
 
 
 def _added(codex: str, origin: str | None, home: Path | None, timeout: float, upgrade: bool) -> list[dict]:
     """The CLI calls that put the plugin into Codex: the marketplace added from `origin`, else from
     `source` unless Codex holds it already, fetched again first on `upgrade`, and the plugin added."""
-    if origin is None and not _marketplace_held(home):
+    if origin is None and not upgrade and MARKETPLACE not in (_table(_config(home), "marketplaces") or {}):
         origin = source(home)
     calls = [*([["plugin", "marketplace", "add", origin, "--json"]] if origin else []),
              *([["plugin", "marketplace", "upgrade", MARKETPLACE, "--json"]] if upgrade else []),
@@ -352,11 +367,11 @@ def _ours(path: Path) -> bool:
         return False
 
 
-def copy_agents(home: Path | None = None) -> dict[str, list[str]]:
+def copy_agents(home: Path | None = None, source: Path | None = None) -> dict[str, list[str]]:
     """Each shipped role into `<CODEX_HOME>/agents`: written where the file is missing or ours,
     kept where it is somebody else's; a role of ours no longer shipped goes, unless this copy ships none."""
     target = codex_home(home) / "agents"
-    shipped = {path.name: path for path in sorted(AGENTS.glob("*.toml"))}
+    shipped = {path.name: path for path in sorted((source or AGENTS).glob("*.toml"))}
     done: dict[str, list[str]] = {"written": [], "kept": [], "removed": []}
     for name, path in shipped.items():
         there = target / name
@@ -674,6 +689,9 @@ def due(home: Path | None = None, now: float | None = None, version: str = __ver
         moment = time.time() if now is None else now
         if state.get("removed") or _settled(state, moment, version):
             return False
+        # Before 4.4, ok covered hook trust and roles too. A prior claim may have added
+        # the plugin even when that work failed. Check Codex before touching it again.
+        state.setdefault("installed", bool(state.get("version")))
         store.write_json(path, {**state, "version": version, "started_at": moment, "ok": False})
     return True
 
@@ -694,29 +712,46 @@ def start(repos: list[Path], home: Path | None = None) -> None:
     machine and a run is due. Only from a copy a CLI installed: from a checkout it would install
     the founder's work in progress."""
     if not upgrade.installed_copy() or formerly.getenv(NO_CODEX_INSTALL) == "1" \
-            or not codextrust.find(home) or not due(home):
+            or not codextrust.find(home) or _updates_off(home) or not due(home):
         return
     library = Path(__file__).resolve().parent.parent
     code = ("import sys; sys.path.insert(0, sys.argv[1]); from pathlib import Path; "
             "from vibecode_bestway import codexinstall; "
-            "codexinstall.run([Path(p) for p in sys.argv[2:]])")
+            "codexinstall.at_start([Path(p) for p in sys.argv[2:]])")
     flags = (getattr(subprocess, "CREATE_NEW_PROCESS_GROUP", 0) | getattr(subprocess, "DETACHED_PROCESS", 0)
              | getattr(subprocess, "CREATE_NO_WINDOW", 0)) if hostos.windows() else 0
     with contextlib.suppress(OSError, ValueError):
-        subprocess.Popen([sys.executable, "-c", code, str(library), *map(str, repos)],
+        subprocess.Popen([sys.executable, "-I", "-B", "-c", code, str(library), *map(str, repos)],
                          stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
                          start_new_session=True, creationflags=flags)
 
 
+def at_start(repos: list[Path]) -> None:
+    """Bootstrap once. After a successful add, a native removal or disablement is the user's."""
+    with selfupdate.running_lock(None, wait=True):
+        state = update_state(None)
+        if not state:
+            return
+        installed = bool(state.get("installed"))
+        if installed:
+            codex = codextrust.find()
+            current = _current(codex) if codex else None
+            if not current or current.get("version") != __version__:
+                return
+        run(repos, reconcile=installed)
+
+
 def run(repos: list[Path], home: Path | None = None, origin: str | None = None,
-        explicit: bool = False, upgrade: bool = False) -> dict:
+        explicit: bool = False, upgrade: bool = False, reconcile: bool = False) -> dict:
     """`sync`, and its outcome kept for `status` and told once at a later start. A self-update
     (`upgrade`) that went through, found every hook already trusted and put no key back brought
     nothing: kept, not told."""
-    done = sync(repos, origin=origin, home=home, explicit=explicit, upgrade=upgrade)
+    done = sync(repos, origin=origin, home=home, explicit=explicit, upgrade=upgrade, reconcile=reconcile)
     quiet = upgrade and done["ok"] and not done["hooks"] and _SKIPPED_POLICY not in done["said"]
     fields: dict = {"version": __version__, "ok": done["ok"], "finished_at": time.time(),
                     "said": done["said"], "told": quiet}
+    if any(step["call"].startswith("plugin add ") and not step["exit"] for step in done["steps"]):
+        fields["installed"] = True
     if explicit:
         fields["removed"] = False
     with contextlib.suppress(OSError, store.LockTimeout):
@@ -724,20 +759,85 @@ def run(repos: list[Path], home: Path | None = None, origin: str | None = None,
     return done
 
 
-def update(repos: list[Path], home: Path | None = None) -> dict | None:
-    """The self-update's step for Codex: where a run put the plugin into Codex and no
-    `remove` took it out, claim a run as `due` does and make it with `upgrade`: the marketplace
-    fetched again, the version it now holds added, its hooks trusted. None where nothing ran."""
-    if formerly.getenv(NO_CODEX_INSTALL) == "1" or not codextrust.find(home):
+def _current(codex: str) -> dict | None:
+    listed = _cli(codex, ["plugin", "list", "--json"], CALL_TIMEOUT)
+    entries = _installed_plugins(listed["stdout"])
+    if listed["exit"] or entries is None:
+        raise OSError("codex plugin list failed")
+    return next((e for e in entries if e["pluginId"] == PLUGIN_ID and e.get("enabled")), None)
+
+
+def _sync_cache(home: Path | None, installed: dict | None, state: dict) -> dict:
+    """Retry a copy interrupted after the cache switched. Keep user hooks and trust intact."""
+    version = (installed or {}).get("version")
+    if not isinstance(version, str) or not re.fullmatch(r"[0-9][0-9A-Za-z.+_-]*", version):
+        return {"ok": False}
+    if version == state.get("cache_version", state["version"]) and state.get("ok"):
+        return {"ok": True}
+    source = codex_home(home) / "plugins" / "cache" / MARKETPLACE / PLUGIN / version / "codex"
+    if not any((source / "agents").glob("*.toml")):
+        return {"ok": False}
+    _write_launchers(home, {p.name: (source / p.name).read_bytes() for p in LAUNCHERS})
+    copy_agents(home, source / "agents")
+    # Only a full startup sync can certify hook declarations and trust for this version.
+    _record(home, cache_version=version, installed=True)
+    return {"ok": True}
+
+
+def update_state(home: Path | None) -> dict | None:
+    """A managed install the user has left enabled."""
+    if formerly.getenv(NO_CODEX_INSTALL) == "1" or _updates_off(home):
         return None
-    path = _state_path(home)
-    if not hostos.is_file(path):
+    state = store.read_json(_state_path(home))
+    if not isinstance(state, dict) or not state.get("version") or state.get("removed"):
         return None
-    with store.file_lock(path.with_suffix(".lock")):
-        state = store.read_json(path, default={})
-        if not isinstance(state, dict) or not state.get("version") or state.get("removed"):
-            return None
-        store.write_json(path, {**state, "version": __version__, "started_at": time.time(), "ok": False})
+    return state
+
+
+def _local_update(codex: str, home: Path | None, market: dict) -> dict | None:
+    """A local marketplace needs plugin add, and only for a newer version."""
+    # A slow fetch can outlive a removal, an opt-out or a change of source.
+    state = update_state(home)
+    if not state or market != _table(_config(home), f"marketplaces.{MARKETPLACE}"):
+        return None
+    current = _current(codex)
+    if not current:
+        return None
+    path = selfupdate.default_clone(home) / "plugin" / ".codex-plugin" / "plugin.json"
+    manifest = store.read_json(path)
+    version = manifest.get("version") if isinstance(manifest, dict) else None
+    if not all((version, current.get("version"))):
+        return {"ok": False}
+    if upgrade.version_key(version) > upgrade.version_key(current["version"]):
+        if _cli(codex, ["plugin", "add", PLUGIN_ID, "--json"], CALL_TIMEOUT)["exit"]:
+            return {"ok": False}
+        current = _current(codex)
+        if not current or current.get("version") != version:
+            return {"ok": False}
+    return _sync_cache(home, current, state)
+
+
+def update(repos: list[Path], home: Path | None, refresh: Callable[[], bool]) -> dict | None:
+    """Refresh only an enabled install. A native Git upgrade also updates its installed cache."""
+    codex = codextrust.find(home)
+    state = update_state(home)
+    if not codex or not state:
+        return None
+    current = _current(codex)
+    market = _table(_config(home), f"marketplaces.{MARKETPLACE}") or {}
+    if not current:
+        return None
+    source = market.get("source", "")
+    if market.get("source_type") == "git":
+        args = ["plugin", "marketplace", "upgrade", MARKETPLACE, "--json"]
+        if _cli(codex, args, CALL_TIMEOUT)["exit"]:
+            return {"ok": False}
+        return _sync_cache(home, _current(codex), state)
+    if Path(source).is_absolute():
+        if _plain(source) == _plain(str(selfupdate.default_clone(home))) and refresh():
+            return _local_update(codex, home, market)
+        return None
+    # Older installs without a source path used plugin hooks tied to the cache hash.
     return run(repos, home, upgrade=True)
 
 

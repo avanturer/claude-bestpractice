@@ -10,7 +10,9 @@ The body names the agents it hands work to, so a rename of one of them shows her
 from __future__ import annotations
 
 import json
+import os
 import unittest
+from unittest.mock import patch
 
 from helpers import REPO_ROOT
 from test_codex_gates_answer_as_codex_reads import CodexCase
@@ -73,6 +75,39 @@ class TestACodexMainSessionStartsAsTheOrchestrator(CodexCase):
         self.assertEqual(0, proc.returncode, proc.stdout + proc.stderr)
         return json.loads(proc.stdout)["hookSpecificOutput"]["additionalContext"]
 
+    def test_both_hosts_deliver_the_outcome_policy_to_the_lead(self):
+        codex = self.context(self.codex("session-start", "SessionStart.json", source="compact"))
+        for host, instructions in (("Claude Code", self.style_body()),
+                                   ("Codex", codex.partition(hookio.PROVENANCE)[0])):
+            with self.subTest(host=host):
+                policy = " ".join(instructions.lower().replace("`", "").split())
+                with self.subTest(route="direct"):
+                    self.assertRegex(policy, r"dedicated chat[^.]*implement [^.]*yourself[^.]*isolated tree")
+                    self.assertIn("keep fixes with the same owner", policy)
+                with self.subTest(route="isolated"):
+                    self.assertRegex(policy, r"other outcomes[^.]*delegate[^.]*vibecode-bestway:implementer")
+                    self.assertRegex(policy, r"preserve unrelated work[^.]*delegate")
+                    self.assertRegex(policy, r"separate owner by user or project request[^.]*delegate")
+                with self.subTest(route="handoff"):
+                    self.assertRegex(policy, r"brief [^.]*exact base")
+                    self.assertIn("owner verifies the base before edits", policy)
+                    self.assertIn("await commit and concise evidence", policy)
+                    self.assertIn("integrate without copying patches or repeating local work", policy)
+                with self.subTest(route="solo"):
+                    self.assertIn("skip agents on explicit solo requests", policy)
+                    self.assertIn("keep mandatory checks and gates", policy)
+                with self.subTest(route="review"):
+                    self.assertRegex(
+                        policy, r"behaviour changes[^.]*fresh [^.]*vibecode-bestway:independent-reviewer"
+                    )
+                    self.assertIn("even for your own code", policy)
+                self.assertIn("one vibecode-bestway:implementer owns a result across modules", policy)
+                self.assertIn("split only independently deliverable and verifiable results "
+                              "without write conflicts or shared exclusive resources", policy)
+                self.assertIn("planner only for explicitly requested independent planning or a "
+                              "project-required separate spec or independent acceptance tests", policy)
+                self.assertIn("early alerts on blockers or decision changes", policy)
+
     def test_every_start_of_a_main_session_leads_with_the_style_before_the_board(self):
         style = self.style_body()
         for source in self.SOURCES:
@@ -84,6 +119,30 @@ class TestACodexMainSessionStartsAsTheOrchestrator(CodexCase):
                 self.assertLess(said.find(style), fenced, "the style is not before the board")
                 self.assertIn("OTHER LIVE SESSIONS", said[fenced:])
                 self.assertNotIn("force-for-plugin", said)
+
+    def test_outside_git_only_the_codex_lead_gets_the_same_guidance_without_repository_state(self):
+        start = self.context(self.codex("session-start", "SessionStart.json", source="startup"))
+        guidance = start.split(hookio.PROVENANCE, 1)[0].strip()
+        self.repo = self.tmp / "outside"
+        self.repo.mkdir()
+        for source in ("startup", "resume", "compact"):
+            with self.subTest(source=source):
+                proc = self.codex("session-start", "SessionStart.json", source=source)
+                self.assertTrue(proc.stdout, f"Codex got no instructions on {source}: {proc.stderr}")
+                self.assertEqual(guidance, self.context(proc).strip())
+                child = self.codex("session-start", "SessionStart.json", source=source,
+                                   agent_id="a1", agent_type="implementer")
+                claude = self.gate("session-start", {"hook_event_name": "SessionStart",
+                                                     "session_id": "s1", "source": source})
+                for silent in (child, claude):
+                    self.assertEqual(0, silent.returncode, silent.stderr)
+                    self.assertNotIn("additionalContext", silent.stdout)
+                self.assertEqual([], list(self.repo.iterdir()))
+        with patch.dict(os.environ, PATH=str(self.repo)):
+            proc = self.codex("session-start", "SessionStart.json", source="startup")
+            self.assertTrue(proc.stdout, f"Codex got no instructions without git: {proc.stderr}")
+            self.assertEqual(guidance, self.context(proc).strip())
+            self.assertEqual([], list(self.repo.iterdir()))
 
     def test_the_orchestrator_gets_the_api_to_resume_an_idle_owner_after_compaction(self):
         said = self.context(self.codex("session-start", "SessionStart.json", source="compact"))

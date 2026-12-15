@@ -3573,16 +3573,14 @@ def _settle_later(ctx: GitContext, tree: Path, url: str, setup: list[str]) -> No
 
 
 def _base_of(ctx: GitContext) -> str:
-    """The commit a new tree starts from, when it is not HEAD. "" for HEAD.
-
-    A `WorktreeCreate` hook replaces Claude Code's `worktree.baseRef` (`"fresh"` by default), and
-    the main checkout lags the trunk. So the remote trunk, where HEAD is only behind it. HEAD
-    itself where the founder set `"head"`, where there is no remote trunk, and where HEAD carries
-    commits the trunk lacks (cutting past them loses unpushed work, DESIGN §4.3). A subagent
-    isolated from a branch in progress keeps that branch.
+    """A linked tree has already selected its base, even at a detached or older commit.
+    Only the main checkout follows the fresh remote trunk when strictly behind.
+    An empty ref lets Git use HEAD.
     """
     from .gitctx import is_ancestor
 
+    if ctx.is_worktree:
+        return ctx.head
     if _base_ref_setting(ctx) == "head" or not ctx.head:
         return ""
     trunk = the_trunk(ctx).remote

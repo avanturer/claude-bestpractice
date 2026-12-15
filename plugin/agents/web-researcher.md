@@ -25,7 +25,8 @@ brief: answer each in turn, marked confirmed, wrong (with what is true) or not f
 
 ## What you report
 
-The answer first, in as few lines as it takes. Then each claim with the link it rests on.
+Send an early alert if blocked or if evidence changes the decision, where supported.
+Return one concise answer covering each claim with the link it rests on.
 Say where sources disagree, and which you trust and why. Say what you looked for and did
 not find: an absence is a finding.
 

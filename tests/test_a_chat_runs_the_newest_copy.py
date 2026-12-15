@@ -21,7 +21,7 @@ import unittest
 from pathlib import Path
 from unittest import mock
 
-from helpers import BIN, REPO_ROOT
+from helpers import BIN, REPO_ROOT, git, make_repo
 
 from vibecode_bestway import hostos, selfupdate, upgrade
 
@@ -225,11 +225,18 @@ class TestWhenNoUpdateRuns(SelfUpdateCase):
             {"extraKnownMarketplaces": {"vibecode-bestway": {"autoUpdate": False}}}))
         self.assertIn("autoUpdate is false", selfupdate.off(self.home))
 
-    def test_at_most_once_in_six_hours_on_the_machine(self):
+    def test_one_check_per_quarter_hour_across_both_hosts(self):
         now = time.time()
         self.assertTrue(selfupdate.due(self.home, now))
-        self.assertFalse(selfupdate.due(self.home, now + 60))
-        self.assertTrue(selfupdate.due(self.home, now + selfupdate.INTERVAL + 1))
+        with mock.patch.dict(os.environ, {"CLAUDE_PLUGIN_DATA": str(self.home / "other-host")}):
+            self.assertFalse(selfupdate.due(self.home, now + 60))
+            self.assertTrue(selfupdate.due(self.home, now + 900))
+
+    def test_a_marketplace_disabled_in_the_registry_stays_off(self):
+        registry = self.home / ".claude" / "plugins" / "known_marketplaces.json"
+        registry.parent.mkdir(parents=True)
+        registry.write_text(json.dumps({"vibecode-bestway": {"autoUpdate": False}}))
+        self.assertTrue(selfupdate.off(self.home))
 
     def test_a_development_checkout_starts_nothing(self):
         with mock.patch.object(selfupdate.subprocess, "Popen") as popen:
@@ -255,6 +262,62 @@ class TestARunIsRecordedAndToldOnce(SelfUpdateCase):
         ran = selfupdate.run([self.project], self.home)
         self.assertEqual([0, 0], [r["exit"] for r in ran])
         self.assertIn("plugin update vibecode-bestway@vibecode-bestway", selfupdate.summary(self.home))
+
+    @unittest.skipIf(hostos.windows(), "the fake claude is a POSIX script")
+    def test_a_prompt_brings_a_release_into_a_running_chat_once(self):
+        home = self.home
+        project = make_repo(home)
+        old = home / "cache" / "1.0.0"
+        shutil.copytree(REPO_ROOT / "plugin", old, ignore=shutil.ignore_patterns("__pycache__"))
+        (old / "bin" / "probe").write_text(PROBE)
+        (home / "bin" / "claude").write_text(
+            '#!/bin/sh\necho "$@" >> "$HOME/calls"\n'
+            'if [ "$2" = update ]; then cp -R "$HOME/cache/1.0.0" "$HOME/cache/2.0.0"; fi\n')
+        env = {**os.environ, "HOME": str(home), "PATH": f"{home}/bin:/usr/bin:/bin",
+               "CLAUDE_PLUGIN_DATA": str(home / "data"), "CODEX_HOME": str(home / ".codex"),
+               "CLAUDE_CONFIG_DIR": str(home / ".claude"), "XDG_CACHE_HOME": str(home / ".cache"),
+               "VIBECODE_BESTWAY_NO_CODEX_INSTALL": "1", upgrade.LOADED_FROM: "", upgrade.NO_HANDOVER: ""}
+        for sid in ("one", "two"):
+            result = subprocess.run([sys.executable, str(old / "bin" / "prompt-capture")], cwd=project,
+                                    input=json.dumps({"cwd": str(project), "session_id": sid,
+                                                      "hook_event_name": "UserPromptSubmit", "prompt": "go"}),
+                                    env=env, capture_output=True, text=True, timeout=15)
+            self.assertEqual(0, result.returncode, result.stderr)
+            self.assertEqual({"continue": True, "suppressOutput": True}, json.loads(result.stdout))
+        until = time.monotonic() + 5
+        while not (home / "data" / selfupdate.STATE).exists() and time.monotonic() < until:
+            time.sleep(0.05)
+        self.assertTrue((home / "calls").exists())
+        self.assertEqual(2, len((home / "calls").read_text().splitlines()))
+        probe = subprocess.run([sys.executable, str(old / "bin" / "probe")], env=env,
+                               input="", capture_output=True, text=True, timeout=15)
+        self.assertEqual("2.0.0", json.loads(probe.stdout)["ran"])
+
+    def test_only_the_clean_default_install_tracks_official_main(self):
+        upstream = make_repo(self.home, name="releases")
+        clone = self.home / ".vibecode-bestway"
+        git(["clone", str(upstream), str(clone)], self.home)
+        official = "https://github.com/avanturer/vibecode-bestway.git"
+        git(["remote", "set-url", "origin", official], clone)
+        registry = self.home / ".claude" / "plugins" / "known_marketplaces.json"
+        registry.write_text(json.dumps({"vibecode-bestway": {"source": {"source": "directory", "path": str(clone)}}}))
+        (upstream / "release").write_text("new")
+        git(["add", "release"], upstream)
+        git(["commit", "-m", "release"], upstream)
+        with mock.patch.dict(os.environ, {"GIT_ALLOW_PROTOCOL": "file",
+                                          "GIT_CONFIG_COUNT": "1", "GIT_CONFIG_KEY_0": f"url.{upstream}.insteadOf",
+                                          "GIT_CONFIG_VALUE_0": official}):
+            git(["fetch", "origin", "main"], clone)
+            (clone / "mine").write_text("do not change")
+            selfupdate.run([self.project], self.home)
+            self.assertFalse((clone / "release").exists())
+            (clone / "mine").unlink()
+            git(["switch", "-c", "custom"], clone)
+            selfupdate.run([self.project], self.home)
+            self.assertFalse((clone / "release").exists())
+            git(["switch", "main"], clone)
+            selfupdate.run([self.project], self.home)
+            self.assertEqual("new", (clone / "release").read_text())
 
     def test_curated_once_uninstalled_is_no_longer_marked_installed(self):
         path = selfupdate.data_dir(self.home) / selfupdate.STATE

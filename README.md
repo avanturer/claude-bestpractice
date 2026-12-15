@@ -4,7 +4,7 @@
 
 **Memory, coordination and enforcement for building products with several Claude Code sessions at once.**
 
-[![version](https://img.shields.io/badge/version-4.1.1-black)](https://github.com/avanturer/vibecode-bestway/releases)
+[![version](https://img.shields.io/badge/version-4.4.1-black)](https://github.com/avanturer/vibecode-bestway/releases)
 [![python](https://img.shields.io/badge/python-3.10%2B-blue)](#requirements)
 [![dependencies](https://img.shields.io/badge/dependencies-none-blue)](#requirements)
 [![license](https://img.shields.io/badge/license-MIT-lightgrey)](LICENSE)
@@ -429,6 +429,13 @@ nobody stands in whose `git status` is empty and whose work is in the trunk — 
 without `--force`, the branch only on proof — and `remove_finished_trees` switches that off
 with the rest.
 
+To remove your own clean, merged agent tree once nobody is using it (#562), run
+`git -C <main> worktree remove <absolute-tree>` **alone**, substituting both paths.
+Use `git -C` for inspections too, so the shell stays where it started. In the reproduced
+case an explicit `cd` entered the tree. Combining inspection, removal and branch deletion
+left it in place. The standalone command let the hook remove it from the main checkout
+and block the shell's second attempt. Check the hook result before retrying.
+
 Nor does it remove the background sessions sessions start (`claude --bg`): finished, they stay in
 `claude agents` and the VS Code Sessions pane. A session start hands each one of this repository
 that is done, or never got a prompt (known by its state and the absence of a transcript, not by
@@ -667,16 +674,46 @@ In a session: `/vibecode-bestway:status` · `/vibecode-bestway:plan` · `/vibeco
 ### How agents share work
 
 Claude Code and Codex follow the same [Orchestrator instructions](plugin/output-styles/orchestrator.md)
-in both profiles. For a risky change or a bug with an unknown cause, the planner first writes
-the spec and failing tests. One implementer per module handles reproduction, fixes and local
-checks. Follow-ups go back to that agent. Independent tasks get a fresh agent.
+in both profiles. In a chat dedicated to one outcome, the lead implements it in its own
+isolated tree. One owner keeps the technical plan, reproduction, diagnosis, failing test,
+fixes, checks and commit across modules and follow-ups.
 
-The main session integrates the branches, runs the project check once and verifies the user
-journey on the merged revision. An exit code of zero still needs current, complete evidence.
-For a behaviour change, a fresh independent reviewer checks the merged diff against the
-original request. A blocking finding can trigger one more round.
+A lead coordinating other outcomes or preserving unrelated work delegates each result
+to one isolated implementer. The same applies when the user or project requires a
+separate implementer. Split only when results can be delivered and accepted independently
+without conflicting writes or a shared exclusive resource.
+
+Send the outcome, exact base and checks up front. Resolve missing or mismatched bases
+before editing. A child of a linked worktree starts at its selected commit even if the
+remote has advanced. Lite still carries uncommitted changes on top. Integrate the
+returned branch using the owner's concise evidence without repeating diagnosis or
+local checks unless required or stale.
+
+Use the planner for explicitly requested independent planning or when the project requires
+a separate spec or independent acceptance tests. A filename or an unknown bug cause alone
+doesn't start a planner. Risk still matters for review.
+
+Researchers report blockers and evidence that changes a decision early. They return a short
+answer with sources and limits. Follow-ups go back to the author while their context helps.
+The lead checks disputed claims and gaps, answers progress questions from current evidence
+and waits for notifications or required checks. Independent research starts fresh.
+
+The lead runs the project check once and verifies the user journey on the final revision.
+An exit code of zero still needs current, complete evidence. A fresh independent reviewer
+checks behaviour changes against the original request, including the lead's own changes.
+A blocking finding can trigger one more round. Explicit solo requests skip agents.
+Mandatory gates still apply.
+
+Claude Code applies the style directly. Codex receives it at session start, on resume and
+after compaction, even outside Git. Repository state, worktrees, commits and merge checks
+require a repository. Host permissions still apply. Without a test runner use a build or
+reproducible user scenario where allowed. Missing required checks or independent review
+remain unverified.
 
 ### Measuring Codex requests
+
+The [Real City measurements](docs/ECONOMICS.md#real-city) include the main session and
+its agents. They lack a matching solo run, so token savings remain unproven.
 
 The default window covers the last 14 days. Use `--days 0` for all dates, or supply an
 inclusive start and exclusive end in ISO 8601 (UTC unless an offset is given). To read a
@@ -709,9 +746,8 @@ file cannot always be detected from the remaining logs.
 | `evidence-gate` | Stop | **fails closed** | Test evidence; files a session wrote that no card of its own names go on its card; asks once for what only this window knows; puts a finished worktree away; waits while the session's own agents work |
 | `pr-opened` | PostToolUse `.*(create\|update\|merge)_pull_request`, and `Bash` if it runs `gh pr` | fails open | Files the pull request just opened and learns its number, so the merge gate can tell its own from somebody else's; settles one closed through the tool; finishes a merge once it has run |
 
-`pr-opened` takes three hook entries: two PostToolUse matchers and PostToolBatch. The total is held
-to a self-imposed budget of twelve, and always-on context to a cap of 400 tokens, both by
-`make budget`.
+`pr-opened` takes three hook entries, two PostToolUse matchers and PostToolBatch.
+`make budget` caps Claude Code at twelve hook entries and checks [context cost](#context-cost).
 
 ---
 
@@ -733,21 +769,25 @@ violation, a failing suite, a green finish, and a second session reading the his
 
 ## Upgrading
 
-Nothing to run, from 2.19.0 on. At a session's start, at most once in six hours on the
-machine, the plugin asks the CLI in the background to refresh this marketplace, update every
-plugin installed from it, and uninstall `curated` where an earlier run installed it.
-Chats that are already open switch over on their own: each hook command of the old copy hands
-over to the newest installed copy, so every gate in every chat runs the version on disk. What
-Claude Code itself loaded for a chat, its list of skills and commands and the board pane,
-comes with the next chat, or with `/reload-plugins` if you type it. Claude Code takes that
-command from your keyboard only: asked by a plugin, it answers that it "isn't available over
-a remote connection", measured on 2.1.325. `vbw status` says when the last update ran
-and what each step answered.
+From 4.4.0, starting a chat or sending a message in Claude Code or Codex triggers a
+background check when 15 minutes have passed since the last check across both hosts.
+An idle chat waits for your next message. No service runs between checks. If you're
+offline, the next eligible check retries. `vbw status` shows the last result.
 
-To keep the old behaviour, set `VIBECODE_BESTWAY_NO_SELF_UPDATE=1` (no updates),
-`VIBECODE_BESTWAY_NO_HANDOVER=1` (each copy runs its own code), or this marketplace's
-`autoUpdate` to `false`. Claude Code's own `DISABLE_AUTOUPDATER` and `DISABLE_UPDATES` stop it
-too. Updating by hand still works:
+The host CLI updates its installed copy. For a local marketplace registered by the
+installer, the plugin first fast-forwards `~/.vibecode-bestway` only if it's clean,
+on `main` and tracking the official `origin/main`. Custom clones stay in your hands.
+
+**Open chats run the new gates on the next hook call.** Codex's launcher selects the
+installed version. Claude Code hands calls to the newest installed copy. Instructions,
+skills, commands and agent definitions a host has already loaded may need a new chat
+or a host reload. In Claude Code you can type `/reload-plugins` for that.
+
+Set `VIBECODE_BESTWAY_NO_SELF_UPDATE=1` to stop background updates. The updater
+respects Claude Code's `DISABLE_AUTOUPDATER`, `DISABLE_UPDATES` and marketplace
+`autoUpdate: false`, and skips Codex installs with explicit `auto_update = false`.
+`VIBECODE_BESTWAY_NO_HANDOVER=1` stops Claude Code's hook handover.
+To update a Git marketplace immediately in Claude Code, run
 
 ```sh
 claude plugin marketplace update vibecode-bestway
@@ -780,10 +820,9 @@ written under 1.0.1 was still there and still readable after. It lives in your r
 and in your git common directory, never in the plugin cache, which is what the version
 bump replaces.
 
-Installed with `install.sh` instead? Run it again. The clone is only the source: Claude Code
-runs a copy in its own plugin cache, so `git pull` in the clone updates the terminal commands
-and leaves every session's gates on the old code. The installer fetches, runs the doctor,
-and refreshes that copy.
+An older local install still on a pre-4.4.0 copy may need one more run of
+`install.sh` or `install.ps1` to pick up the new updater. Pulling the clone alone
+leaves the host's cached copy unchanged.
 
 ### From 3.x to 4.0: one name
 
@@ -867,6 +906,26 @@ quiet rather than loud, which is why they are written down:
 | **2.1.243** for the live board | The inbox socket needs 2.1.224 to exist at all, but 2.1.232's socket-directory hardening silently switched cross-session messaging **off inside user namespaces and rootless containers** until 2.1.243 fixed it. Silently is the problem: the plugin looks installed and says nothing. |
 | **2.1.246** for worktrees | Before it, the background-session retention sweep could remove a worktree under `.claude/worktrees/` that you created yourself, whenever a stale background-session record pointed at it. This plugin provisions trees in exactly that directory, because it is the one place entering never prompts. |
 
+### Host compatibility checked 2026-12-15
+
+Both installed CLIs matched their latest stable releases. Neither required a higher
+minimum version or a change to approval or compaction settings.
+
+- [Codex CLI 0.177.4](https://github.com/openai/codex/releases/tag/rust-v0.177.4)
+  had plugin 4.1.0 enabled locally, with five agent roles and ten user hook entries.
+  The existing role and hook setup still applies.
+- [Claude Code 2.1.347](https://github.com/anthropics/claude-code/releases/tag/v2.1.347)
+  fixes claude.ai plugin loading in short `claude -p` runs and late app messages restarting
+  stopped agents. With `CLAUDE_CONFIG_DIR` set, Claude skips instructions in `~/.claude`.
+  Keep any required instructions in the selected directory. The new single-digit `$N`
+  rule already fits the plugin's only positional reference, [`$1`](plugin/commands/review.md).
+
+In auto mode [`SubagentHandback`](https://code.claude.com/docs/en/hooks#subagentstop-input)
+can carry the report before the agent stops. The completion notice can be a placeholder
+and `SubagentStop` can contain just optional closing text. After three missed reports on
+2.1.346 (#561), plugin 4.4.0 reads the known reviewer's structured handback in the parent
+transcript and applies the verdict to the named diff without rerunning the review.
+
 ### What appears in your repository, and what to do with it
 
 Two directories, and the difference matters:
@@ -896,9 +955,10 @@ and uninstall the plugin — nothing else on your machine is touched.
 Claude Code's `/plugin` panel shows what a plugin adds to your context window every
 turn, which makes this a number you can compare rather than a claim you have to take.
 
-vibecode-bestway holds its always-on context under a self-imposed ceiling of 400 tokens;
-`make budget` prints the current count. `make check` fails the build if it goes over, and the
-ceiling has been held by trimming descriptions rather than by raising it — twice.
+`make budget` estimates skill, agent and command descriptions at about 359 of 400 tokens
+in 4.1.0. It checks the Orchestrator style separately against a 730-token cap. Claude Code
+includes the style in the main session's system prompt. Codex receives the body and its
+own instructions at SessionStart.
 
 The two search servers it ships are counted apart, because they are tools rather than text:
 about 780 tokens of tool names and instructions in a project that does not connect Parallel's
@@ -916,11 +976,12 @@ counterfactual and invisible, which is a trade a founder should get to audit.
 
 One profile a clone, every tree of it, kept in `.git/vibecode-bestway/profile.json`. Since 3.6.0
 a clone runs lite unless that file pins `full` (`vbw profile full`), which is everything above;
-no file, an unreadable one or any other name is lite. In **lite** the planner hands over the
-spec in a brief and commits the tests directly. In **full** the spec goes on a card and the
-planner freezes the tests with `vbw freeze`. Both keep the board, the implementer's separate
-worktree and the secret scan. Lite skips Stop checks, merge protection, the main session's
-worktree, leases, per-call session updates, automatic pre-push setup, safety-net cards and
+no file, an unreadable one or any other name is lite. When a planner supplies acceptance
+tests, **lite** passes the spec in a brief and the planner commits the tests directly.
+In **full** the spec goes on a card and the
+planner freezes the tests with `vbw freeze`. Both keep the board, delegated writers' separate
+worktrees and the secret scan. Lite skips Stop checks, merge protection, automatic isolation
+of the main session, leases, per-call session updates, automatic pre-push setup, safety-net cards and
 auto-mode facts. Switching changes that one file, so the cards, trees and
 pull requests are where they were when you switch back.
 

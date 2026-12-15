@@ -1,6 +1,6 @@
 {
   "name": "vibecode-bestway",
-  "version": "4.1.1",
+  "version": "4.4.1",
   "description": "Enforcement, memory and parallel-session coordination for solo founders running several Claude Code sessions on one repository.",
   "author": {
     "name": "avanturer"
