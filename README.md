@@ -4,7 +4,7 @@
 
 **Memory, coordination and enforcement for building products with several Claude Code sessions at once.**
 
-[![version](https://img.shields.io/badge/version-4.4.1-black)](https://github.com/avanturer/vibecode-bestway/releases)
+[![version](https://img.shields.io/badge/version-4.6.0-black)](https://github.com/avanturer/vibecode-bestway/releases)
 [![python](https://img.shields.io/badge/python-3.10%2B-blue)](#requirements)
 [![dependencies](https://img.shields.io/badge/dependencies-none-blue)](#requirements)
 [![license](https://img.shields.io/badge/license-MIT-lightgrey)](LICENSE)
@@ -685,9 +685,10 @@ without conflicting writes or a shared exclusive resource.
 
 Send the outcome, exact base and checks up front. Resolve missing or mismatched bases
 before editing. A child of a linked worktree starts at its selected commit even if the
-remote has advanced. Lite still carries uncommitted changes on top. Integrate the
-returned branch using the owner's concise evidence without repeating diagnosis or
-local checks unless required or stale.
+remote has advanced. Lite still carries uncommitted changes on top. The owner returns
+the branch and head, result, relevant files and lines, checks, failures and limits.
+Full logs stay local. The lead asks for specific excerpts and repeats reading or checks
+only for disputed or stale evidence or required verification.
 
 Use the planner for explicitly requested independent planning or when the project requires
 a separate spec or independent acceptance tests. A filename or an unknown bug cause alone
@@ -696,13 +697,17 @@ doesn't start a planner. Risk still matters for review.
 Researchers report blockers and evidence that changes a decision early. They return a short
 answer with sources and limits. Follow-ups go back to the author while their context helps.
 The lead checks disputed claims and gaps, answers progress questions from current evidence
-and waits for notifications or required checks. Independent research starts fresh.
+and uses notifications and finite waits until the next required check. Independent
+research starts fresh.
 
 The lead runs the project check once and verifies the user journey on the final revision.
 An exit code of zero still needs current, complete evidence. A fresh independent reviewer
 checks behaviour changes against the original request, including the lead's own changes.
-A blocking finding can trigger one more round. Explicit solo requests skip agents.
-Mandatory gates still apply.
+The reviewer reads the change directly from the named tree, base and head. After a
+blocking finding, a fresh reviewer can check the changes since the reviewed revision,
+affected callers and tests, and outstanding findings. An unverified baseline, a gate
+requiring full review or an explicit request calls for the whole diff.
+Explicit solo requests skip agents. Mandatory gates still apply.
 
 Claude Code applies the style directly. Codex receives it at session start, on resume and
 after compaction, even outside Git. Repository state, worktrees, commits and merge checks

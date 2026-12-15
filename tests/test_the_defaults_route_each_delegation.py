@@ -68,6 +68,13 @@ class TestTheDefaultsRouteEachDelegation(unittest.TestCase):
         self.assertIn("vbw diff-id", rule)
         self.assertIn("commit sha", rule)
 
+    def test_the_lead_can_recover_evidence_without_repeating_the_owners_work(self):
+        handoff = the_one("Who writes what")
+        self.assertRegex(handoff, r"logs local[^.]*\. [^.]*excerpts")
+        review = the_one("vibecode-bestway:independent-reviewer` (Opus")
+        self.assertRegex(review, r"fresh [^.]*delta[^.]*callers[^.]*tests[^.]*findings")
+        self.assertRegex(review, r"whole diff[^.]*unverified")
+
 
 if __name__ == "__main__":
     unittest.main()

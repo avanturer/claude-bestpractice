@@ -93,6 +93,10 @@ class TestACodexMainSessionStartsAsTheOrchestrator(CodexCase):
                     self.assertIn("owner verifies the base before edits", policy)
                     self.assertIn("await commit and concise evidence", policy)
                     self.assertIn("integrate without copying patches or repeating local work", policy)
+                    self.assertRegex(policy, r"evidence[^.]*locations[^.]*checks[^.]*failures[^.]*limits")
+                    self.assertRegex(policy, r"logs local[^.]*\. [^.]*owners?[^.]*excerpts")
+                with self.subTest(route="status"):
+                    self.assertRegex(policy, r"notifications[^.]*checks[^.]*without polling")
                 with self.subTest(route="solo"):
                     self.assertIn("skip agents on explicit solo requests", policy)
                     self.assertIn("keep mandatory checks and gates", policy)
@@ -101,6 +105,10 @@ class TestACodexMainSessionStartsAsTheOrchestrator(CodexCase):
                         policy, r"behaviour changes[^.]*fresh [^.]*vibecode-bestway:independent-reviewer"
                     )
                     self.assertIn("even for your own code", policy)
+                    self.assertRegex(policy, r"criteria[^.]*tree[^.]*base and head")
+                    self.assertRegex(policy, r"omit [^.]*patch[^.]*owner report")
+                    self.assertRegex(policy, r"fresh[^.]*delta[^.]*callers[^.]*tests[^.]*findings")
+                    self.assertRegex(policy, r"review all[^.]*required[^.]*unverified")
                 self.assertIn("one vibecode-bestway:implementer owns a result across modules", policy)
                 self.assertIn("split only independently deliverable and verifiable results "
                               "without write conflicts or shared exclusive resources", policy)

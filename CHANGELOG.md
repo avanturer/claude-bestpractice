@@ -1,8 +1,13 @@
 # Changelog
 
-## v4.4.1
+## v4.6.0
 
 - Codex missed project rules on edits to existing files. In both profiles, `apply_patch` now names each matching file under `.claude/rules/` once, even when several files in the patch share a rule. Invalid glob ranges no longer block a Codex patch.
+
+## v4.5.0
+
+- Claude Code and Codex now ask the owner for concise results and keep logs local. Leads use notifications and request specific excerpts. A fresh reviewer checks fixes against the last verified review where allowed. Required checks still apply.
+- Listing every plugin could delay Codex Git marketplace updates on Windows by minutes. With an explicit enabled flag, Codex reads the active version from the launcher. Older installs without the flag or launcher keep the CLI check.
 
 ## v4.4.0
 

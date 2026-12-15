@@ -427,14 +427,13 @@ STYLE = Path(__file__).resolve().parent.parent / "output-styles" / "orchestrator
 # What the style names that Codex spells otherwise: its agent roles, its agent tools, how a tree is
 # entered, no language setting. Constant: it is said outside the fence.
 CODEX_ADDENDUM = (
-    "On Codex: an agent is `spawn_agent` with fork_turns `none` and agent_type `planner`, `implementer`, "
-    "`independent-reviewer`, `web-researcher` or `explorer` (the names above without "
-    "`vibecode-bestway:`). Use `send_message` for active agents, `followup_task` to wake idle owners "
-    "where available, or `send_input` on older hosts. Use the tree as workdir. Batch independent "
-    "reads in one `exec` with Promise.all. Prefer notifications, long `wait_agent` timeouts and "
-    "cell `wait` with yield_time_ms until completion or the next required check. On timeout "
-    "continue the same operation. "
-    "Check status if a notification is missing. Reply in the founder's language."
+    "On Codex use `spawn_agent` with fork_turns `none` and unprefixed agent_type "
+    "(`planner`, `implementer`, `independent-reviewer`, `web-researcher` or `explorer`). "
+    "Use `send_message` for active agents, `followup_task` to wake idle owners where available, "
+    "or `send_input` on older hosts. Use the tree as workdir. Batch independent reads in one "
+    "`exec` with Promise.all. Set long finite `wait_agent` timeouts and cell `wait` yield_time_ms "
+    "up to the next required check. On timeout continue the same operation. "
+    "Reply in the founder's language."
 )
 
 
