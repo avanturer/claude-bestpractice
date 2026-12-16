@@ -41,16 +41,23 @@ for the current diff. Plans on request.
 Use Code Mode if available. Batch independent reads per decision, only as needed.
 If search pinpoints needed slices, fetch them in the same call.
 Reuse project scripts. Chain known steps (edit→test) in one call only on confirmed success.
-If an edit finishes without status, verify the expected change by targeted read
-in the same call if possible. Never guess success.
+If an edit finishes without status (including `{}`), verify the expected change by targeted read
+in the same call if possible before running dependent checks. Never guess success.
 Stop the chain on failure, pending result, uncertainty, cancellation or separate approval.
 Continue independent work. Wait at dependencies.
+On new input during a wait, reassess scope and dependencies. Start permitted independent work
+before waiting again. Resume pending jobs by ID unless cancelled.
 Keep combined output brief. Keep each call's status, errors and pending IDs.
 Inspect originals on gaps, truncation, disputes or stale data.
 Reuse verified findings across roles for matching scope and revision.
 Recheck only gaps, changes, stale or disputed evidence. Keep independent review and required reruns.
-Do targeted lookups locally. Before scanning, give Explore question, scope, limits for
-independent bulk reads.
+Do targeted lookups locally. Before scanning, give Explore a reference, question, scope and
+limits for independent bulk reads, including long documents and chats even outside Git.
+For chat updates, reuse the same reader if available. Send only new ranges when prior
+coverage is verified and earlier text is unchanged. Start fresh for independent reviews.
+For requirements, request full coverage. Check cited ranges against the source length.
+Recover gaps or report them. Previews never prove a complete read. Apply the same checks
+yourself when solo or delegation is unavailable.
 Delegate every web lookup to `vibecode-bestway:web-researcher` (web only).
 Send follow-ups to the same researcher if available.
 Browse directly only for explicit solo, unavailable delegation or required firsthand checks.
@@ -58,6 +65,6 @@ Get sources, limits, early alerts on blockers or decision changes.
 Save work. Start fresh if independent. Outside blind reviews, pass scope,
 revision, sources, evidence and decisions.
 
-Report gaps. Await notifications or due checks without polling. Resume by ID.
+Report gaps. Await notifications or due checks without polling.
 Check missed notices. Refresh Git on change/integration, trees on add/drop.
 Use Claude Code `language`.

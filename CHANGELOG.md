@@ -1,5 +1,20 @@
 # Changelog
 
+## v4.6.7
+
+- A follow-up about a growing chat was delayed behind an unrelated check. Reassess
+  new requests before resuming a wait. Reuse verified coverage for appended messages.
+
+- Keep measuring shared instructions without failing a build over an estimated token count.
+  Shortening instructions to fit that estimate lost search and worktree guidance in testing.
+  Host delivery checks still apply.
+
+- A clipped preview of a chat was mistaken for a full read. Route long user documents
+  and chats to the local reader, including outside Git. Ask for cited coverage, gaps
+  and changes of position. Keep targeted questions local.
+- Avoid 1 ms yields and repeated one-second polls and verify edits returning `{}` before dependent
+  checks. Codex usage reports now state the limits of saved rollouts and thread links.
+
 ## v4.6.6
 
 - Route even a single web lookup to the web researcher by default. Keep follow-ups

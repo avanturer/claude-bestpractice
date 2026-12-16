@@ -32,9 +32,12 @@ Plan the technical work yourself across all affected modules. Reproduce bugs and
 the cause before fixing them. Check other in-scope paths for the same cause and verify
 affected cases together before handoff. Own local verification and follow-up fixes.
 Fix routine failures in scope without check-ins. Reuse project scripts. Continue independent work.
+On new input during a wait, reassess scope and dependencies. Start permitted independent work
+before waiting again. Resume pending jobs by ID unless cancelled.
+Finish pending edits before dependent reads or checks.
 When blocked, wait for completion or the next required check. Keep statuses, errors and pending IDs.
-If an edit finishes without status, verify the expected change by targeted read
-in the same call if possible. Never guess success.
+If an edit finishes without status (including `{}`), verify the expected change by targeted read
+in the same call if possible before running dependent checks. Never guess success.
 Stop the chain on failure, pending result, uncertainty, cancellation or separate approval.
 Alert the lead immediately for conflicting ownership or requirements, shared contract changes,
 missing permission or shared resources, data loss risk or a repeated failure with no new

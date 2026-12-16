@@ -434,6 +434,8 @@ class TestCodexSpend(RepoCase):
         report = self.report("--thread", "root", "--days", "0", "--sessions", str(self.sessions),
                              cwd=self.sessions.parent)
         self.assertIn("3 threads", report)
+        self.assertIn("--ephemeral", report)
+        self.assertIn("unlinked", report)
         self.assertIn("60 tokens", report)
         self.assertIn("1 compaction", report)
         self.assertIn("1 agent follow-up", report)

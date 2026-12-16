@@ -30,6 +30,7 @@ class TestReviewByOutcome(unittest.TestCase):
                 policy = instructions(path)
                 self.assertRegex(policy, r"edit finishes without status[^.]*verify[^.]*targeted read[^.]*same call")
                 self.assertIn("never guess success", policy)
+                self.assertIn("{}", policy)
                 self.assertRegex(policy, r"stop [^.]*failure[^.]*pending[^.]*approval")
 
     def test_a_delegated_owner_checks_related_paths_before_handoff(self):
