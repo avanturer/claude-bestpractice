@@ -96,7 +96,7 @@ def build_record(ctx: GitContext, event: hookio.HookEvent) -> sessions.SessionRe
 _AUTONOMY_LINES = {
     "vibecode": (
         "mode: vibecode — decide yourself; ask the founder only for what is genuinely "
-        "theirs: money, legal exposure, product direction. Read the PR, search the web, take "
+        "theirs: money, legal exposure, product direction. Read the PR, take "
         "credentials from the environment, pick between options and record why. Show "
         "outcomes, never diffs."
     ),
@@ -432,7 +432,6 @@ CODEX_ADDENDUM = (
     "Use `send_message` if active, `followup_task` if idle, legacy `send_input`. "
     "Use the tree as workdir. Symbols first, then relevant slices. Use `explorer` for bulk local reads. "
     "Batch independent reads in one `exec` with Promise.all. "
-    "Chain routine steps locally, preserving errors. "
     "Use long finite `wait_agent` and yield_time_ms until the next required check. "
     "Resume `wait` by cell_id or `write_stdin` by session_id. Honor cancellation. "
     "Reply in the founder's language."

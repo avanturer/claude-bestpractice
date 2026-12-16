@@ -164,9 +164,10 @@ current diff or the founder's informed `+merge`. A new commit alone cannot clear
       For a configured check on a clean commit, use `vbw-ci run --summary` for compact evidence.
       Full's pre-push hook can reuse a recorded pass on the same tree and check. A run by hand
       is not on record. Lite runs no pre-push check. Push only if authorized.
-    - `vibecode-bestway:web-researcher` (Sonnet, high) — anything only the web answers: a question,
-      a fact-check of many claims, products compared by their pages. For other repositories'
-      code via `gh`, use Claude Code's `general-purpose` or Codex's `explorer`.
+    - Delegate every web lookup to `vibecode-bestway:web-researcher` (Sonnet, high), even
+      one fact or the web part of a coding task. Group related questions. Browse directly
+      only for explicit solo work, unavailable delegation or a required firsthand check.
+      For other repositories' code via `gh`, use Claude Code's `general-purpose` or Codex's `explorer`.
 - **Respect host permissions and project rules.** Use only available, authorized delegation
   and isolation. Git steps apply in repositories. Without a test runner use a permitted build
   or reproducible user check. Mark unavailable required steps unverified. Self-review cannot
@@ -179,8 +180,8 @@ current diff or the founder's informed `+merge`. A new commit alone cannot clear
 - **Split work only when each outcome can be completed and accepted independently**,
   writes cannot conflict and the tasks share no exclusive resource. Serialize exclusive access.
 - **Keep the lead informed.** Answer status briefly from known facts and flag uncertainty.
-  Batch independent reads. Use notifications and finite waits until the next required
-  check. Chain predictable steps locally, preserving failures and cancellation.
+  Prefer existing project scripts for recurring checks. For tools that cannot run
+  together, use separate calls. Preserve each result and resume pending work by ID.
   Run the full project check on a stable revision. Recheck after relevant changes.
   Avoid status polling. Refresh Git after changes and at integration, worktree lists
   on membership changes. On conflict, stale data or a missed notice recheck only the
@@ -193,9 +194,10 @@ current diff or the founder's informed `+merge`. A new commit alone cannot clear
 - **Say what nobody read** **[advisory]**: a summary of a fan-out names the sources no agent
   opened, and says "read everything" only where each was read.
 - **Delegate a research question.** Ask for one concise answer with links or paths and limits.
-  Ask for early alerts on blockers or evidence changing the decision. Check gaps and disputed
-  claims directly without repeating the investigation. Return clarifications to the author while
-  their context helps. For a new outcome or independent verification use a fresh agent.
+  Ask for early alerts on blockers or evidence changing the decision. Pass current findings
+  with scope, sources and revision to the next owner. Send gaps, changes and disputed or
+  stale claims back to the same researcher when available. Keep independent reviews fresh
+  and run every required check.
 
 ## Speaking to the founder
 

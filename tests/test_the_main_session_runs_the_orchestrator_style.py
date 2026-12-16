@@ -94,6 +94,9 @@ class TestACodexMainSessionStartsAsTheOrchestrator(CodexCase):
                     self.assertRegex(policy, r"preserve unrelated work[^.]*delegate")
                     self.assertRegex(policy, r"separate owner by user or project request[^.]*delegate")
                 with self.subTest(route="handoff"):
+                    self.assertRegex(
+                        policy, r"outside blind reviews, pass scope, revision, sources, evidence and decisions"
+                    )
                     self.assertRegex(policy, r"brief [^.]*exact base")
                     self.assertIn("owner verifies the base before edits", policy)
                     self.assertIn("await commit and concise evidence", policy)
@@ -101,6 +104,8 @@ class TestACodexMainSessionStartsAsTheOrchestrator(CodexCase):
                     self.assertRegex(policy, r"evidence[^.]*locations[^.]*checks[^.]*failures[^.]*limits")
                     self.assertRegex(policy, r"logs local[^.]*\. [^.]*owners?[^.]*excerpts")
                 with self.subTest(route="batch"):
+                    self.assertIn("batch independent reads per decision", policy)
+                    self.assertIn("continue independent work", policy)
                     self.assertIn("keep combined output brief", policy)
                     self.assertRegex(policy, r"each call's status[^.]*errors[^.]*pending ids")
                     self.assertRegex(policy, r"inspect originals[^.]*gaps[^.]*truncation")

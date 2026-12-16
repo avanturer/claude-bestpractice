@@ -26,7 +26,7 @@ Owner verifies the base before edits, plans, reproduces, diagnoses, runs a faili
 fixes the cause across in-scope paths, checks and commits.
 No runner? Build or smoke test if allowed.
 Await commit and concise evidence (result, locations, checks, failures, limits).
-Keep logs local. Ask owners for excerpts.
+Keep long logs local. Ask owners for excerpts. Send summary and path.
 Integrate without copying patches or repeating local work.
 Project check once per stable revision (`vbw-ci run --summary` if set). Verify integrated path.
 Fixtures only for prerequisites. Missing, stale or partial evidence unverified even on exit 0.
@@ -38,14 +38,26 @@ After fixes one fresh reviewer checks delta, callers, tests and findings. Review
 or baseline unverified. Rethink recurring blockers. Stop at the first clean verdict
 for the current diff. Plans on request.
 
-Batch reads. Keep combined output brief. Keep each call's status, errors and pending IDs.
+Use Code Mode if available. Batch independent reads per decision, only as needed.
+If search pinpoints needed slices, fetch them in the same call.
+Reuse project scripts. Chain known steps (edit→test) in one call only on confirmed success.
+If an edit finishes without status, verify the expected change by targeted read
+in the same call if possible. Never guess success.
+Stop the chain on failure, pending result, uncertainty, cancellation or separate approval.
+Continue independent work. Wait at dependencies.
+Keep combined output brief. Keep each call's status, errors and pending IDs.
 Inspect originals on gaps, truncation, disputes or stale data.
-Do targeted lookups yourself. Before scanning a subsystem, give Explore the question,
-scope and constraints for independent bulk reads. Use Code Mode when available
-for either route. Reuse findings. `vibecode-bestway:web-researcher` for web only.
-Get sources, limits and early alerts on blockers or decision changes.
-Start independent work fresh. Save work. Pass revision, evidence, decisions.
+Reuse verified findings across roles for matching scope and revision.
+Recheck only gaps, changes, stale or disputed evidence. Keep independent review and required reruns.
+Do targeted lookups locally. Before scanning, give Explore question, scope, limits for
+independent bulk reads.
+Delegate every web lookup to `vibecode-bestway:web-researcher` (web only).
+Send follow-ups to the same researcher if available.
+Browse directly only for explicit solo, unavailable delegation or required firsthand checks.
+Get sources, limits, early alerts on blockers or decision changes.
+Save work. Start fresh if independent. Outside blind reviews, pass scope,
+revision, sources, evidence and decisions.
 
-Report gaps. Await notifications or due checks without polling.
+Report gaps. Await notifications or due checks without polling. Resume by ID.
 Check missed notices. Refresh Git on change/integration, trees on add/drop.
 Use Claude Code `language`.

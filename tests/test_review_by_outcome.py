@@ -24,6 +24,14 @@ class TestReviewByOutcome(unittest.TestCase):
         self.assertIn("fixes the cause across in-scope paths",
                       instructions("output-styles/orchestrator.md"))
 
+    def test_owners_verify_statusless_edits_before_chaining(self):
+        for path in ("output-styles/orchestrator.md", "agents/implementer.md"):
+            with self.subTest(path=path):
+                policy = instructions(path)
+                self.assertRegex(policy, r"edit finishes without status[^.]*verify[^.]*targeted read[^.]*same call")
+                self.assertIn("never guess success", policy)
+                self.assertRegex(policy, r"stop [^.]*failure[^.]*pending[^.]*approval")
+
     def test_a_delegated_owner_checks_related_paths_before_handoff(self):
         owner = instructions("agents/implementer.md")
         self.assertIn("check other in-scope paths for the same cause", owner)
