@@ -1,5 +1,12 @@
 # Changelog
 
+## v4.6.8
+
+- Keep the latest review findings and request the whole diff if Git cannot compare
+  revisions. Preserve the original base and test recurring failures across related paths.
+- Leave a delegated read to one reader. Verify the exact changes on every affected path
+  before chaining checks after an edit with no success signal.
+
 ## v4.6.7
 
 - A follow-up about a growing chat was delayed behind an unrelated check. Reassess

@@ -11,7 +11,7 @@
       "name": "vibecode-bestway",
       "source": "./plugin",
       "description": "Enforcement, memory and parallel-session coordination for solo founders running several Claude Code sessions on one repository.",
-      "version": "4.6.7",
+      "version": "4.6.8",
       "category": "development",
       "author": { "name": "avanturer" },
       "homepage": "https://github.com/avanturer/vibecode-bestway",

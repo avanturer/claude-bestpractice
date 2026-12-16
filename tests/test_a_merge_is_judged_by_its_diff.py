@@ -636,6 +636,25 @@ class TestAReReviewReadsOnlyWhatChanged(DiffCase):
         self.assertEqual({"src/auth/login.py"}, self.delta_files(brief))
         self.assertIn(then, brief)
 
+    def test_lost_latest_head_keeps_its_blockers_and_requires_the_whole_diff(self):
+        self.reviewed_then_changed("Earlier pass.\nVERDICT: 0 blocking")
+        self.came_back(self.FINDINGS, "a2")
+        path = mergecheck._reviews_file(self.ctx(), "feat/x")
+        held = store.read_json(path, default={})
+        rows = list(held[mergecheck.VERDICTS].values())
+        self.assertEqual([0, 2], [row["blocking"] for row in rows])
+        self.change("src/big.py", self.BIG + "late = 2\n")
+        self.accept()
+        for missing in ("f" * 40, "", "HEAD"):
+            with self.subTest(head=missing):
+                rows[-1]["head"] = missing
+                store.write_json(path, held)
+                brief = self.brief("a3")
+                self.assertIn(mergecheck.WHOLE_REVIEW, brief)
+                self.assertIn("divides by zero on an empty cart", brief)
+                self.assertNotIn("Earlier pass", brief)
+                self.assertNotIn("only what changed since", self.refused())
+
     def test_a_blocking_verdict_kept_without_its_findings_takes_a_whole_review(self):
         """A verdict recorded before card 0036 kept the count and not the findings: a reviewer of
         the fix could not check them, so it reads the whole diff, as every re-review did."""

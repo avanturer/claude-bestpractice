@@ -228,15 +228,18 @@ def _diff_of(ctx: GitContext, record: dict[str, Any], base: str, branch: str) ->
     commit the merge takes."""
     trunk = _trunk(ctx, record, base)
     head = head_of(ctx, record, branch)
-    return _Diff(trunk, head, _numstat(ctx, [f"{trunk}...{head}"]) if trunk and head else {})
+    changed = _numstat(ctx, [f"{trunk}...{head}"]) if trunk and head else None
+    return _Diff(trunk, head, changed or {})
 
 
-def _numstat(ctx: GitContext, spec: list[str]) -> dict[str, int]:
-    """Each file `git diff <spec>` changes, with how many lines (0 for a binary one); {} where
-    git cannot say."""
+def _numstat(ctx: GitContext, spec: list[str]) -> dict[str, int] | None:
+    """Each file `git diff <spec>` changes, with how many lines (0 for a binary one).
+    An empty diff returns {}, a failed comparison returns None."""
     listed = _git(ctx, ["diff", "--numstat", "--no-renames", *spec])
+    if listed is None:
+        return None
     changed: dict[str, int] = {}
-    for line in (listed or "").splitlines():
+    for line in listed.splitlines():
         added, removed, path = (line.split("\t", 2) + ["", ""])[:3]
         if path:
             changed[path] = int(added) + int(removed) if added.isdigit() and removed.isdigit() else 0
@@ -592,24 +595,47 @@ def _since_the_last_review(ctx: GitContext, record: dict[str, Any], branch: str,
     base merge or a rebase brings in none of the trunk's own changes. The whole diff again where
     what changed is past `FULL_PATH_LOGIC_LINES` itself, where it reaches a risky kind of
     place the earlier diff did not, or where a blocking verdict's findings were not kept whole."""
-    row, trunk = _newest_review(ctx, record, branch) if branch and patch else ({}, "")
-    if not row or row.get("patch") == patch:
+    row = _newest_review(ctx, branch, patch)
+    if not row:
         return None
-    then = str(row["head"])
-    before = _numstat(ctx, [f"{trunk}...{then}"])
-    files = sorted(set(before) | set(_numstat(ctx, [f"{trunk}...{head}"])))
-    changed = _numstat(ctx, [then, head, "--", *files]) if files else {}
+    then = _reviewed_commit(row)
+    trunk = _commit_of(ctx, _trunk(ctx, record, str(record.get("base") or "main")))
     blocking, findings = int(row.get("blocking") or 0), str(row.get("findings") or "")
     why = list(filter(None, [_findings_lost(row)]))
-    return _Since(then, blocking, findings, changed,
-                  "; ".join(why + _past_what_was_read(ctx, before, _Diff(then, head, changed))),
-                  _commit_of(ctx, trunk))
+    delta = _review_delta(ctx, trunk, then, head)
+    if delta is None:
+        why.append("the comparison with the latest reviewed revision is unavailable")
+        return _Since(then or "(unknown)", blocking, findings, {}, "; ".join(why), trunk)
+    before, changed = delta
+    why.extend(_past_what_was_read(ctx, before, _Diff(then, head, changed)))
+    return _Since(then, blocking, findings, changed, "; ".join(why), trunk)
+
+
+def _review_delta(ctx: GitContext, trunk: str, then: str, head: str
+                  ) -> tuple[dict[str, int], dict[str, int]] | None:
+    """The earlier diff and what changed on either diff's paths. All three reads must succeed."""
+    if not trunk or not then or not head:
+        return None
+    before = _numstat(ctx, [f"{trunk}...{then}"])
+    after = _numstat(ctx, [f"{trunk}...{head}"])
+    if before is None or after is None:
+        return None
+    files = sorted(before.keys() | after.keys())
+    changed = _numstat(ctx, [then, head, "--", *files]) if files else {}
+    return (before, changed) if changed is not None else None
 
 
 def _commit_of(ctx: GitContext, ref: str) -> str:
-    """The commit `ref` names now, so a command handed on is not moved by the ref moving; `ref`
-    itself where git cannot say."""
-    return (_git(ctx, ["rev-parse", "--verify", "--quiet", f"{ref}^{{commit}}"]) or "").strip() or ref
+    """Pin the comparison to a commit. Never hand a moving ref to the reviewer."""
+    if not ref:
+        return ""
+    return (_git(ctx, ["rev-parse", "--verify", "--quiet", f"{ref}^{{commit}}"]) or "").strip()
+
+
+def _reviewed_commit(row: dict[str, Any]) -> str:
+    """A stored review must name a full commit ID. HEAD could compare the fix to itself."""
+    head = str(row.get("head") or "")
+    return head if re.fullmatch(r"[0-9a-f]{40}(?:[0-9a-f]{24})?", head) else ""
 
 
 def _findings_lost(row: dict[str, Any]) -> str:
@@ -625,16 +651,14 @@ def _findings_lost(row: dict[str, Any]) -> str:
     return ""
 
 
-def _newest_review(ctx: GitContext, record: dict[str, Any], branch: str) -> tuple[dict[str, Any], str]:
-    """The newest verdict row of `branch` whose head git still has, and the trunk the pull
-    request is measured from; ({}, "") where there is none or no trunk."""
+def _newest_review(ctx: GitContext, branch: str, patch: str) -> dict[str, Any]:
+    """The latest verdict if it read a different diff, even when its commit is gone."""
+    if not branch or not patch:
+        return {}
     held = store.read_json(_reviews_file(ctx, branch), default={})
-    rows = sorted(_kept(held, VERDICTS).values() if isinstance(held, dict) else [],
-                  key=lambda row: float(row.get("at") or 0), reverse=True)
-    trunk = _trunk(ctx, record, str(record.get("base") or "main")) if rows else ""
-    found = next((row for row in rows if trunk and row.get("head") and _git(
-        ctx, ["rev-parse", "--verify", "--quiet", f"{row['head']}^{{commit}}"])), None)
-    return (found, trunk) if found else ({}, "")
+    rows = _kept(held, VERDICTS) if isinstance(held, dict) else {}
+    latest = max(reversed(rows.values()), key=lambda row: float(row.get("at") or 0), default={})
+    return {} if latest.get("patch") == patch else latest
 
 
 def _past_what_was_read(ctx: GitContext, before: dict[str, int], delta: _Diff) -> list[str]:

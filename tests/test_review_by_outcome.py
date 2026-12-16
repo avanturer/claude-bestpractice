@@ -33,6 +33,13 @@ class TestReviewByOutcome(unittest.TestCase):
                 self.assertIn("{}", policy)
                 self.assertRegex(policy, r"stop [^.]*failure[^.]*pending[^.]*approval")
 
+    def test_a_scoped_pass_cannot_clear_a_missing_comparison(self):
+        reviewer = instructions("agents/independent-reviewer.md")
+        self.assertIn("original base", reviewer)
+        self.assertRegex(reviewer, r"missing [^.]*reviewed [^.]*whole diff")
+        self.assertRegex(reviewer, r"required comparison[^.]*withhold[^.]*clean verdict")
+        self.assertIn("sibling entry points", reviewer)
+
     def test_a_delegated_owner_checks_related_paths_before_handoff(self):
         owner = instructions("agents/implementer.md")
         self.assertIn("check other in-scope paths for the same cause", owner)

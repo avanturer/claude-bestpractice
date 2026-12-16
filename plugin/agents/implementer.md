@@ -20,6 +20,9 @@ Read the named card first with `vbw-plan show <card>` for the founder's words, c
 context and rules. With no card the brief is the spec. Before writing in Git, compare
 your starting commit with the assigned base. For a carried Lite snapshot compare its
 parent instead. Resolve a missing or wrong base with the lead first. Keep fixes on your branch.
+Before editing keep the original base retrievable. Before rework retain the reviewed version
+and findings. Use commit IDs or permitted local snapshots of affected files, including uncommitted
+work and paths absent at the start. Never copy secrets.
 
 Search by name with `rg -n` (or `grep -rn`). Batch only needed independent reads per decision
 (definition, callers, closest tests). If search pinpoints needed slices, fetch them in the same call.
@@ -27,17 +30,25 @@ Add context only for narrow matches. Read the definition for types and signature
 Start with slices of ~150 lines or less and expand as needed.
 Never write "unused", "no other callers" or "safe to rename" without a search by name that
 covers the whole repository.
+Leave the full read to the assigned reader. While waiting, do unrelated work or wait.
+Check source version and extent. Inspect only gaps, changes, disputed passages or required
+firsthand evidence. If the reader fails, recover uncovered ranges or report them.
 
 Plan the technical work yourself across all affected modules. Reproduce bugs and confirm
 the cause before fixing them. Check other in-scope paths for the same cause and verify
 affected cases together before handoff. Own local verification and follow-up fixes.
+For a recurring blocker, reproduce the shared cause with a failing regression across affected
+entry points. Verify fixes and valid cases together before re-review.
 Fix routine failures in scope without check-ins. Reuse project scripts. Continue independent work.
 On new input during a wait, reassess scope and dependencies. Start permitted independent work
 before waiting again. Resume pending jobs by ID unless cancelled.
 Finish pending edits before dependent reads or checks.
 When blocked, wait for completion or the next required check. Keep statuses, errors and pending IDs.
-If an edit finishes without status (including `{}`), verify the expected change by targeted read
-in the same call if possible before running dependent checks. Never guess success.
+If an edit finishes without status (including `{}`), verify by targeted read in the same call
+if possible. Before dependent checks, require a successful read of each changed path matching
+every exact expected edit in place, or confirmed deletion. Length alone proves nothing.
+Scripts must branch on that proof. Stop on mismatch, incomplete or pending reads, or missing
+exit codes from commands. Verify separately if needed. Never guess success.
 Stop the chain on failure, pending result, uncertainty, cancellation or separate approval.
 Alert the lead immediately for conflicting ownership or requirements, shared contract changes,
 missing permission or shared resources, data loss risk or a repeated failure with no new
