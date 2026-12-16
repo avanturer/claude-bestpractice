@@ -211,7 +211,11 @@ def what_the_repository_says(event: hookio.HookEvent) -> tuple[str, str]:
     """The brief and the review scope, both read off the repository the agent starts in.
 
     Raises `NotApplicable` where the folder is no repository, which has neither."""
-    ctx = hookio.repo(event.cwd or os.getcwd())
+    try:
+        ctx = hookio.repo(event.cwd or os.getcwd())
+    except FileNotFoundError as exc:
+        # Without git the host still needs the role instructions.
+        raise hookio.NotApplicable(str(exc)) from exc
     # The one event that names the agent's kind: a reviewer starting here is the review a merge
     # past the short path waits for, on the diff the branch has now (decision 0120).
     # Under its id, which its verdict comes back under (#426). After a review of the branch came

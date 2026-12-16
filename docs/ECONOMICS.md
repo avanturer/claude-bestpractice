@@ -119,7 +119,7 @@ it no longer carries an expiry to plan around.
 |---|---|---|
 | Always-on knowledge layer | ≤ 10,400 bytes | Across up to four files, excluding rules scoped by path |
 | Skill, agent and command descriptions | ≤ 400 tokens | About 3.06 tokens per word plus 15 per listed component |
-| Orchestrator style | ≤ 850 tokens | File length in characters divided by 3.55, including front matter |
+| Orchestrator style | ≤ 900 tokens | File length in characters divided by 3.55, including front matter |
 | Per-skill description | ≤ 40 words | |
 | `SKILL.md` body | ≤ 5,000 tokens | The per-skill re-injection cap after compaction. Most important instructions first — truncation keeps the start |
 | Claude Code SessionStart | ≤ 1,700 tokens | [Busy start test](../tests/test_a_busy_start_fits_the_measured_budget.py) including a restore after compaction |

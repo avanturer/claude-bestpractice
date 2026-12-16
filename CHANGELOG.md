@@ -5,9 +5,11 @@
 - Both hosts group independent reads for one decision and chain predictable local
   work only after confirmed success. Stop for uncertainty, cancellation or approval.
   Reuse project scripts and wait when the next step needs a result.
+- Deliver search and log guidance directly to leads and implementers even when
+  no skill is loaded. A missing Git executable no longer drops the agent brief.
 - The 4.6.5 release failed after merge because the shared style grew to about 813
   tokens and the fast check missed its 730-token cap. Run the budget first in
-  the fast check. Allow 850 tokens for the shared style.
+  the fast check. Allow 900 tokens for the shared style.
 
 ## v4.6.5
 

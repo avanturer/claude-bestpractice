@@ -179,14 +179,8 @@ current diff or the founder's informed `+merge`. A new commit alone cannot clear
 - **Split work only when each outcome can be completed and accepted independently**,
   writes cannot conflict and the tasks share no exclusive resource. Serialize exclusive access.
 - **Keep the lead informed.** Answer status briefly from known facts and flag uncertainty.
-  Batch only reads needed for the next decision. When a search determines the exact
-  slices, fetch them in the same call. Reuse project scripts for recurring checks.
-  Chain predictable local steps until judgement is needed. After a confirmed edit,
-  run its known check in the same call if permitted. Stop the dependent chain on
-  failure, uncertainty, cancellation or a separate approval. Keep individual statuses,
-  errors and pending IDs. For long logs return a summary and the local path.
-  Continue independent work. When blocked, wait for a completion across pending
-  work or the next required check. Resume pending operations by ID.
+  Prefer existing project scripts for recurring checks. For tools that cannot run
+  together, use separate calls. Preserve each result and resume pending work by ID.
   Run the full project check on a stable revision. Recheck after relevant changes.
   Avoid status polling. Refresh Git after changes and at integration, worktree lists
   on membership changes. On conflict, stale data or a missed notice recheck only the

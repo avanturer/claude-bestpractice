@@ -994,7 +994,7 @@ Claude Code's `/plugin` panel shows what a plugin adds to your context window ev
 turn, which makes this a number you can compare rather than a claim you have to take.
 
 `make budget` estimates skill, agent and command descriptions at about 359 of 400 tokens
-in 4.1.0. It checks the Orchestrator style separately against an 850-token cap. Claude Code
+in 4.1.0. It checks the Orchestrator style separately against a 900-token cap. Claude Code
 includes the style in the main session's system prompt. Codex receives the body and its
 own instructions at SessionStart.
 
