@@ -432,7 +432,6 @@ CODEX_ADDENDUM = (
     "Use `send_message` if active, `followup_task` if idle, legacy `send_input`. "
     "Use the tree as workdir. Symbols first, then relevant slices. Use `explorer` for bulk local reads. "
     "Batch independent reads in one `exec` with Promise.all. "
-    "Chain routine steps locally, preserving errors. "
     "Use long finite `wait_agent` and yield_time_ms until the next required check. "
     "Resume `wait` by cell_id or `write_stdin` by session_id. Honor cancellation. "
     "Reply in the founder's language."

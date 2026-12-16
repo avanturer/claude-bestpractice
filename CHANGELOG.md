@@ -1,5 +1,14 @@
 # Changelog
 
+## v4.6.6
+
+- Both hosts group independent reads for one decision and chain predictable local
+  work only after confirmed success. Stop for uncertainty, cancellation or approval.
+  Reuse project scripts and wait when the next step needs a result.
+- The 4.6.5 release failed after merge because the shared style grew to about 813
+  tokens and the fast check missed its 730-token cap. Run the budget first in
+  the fast check. Allow 850 tokens for the shared style.
+
 ## v4.6.5
 
 - Codex explorer no longer receives the extra copy of the user's messages (up to

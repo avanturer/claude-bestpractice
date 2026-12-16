@@ -4,7 +4,7 @@
 
 **Memory, coordination and enforcement for building products with several Claude Code sessions at once.**
 
-[![version](https://img.shields.io/badge/version-4.6.5-black)](https://github.com/avanturer/vibecode-bestway/releases)
+[![version](https://img.shields.io/badge/version-4.6.6-black)](https://github.com/avanturer/vibecode-bestway/releases)
 [![python](https://img.shields.io/badge/python-3.10%2B-blue)](#requirements)
 [![dependencies](https://img.shields.io/badge/dependencies-none-blue)](#requirements)
 [![license](https://img.shields.io/badge/license-MIT-lightgrey)](LICENSE)
@@ -994,7 +994,7 @@ Claude Code's `/plugin` panel shows what a plugin adds to your context window ev
 turn, which makes this a number you can compare rather than a claim you have to take.
 
 `make budget` estimates skill, agent and command descriptions at about 359 of 400 tokens
-in 4.1.0. It checks the Orchestrator style separately against a 730-token cap. Claude Code
+in 4.1.0. It checks the Orchestrator style separately against an 850-token cap. Claude Code
 includes the style in the main session's system prompt. Codex receives the body and its
 own instructions at SessionStart.
 

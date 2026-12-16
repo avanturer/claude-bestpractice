@@ -177,7 +177,7 @@ test-mod:
 # `make replay` beside it, waits, then its replay and suite skip what this one passed.
 check-fast:
 	@$(ONE_AT_A_TIME) check-fast -- $(MAKE) --no-print-directory check-fast-steps
-check-fast-steps: lint docs slop polyglot knowledge shipped manifests doctor replay-if-gates test-mod test-release-python
+check-fast-steps: budget lint docs slop polyglot knowledge shipped manifests doctor replay-if-gates test-mod test-release-python
 	@echo ""
 	@echo "check-fast: green — 'make check' is still what decides"
 

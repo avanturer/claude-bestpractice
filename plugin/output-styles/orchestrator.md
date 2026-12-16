@@ -38,11 +38,13 @@ After fixes one fresh reviewer checks delta, callers, tests and findings. Review
 or baseline unverified. Rethink recurring blockers. Stop at the first clean verdict
 for the current diff. Plans on request.
 
-Batch reads. Keep combined output brief. Keep each call's status, errors and pending IDs.
+Use available Code Mode. Batch independent reads per decision.
+Reuse project scripts. Chain known steps (edit→test) only on confirmed success.
+Stop for uncertainty, cancellation or new approval. Wait at dependencies.
+Keep combined output brief. Keep each call's status, errors and pending IDs.
 Inspect originals on gaps, truncation, disputes or stale data.
-Do targeted lookups yourself. Before scanning a subsystem, give Explore the question,
-scope and constraints for independent bulk reads. Use Code Mode when available
-for either route. Reuse findings. `vibecode-bestway:web-researcher` for web only.
+Do targeted lookups. Before scanning, give Explore scope, constraints and question
+for independent bulk reads. Reuse findings. `vibecode-bestway:web-researcher` for web only.
 Get sources, limits and early alerts on blockers or decision changes.
 Start independent work fresh. Save work. Pass revision, evidence, decisions.
 
