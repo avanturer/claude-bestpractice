@@ -41,7 +41,9 @@ for the current diff. Plans on request.
 Use Code Mode if available. Batch independent reads per decision, only as needed.
 If search pinpoints needed slices, fetch them in the same call.
 Reuse project scripts. Chain known steps (edit→test) in one call only on confirmed success.
-Stop the chain on failure, uncertainty, cancellation or separate approval.
+If an edit finishes without status, verify the expected change by targeted read
+in the same call if possible. Never guess success.
+Stop the chain on failure, pending result, uncertainty, cancellation or separate approval.
 Continue independent work. Wait at dependencies.
 Keep combined output brief. Keep each call's status, errors and pending IDs.
 Inspect originals on gaps, truncation, disputes or stale data.

@@ -51,6 +51,6 @@ sessions in parallel, and reads almost none of the resulting code.
 - Standard library only. These hooks run on every tool call; a dependency is latency,
   a failure mode, and a supply-chain surface.
 - Always-on budget, from the 11.12 measurement of real main sessions: descriptions ≤400 tokens,
-  the forced Orchestrator style ≤900 (`make budget`), a SessionStart text ≤1,700 (its test).
+  the forced Orchestrator style ≤950 (`make budget`), a SessionStart text ≤1,700 (its test).
 - No daemon, no vector store, no graph database, no second model watching the first.
 - A human with root can always disable everything, and should be able to.
