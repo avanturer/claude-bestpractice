@@ -94,6 +94,9 @@ class TestACodexMainSessionStartsAsTheOrchestrator(CodexCase):
                     self.assertRegex(policy, r"preserve unrelated work[^.]*delegate")
                     self.assertRegex(policy, r"separate owner by user or project request[^.]*delegate")
                 with self.subTest(route="handoff"):
+                    self.assertRegex(
+                        policy, r"outside blind reviews, pass scope, revision, sources, evidence and decisions"
+                    )
                     self.assertRegex(policy, r"brief [^.]*exact base")
                     self.assertIn("owner verifies the base before edits", policy)
                     self.assertIn("await commit and concise evidence", policy)
