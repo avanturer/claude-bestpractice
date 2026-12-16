@@ -433,7 +433,8 @@ CODEX_ADDENDUM = (
     "Use the tree as workdir. Symbols first, then relevant slices. Use `explorer` for bulk local reads. "
     "Batch independent reads in one `exec` with Promise.all. "
     "When blocked, use long finite `wait_agent` and yield_time_ms until the next required check. "
-    "Avoid one-second polls. Defer collection while independent work remains. "
+    "Avoid 1 ms yields and one-second polls. Yield early only for independent work or a due check. "
+    "Finish pending edits before dependent reads or checks. "
     "Resume `wait` by cell_id or `write_stdin` by session_id. Honor cancellation. "
     "Reply in the founder's language."
 )

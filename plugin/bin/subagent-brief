@@ -81,7 +81,8 @@ CODEX_LEAD = (f"{OWNERSHIP}If permitted, owners use `implementer` for separate o
               "Batch independent reads in one `exec` with Promise.all. Keep separate calls and statuses. "
               "Reuse AGENTS.md only if the full text, path, revision and nested scope are confirmed. "
               "Otherwise read it.\n"
-              "Avoid one-second polls. Use long yield_time_ms up to the next input, status or resource check. On timeout "
+              "Avoid 1 ms yields and one-second polls. Yield early only for independent work or a due check. "
+              "Use long yield_time_ms until the next required check. On timeout "
               "continue the same cell (`wait`, cell_id) or process (`write_stdin`, session_id). "
               "Honor cancellation immediately.")
 

@@ -305,6 +305,8 @@ class TestACodexAgentIsBriefedInCodexTerms(AgentCase):
 
     def test_a_worker_gets_the_cell_and_process_wait_apis_before_the_repository_data(self):
         lead = self.started("implementer").split(hookio.PROVENANCE, 1)[0]
+        self.assertIn("Avoid 1 ms yields and one-second polls", lead)
+        self.assertIn("Yield early only for independent work or a due check", lead)
         for name in ("wait", "cell_id", "write_stdin", "session_id", "yield_time_ms", "Promise.all"):
             self.assertIn(name, lead)
 

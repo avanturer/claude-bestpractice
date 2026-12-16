@@ -18,6 +18,8 @@ class TestWorkGuidance(AgentCase):
         self.assertIn("per decision", policy)
         self.assertRegex(policy, r"if search [^.]*needed slices[^.]*same call")
         self.assertIn("continue independent work", policy)
+        self.assertRegex(policy, r"new input during a wait[^.]*reassess[^.]*dependencies")
+        self.assertRegex(policy, r"start permitted independent work before waiting again")
         self.assertRegex(policy, r"logs local[^.]*\..{0,70}summary and path")
         self.assertIn("pending ids", policy)
         self.assertIn("project scripts", policy)

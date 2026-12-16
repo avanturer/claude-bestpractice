@@ -56,6 +56,8 @@ class TestBulkReaders(AgentCase):
             self.assertRegex(policy, r"before scanning[^.]*explore[^.]*bulk reads")
             self.assertIn("code mode", policy)
             self.assertRegex(policy, r"explore[^.]*long documents[^.]*chats")
+            self.assertRegex(policy, r"for chat updates, reuse the same reader if available\. "
+                                     r"send only new ranges when prior coverage is verified and earlier text is unchanged")
             self.assertIn("for requirements, request full coverage", policy)
             self.assertIn("check cited ranges against the source length", policy)
             self.assertIn("recover gaps or report them", policy)
