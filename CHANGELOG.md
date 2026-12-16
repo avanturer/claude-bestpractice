@@ -2,6 +2,10 @@
 
 ## v4.6.6
 
+- Route even a single web lookup to the web researcher by default. Keep follow-ups
+  with the same researcher when available. Reuse verified findings across roles
+  without skipping independent review or required checks.
+
 - Both hosts group independent reads for one decision and chain predictable local
   work only after confirmed success. Stop for uncertainty, cancellation or approval.
   Reuse project scripts and wait when the next step needs a result.
@@ -9,7 +13,7 @@
   no skill is loaded. A missing Git executable no longer drops the agent brief.
 - The 4.6.5 release failed after merge because the shared style grew to about 813
   tokens and the fast check missed its 730-token cap. Run the budget first in
-  the fast check. Allow 950 tokens for the shared style.
+  the fast check. Allow 1,050 tokens for the shared style.
 
 ## v4.6.5
 

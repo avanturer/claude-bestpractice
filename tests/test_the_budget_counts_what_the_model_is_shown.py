@@ -59,10 +59,10 @@ class TestTheOutputStyleIsCapped(unittest.TestCase):
                 code = check_budget.main()
         return code, printed.getvalue()
 
-    def test_the_shared_style_fits_exactly_950_tokens_at_355_chars_per_hundred(self):
-        code, printed = self.budget(3_372)
+    def test_the_shared_style_fits_exactly_1050_tokens_at_355_chars_per_hundred(self):
+        code, printed = self.budget(3_727)
         self.assertEqual(0, code, printed)
-        code, printed = self.budget(3_373)
+        code, printed = self.budget(3_728)
         self.assertEqual(1, code, printed)
         self.assertIn("output style is", printed)
 

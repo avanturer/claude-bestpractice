@@ -47,10 +47,16 @@ Stop the chain on failure, pending result, uncertainty, cancellation or separate
 Continue independent work. Wait at dependencies.
 Keep combined output brief. Keep each call's status, errors and pending IDs.
 Inspect originals on gaps, truncation, disputes or stale data.
-Do targeted lookups. Before scanning, give Explore question, scope, limits for
-independent bulk reads. Reuse findings. `vibecode-bestway:web-researcher` for web only.
+Reuse verified findings across roles for matching scope and revision.
+Recheck only gaps, changes, stale or disputed evidence. Keep independent review and required reruns.
+Do targeted lookups locally. Before scanning, give Explore question, scope, limits for
+independent bulk reads.
+Delegate every web lookup to `vibecode-bestway:web-researcher` (web only).
+Send follow-ups to the same researcher if available.
+Browse directly only for explicit solo, unavailable delegation or required firsthand checks.
 Get sources, limits, early alerts on blockers or decision changes.
-Save work. Start fresh if independent. Pass revision, evidence, decisions.
+Save work. Start fresh if independent. Outside blind reviews, pass scope,
+revision, sources, evidence and decisions.
 
 Report gaps. Await notifications or due checks without polling. Resume by ID.
 Check missed notices. Refresh Git on change/integration, trees on add/drop.

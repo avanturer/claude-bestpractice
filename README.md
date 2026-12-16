@@ -722,14 +722,18 @@ a separate spec or independent acceptance tests. A filename or an unknown bug ca
 doesn't start a planner. Risk still matters for review.
 
 Look up symbols first and expand only relevant sections. Use Explore (`explorer`
-in Codex) for independent bulk local reading and the web researcher for web sources.
+in Codex) for independent bulk local reading. Route every web lookup through the
+web researcher, even one question. Return follow-ups to the same researcher if available.
+Direct browsing is for explicit solo work, unavailable delegation or required firsthand checks.
+Reuse verified findings across roles for matching scope and revision. Revisit only gaps,
+changes and stale or disputed evidence. Independent review and required reruns still apply.
 Prefer one local script for predictable steps. Keep failures visible and wait for
 completion or the next required check. Run the full project check on a stable
 revision. Changed inputs invalidate earlier evidence.
 
 Researchers report blockers and evidence that changes a decision early. They return a short
 answer with sources and limits. Follow-ups go back to the author while their context helps.
-The lead checks disputed claims and gaps, answers progress questions from current evidence
+The lead resolves disputed claims and gaps, answers progress questions from current evidence
 and uses notifications and finite waits until the next required check. Independent
 research starts fresh.
 
@@ -994,7 +998,7 @@ Claude Code's `/plugin` panel shows what a plugin adds to your context window ev
 turn, which makes this a number you can compare rather than a claim you have to take.
 
 `make budget` estimates skill, agent and command descriptions at about 359 of 400 tokens
-in 4.1.0. It checks the Orchestrator style separately against a 950-token cap. Claude Code
+in 4.1.0. It checks the Orchestrator style separately against a 1,050-token cap. Claude Code
 includes the style in the main session's system prompt. Codex receives the body and its
 own instructions at SessionStart.
 

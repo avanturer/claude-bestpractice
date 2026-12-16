@@ -249,6 +249,7 @@ class TestAutonomyMode(RepoCase):
         proc = self.run_hook("session-start", {"session_id": "s1", "hook_event_name": "SessionStart"})
         body = json.loads(proc.stdout)["hookSpecificOutput"]["additionalContext"]
         self.assertIn("mode: vibecode", body)
+        self.assertNotIn("search the web", body)
         self.assertIn("never diffs", body)
 
     def test_pair_mode_changes_the_line(self):
