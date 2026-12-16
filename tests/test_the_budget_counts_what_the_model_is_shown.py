@@ -59,14 +59,12 @@ class TestTheOutputStyleIsCapped(unittest.TestCase):
                 code = check_budget.main()
         return code, printed.getvalue()
 
-    def test_a_style_over_its_cap_fails(self):
-        code, printed = self.budget(int(check_budget.STYLE_TOKEN_CAP * 3.55) + 10)
-        self.assertEqual(1, code)
-        self.assertIn("output style is", printed)
-
-    def test_one_under_it_passes(self):
-        code, printed = self.budget(1_000)
+    def test_the_shared_style_fits_exactly_850_tokens_at_355_chars_per_hundred(self):
+        code, printed = self.budget(3_017)
         self.assertEqual(0, code, printed)
+        code, printed = self.budget(3_018)
+        self.assertEqual(1, code, printed)
+        self.assertIn("output style is", printed)
 
 
 class TestTheKnowledgeLayerIsCapped(unittest.TestCase):

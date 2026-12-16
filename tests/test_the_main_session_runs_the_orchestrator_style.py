@@ -101,6 +101,8 @@ class TestACodexMainSessionStartsAsTheOrchestrator(CodexCase):
                     self.assertRegex(policy, r"evidence[^.]*locations[^.]*checks[^.]*failures[^.]*limits")
                     self.assertRegex(policy, r"logs local[^.]*\. [^.]*owners?[^.]*excerpts")
                 with self.subTest(route="batch"):
+                    self.assertIn("batch independent reads per decision", policy)
+                    self.assertIn("continue independent work", policy)
                     self.assertIn("keep combined output brief", policy)
                     self.assertRegex(policy, r"each call's status[^.]*errors[^.]*pending ids")
                     self.assertRegex(policy, r"inspect originals[^.]*gaps[^.]*truncation")
