@@ -76,6 +76,20 @@ class TestTheDeltaCommandIsOnePlainLine(RepoCase):
                          set(re.findall(r"(?m)^diff --git a/(\S+) b/", shown.stdout)))
         self.assertIn("+a = 2", shown.stdout)
 
+    def test_the_delta_shows_both_sides_of_a_rename_and_treats_names_literally(self):
+        self.write("src/old.py", "old = 1\n")
+        original = self.commit("trunk file")
+        self.write("src/a.py", "a = 1\n")
+        reviewed = self.commit("the work")
+        git(["mv", "src/old.py", "src/new.py"], self.repo)
+        self.write("src/file[1].py", "literal = 1\n")
+        self.commit("fix")
+        shown = self.diff_since(reviewed, original)
+        self.assertEqual(0, shown.returncode, shown.stderr)
+        self.assertIn("src/old.py", shown.stdout)
+        self.assertIn("src/new.py", shown.stdout)
+        self.assertIn("+literal = 1", shown.stdout)
+
     def test_a_commit_git_does_not_have_fails_and_says_so(self):
         shown = self.diff_since("0" * 40, git(["rev-parse", "HEAD"], self.repo).strip())
         self.assertNotEqual(0, shown.returncode)
@@ -88,9 +102,10 @@ class TestTheDeltaCommandIsOnePlainLine(RepoCase):
             calls = mergecheck.diff_since_calls("h" * 40, paths)
         self.assertGreater(len(calls), 1)
         for argv in calls:
-            self.assertEqual(["git", "--no-pager", "diff", "h" * 40, "HEAD", "--"], argv[:6])
-            self.assertLessEqual(sum(len(p) + 1 for p in argv[6:]), 500)
-        self.assertEqual(paths, [p for argv in calls for p in argv[6:]])
+            self.assertEqual(["git", "--no-pager", "--literal-pathspecs", "diff", "h" * 40,
+                              "HEAD", "--"], argv[:7])
+            self.assertLessEqual(sum(len(p) + 1 for p in argv[7:]), 500)
+        self.assertEqual(paths, [p for argv in calls for p in argv[7:]])
 
 
 class TestTheReviewerTakesTheWiderScope(unittest.TestCase):

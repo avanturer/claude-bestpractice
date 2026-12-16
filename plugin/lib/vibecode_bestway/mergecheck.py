@@ -235,11 +235,11 @@ def _diff_of(ctx: GitContext, record: dict[str, Any], base: str, branch: str) ->
 def _numstat(ctx: GitContext, spec: list[str]) -> dict[str, int] | None:
     """Each file `git diff <spec>` changes, with how many lines (0 for a binary one).
     An empty diff returns {}, a failed comparison returns None."""
-    listed = _git(ctx, ["diff", "--numstat", "--no-renames", *spec])
+    listed = _git(ctx, ["--literal-pathspecs", "diff", "--numstat", "-z", "--no-renames", *spec])
     if listed is None:
         return None
     changed: dict[str, int] = {}
-    for line in listed.splitlines():
+    for line in listed.split("\0"):
         added, removed, path = (line.split("\t", 2) + ["", ""])[:3]
         if path:
             changed[path] = int(added) + int(removed) if added.isdigit() and removed.isdigit() else 0
@@ -271,6 +271,11 @@ def patch_of(ctx: GitContext, record: dict[str, Any], head: str) -> str:
     with. With git's three lines of context a trunk change beside a hunk changed the id, and a
     clean rebase put the merge to the founder again. "" where git cannot say."""
     trunk = _trunk(ctx, record, str(record.get("base") or "main"))
+    return _patch_between(ctx, trunk, head)
+
+
+def _patch_between(ctx: GitContext, trunk: str, head: str) -> str:
+    """Compare a saved review and a new diff using the same stable patch identity."""
     text = _git(ctx, ["diff", "-U0", "--no-color", "--no-ext-diff", f"{trunk}...{head}"]) \
         if trunk and head else None
     if not text:
@@ -586,8 +591,8 @@ class _Since:
 def _since_the_last_review(ctx: GitContext, record: dict[str, Any], branch: str, head: str,
                            patch: str) -> _Since | None:
     """What the newest review of `branch` whose verdict came back read, against the diff at
-    `head` (`patch`). None where none came back, or it read this very diff (a rebase that
-    changes no code keeps it, decision 0120).
+    `head` (`patch`). A clean verdict on this very patch survives a rebase (decision 0120).
+    Keep blockers even when a whitespace-only fix has the same stable patch ID.
 
     A review of D and one of what changed from D to D' together read D'; the second is told
     the first's findings, so after a blocking one it checks they were fixed. What changed is
@@ -598,8 +603,8 @@ def _since_the_last_review(ctx: GitContext, record: dict[str, Any], branch: str,
     row = _newest_review(ctx, branch, patch)
     if not row:
         return None
-    then = _reviewed_commit(row)
     trunk = _commit_of(ctx, _trunk(ctx, record, str(record.get("base") or "main")))
+    then = _reviewed_commit(ctx, row, trunk, patch)
     blocking, findings = int(row.get("blocking") or 0), str(row.get("findings") or "")
     why = list(filter(None, [_findings_lost(row)]))
     delta = _review_delta(ctx, trunk, then, head)
@@ -614,7 +619,7 @@ def _since_the_last_review(ctx: GitContext, record: dict[str, Any], branch: str,
 def _review_delta(ctx: GitContext, trunk: str, then: str, head: str
                   ) -> tuple[dict[str, int], dict[str, int]] | None:
     """The earlier diff and what changed on either diff's paths. All three reads must succeed."""
-    if not trunk or not then or not head:
+    if not then or not head:
         return None
     before = _numstat(ctx, [f"{trunk}...{then}"])
     after = _numstat(ctx, [f"{trunk}...{head}"])
@@ -622,7 +627,7 @@ def _review_delta(ctx: GitContext, trunk: str, then: str, head: str
         return None
     files = sorted(before.keys() | after.keys())
     changed = _numstat(ctx, [then, head, "--", *files]) if files else {}
-    return (before, changed) if changed is not None else None
+    return (before, changed) if changed else None
 
 
 def _commit_of(ctx: GitContext, ref: str) -> str:
@@ -632,10 +637,15 @@ def _commit_of(ctx: GitContext, ref: str) -> str:
     return (_git(ctx, ["rev-parse", "--verify", "--quiet", f"{ref}^{{commit}}"]) or "").strip()
 
 
-def _reviewed_commit(row: dict[str, Any]) -> str:
-    """A stored review must name a full commit ID. HEAD could compare the fix to itself."""
+def _reviewed_commit(ctx: GitContext, row: dict[str, Any], trunk: str, current: str) -> str:
+    """A full commit ID is useful only if it still yields the reviewed patch."""
+    if not current or row.get("patch") == current:
+        return ""
     head = str(row.get("head") or "")
-    return head if re.fullmatch(r"[0-9a-f]{40}(?:[0-9a-f]{24})?", head) else ""
+    if not re.fullmatch(r"[0-9a-f]{40}(?:[0-9a-f]{24})?", head):
+        return ""
+    patch = _patch_between(ctx, trunk, head)
+    return head if patch and patch == row.get("patch") else ""
 
 
 def _findings_lost(row: dict[str, Any]) -> str:
@@ -652,13 +662,13 @@ def _findings_lost(row: dict[str, Any]) -> str:
 
 
 def _newest_review(ctx: GitContext, branch: str, patch: str) -> dict[str, Any]:
-    """The latest verdict if it read a different diff, even when its commit is gone."""
-    if not branch or not patch:
+    """Only a clean verdict on the same patch has no outstanding review work."""
+    if not branch:
         return {}
     held = store.read_json(_reviews_file(ctx, branch), default={})
     rows = _kept(held, VERDICTS) if isinstance(held, dict) else {}
     latest = max(reversed(rows.values()), key=lambda row: float(row.get("at") or 0), default={})
-    return {} if latest.get("patch") == patch else latest
+    return {} if patch and latest.get("patch") == patch and not latest.get("blocking") else latest
 
 
 def _past_what_was_read(ctx: GitContext, before: dict[str, int], delta: _Diff) -> list[str]:
@@ -723,7 +733,7 @@ def diff_since_paths(ctx: GitContext, head: str, trunk: str) -> list[str] | None
     say, a commit this clone does not have."""
     found: dict[str, None] = {}
     for tip in (head, "HEAD"):
-        out = _git(ctx, ["diff", "--name-only", "-z", f"{trunk}...{tip}"])
+        out = _git(ctx, ["diff", "--name-only", "-z", "--no-renames", f"{trunk}...{tip}"])
         if out is None:
             return None
         found.update(dict.fromkeys(path for path in out.split("\0") if path))
@@ -737,7 +747,7 @@ def diff_since_calls(head: str, paths: list[str]) -> list[list[str]]:
     size = 0
     for path in paths:
         if not calls or size + len(path) + 1 > PATHS_CHARS:
-            calls.append(["git", "--no-pager", "diff", head, "HEAD", "--"])
+            calls.append(["git", "--no-pager", "--literal-pathspecs", "diff", head, "HEAD", "--"])
             size = 0
         calls[-1].append(path)
         size += len(path) + 1
@@ -775,12 +785,13 @@ def note_a_review(ctx: GitContext, agent_type: str, agent_id: str = "") -> str:
         return ""
     # At the tree's own HEAD, which is what the agent reads; the pushed copy may be behind it.
     record = _record_here(ctx)
-    patch = patch_of(ctx, record, "HEAD")
-    if not patch:
-        return ""
+    patch = patch_of(ctx, record, ctx.head)
     since = _since_the_last_review(ctx, record, ctx.branch, ctx.head, patch)
-    brief = "\n\n".join(filter(None, (_named_line(patch, str(ctx.worktree_root)), _review_brief(
-        since, _hand_over_findings(ctx, ctx.branch, since)))))
+    earlier = _review_brief(since, _hand_over_findings(ctx, ctx.branch, since))
+    if not patch:
+        return ("Current comparison unverified. Recover the original base before a clean verdict.\n"
+                + earlier) if earlier else ""
+    brief = "\n\n".join(filter(None, (_named_line(patch, str(ctx.worktree_root)), earlier)))
     tests = _tests_line(ctx, record, REVIEW_BRIEF_CHARS - len(brief) - 2)
     brief = "\n\n".join(filter(None, (brief, tests)))
     decided = _decisions_on(ctx, record, REVIEW_BRIEF_CHARS - len(brief) - 2)

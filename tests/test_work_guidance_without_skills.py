@@ -27,10 +27,14 @@ class TestWorkGuidance(AgentCase):
         with self.subTest(rule="one full read"):
             self.assertIn("leave the full read to the assigned reader", policy)
             self.assertIn("while waiting", policy)
+            self.assertRegex(policy, r"inspect only gaps[^.]*changes[^.]*disputed[^.]*required")
             self.assertIn("if the reader fails", policy)
         with self.subTest(rule="verify every edit before dependent work"):
             self.assertRegex(policy, r"each changed path[^.]*exact expected")
+            self.assertIn("confirmed deletion", policy)
             self.assertIn("length alone", policy)
+            self.assertRegex(policy, r"scripts must branch on [^.]*proof")
+            self.assertIn("missing exit codes", policy)
             self.assertIn("incomplete or pending", policy)
             self.assertIn("before dependent checks", policy)
         with self.subTest(rule="retain the comparison and cover recurring failures"):

@@ -645,7 +645,7 @@ class TestAReReviewReadsOnlyWhatChanged(DiffCase):
         self.assertEqual([0, 2], [row["blocking"] for row in rows])
         self.change("src/big.py", self.BIG + "late = 2\n")
         self.accept()
-        for missing in ("f" * 40, "", "HEAD"):
+        for missing in ("f" * 40, "", "HEAD", self.ctx().head, rows[0]["head"]):
             with self.subTest(head=missing):
                 rows[-1]["head"] = missing
                 store.write_json(path, held)
@@ -654,6 +654,31 @@ class TestAReReviewReadsOnlyWhatChanged(DiffCase):
                 self.assertIn("divides by zero on an empty cart", brief)
                 self.assertNotIn("Earlier pass", brief)
                 self.assertNotIn("only what changed since", self.refused())
+
+    def test_a_quoted_path_in_a_new_risky_area_cannot_disappear_from_the_delta(self):
+        self.reviewed_then_changed("VERDICT: 0 blocking", {"src/auth/код.py": "ok = True\n"})
+        git(["config", "core.quotePath", "true"], self.repo)
+        self.assertIn("auth", self.refused())
+        self.assertIn(mergecheck.WHOLE_REVIEW, self.brief("a2"))
+
+    def test_a_blocker_survives_an_unchanged_patch_id_and_a_missing_trunk(self):
+        self.ready({"src/big.py": self.BIG})
+        self.came_back(self.FINDINGS)
+        original = self.diff_id()
+        for case in ("unchanged", "indentation", "missing trunk"):
+            with self.subTest(case=case):
+                if case == "indentation":
+                    self.change("src/big.py", "    " + self.BIG)
+                    self.assertEqual(original, self.diff_id())
+                if case == "missing trunk":
+                    git(["branch", "-m", "main", "other"], self.repo)
+                    self.assertFalse(self.diff_id())
+                brief = self.brief("a2")
+                self.assertIn("divides by zero on an empty cart", brief)
+                self.assertIn(mergecheck.WHOLE_REVIEW, brief)
+                if case == "missing trunk":
+                    self.assertNotIn("The current diff of this tree", brief)
+                    self.assertIn("unverified", brief)
 
     def test_a_blocking_verdict_kept_without_its_findings_takes_a_whole_review(self):
         """A verdict recorded before card 0036 kept the count and not the findings: a reviewer of
