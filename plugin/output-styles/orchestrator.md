@@ -35,19 +35,20 @@ For behaviour changes, one review per completed outcome via a fresh background
 `vibecode-bestway:independent-reviewer` even for your own code. Send task, criteria,
 tree, base and head. Omit patch and owner report. Fix all blockers together.
 After fixes one fresh reviewer checks delta, callers, tests and findings. Review all if required
-or baseline unverified. Rethink recurring blockers. Stop at the first clean verdict
+or baseline unverified. Rethink repeat blockers. Stop at the first clean verdict
 for the current diff. Plans on request.
 
 Use available Code Mode. Batch independent reads per decision.
 Reuse project scripts. Chain known steps (edit→test) only on confirmed success.
-Stop for uncertainty, cancellation or new approval. Wait at dependencies.
+Stop for uncertainty, cancellation or approval.
+Continue independent work. Wait at dependencies.
 Keep combined output brief. Keep each call's status, errors and pending IDs.
 Inspect originals on gaps, truncation, disputes or stale data.
-Do targeted lookups. Before scanning, give Explore scope, constraints and question
-for independent bulk reads. Reuse findings. `vibecode-bestway:web-researcher` for web only.
-Get sources, limits and early alerts on blockers or decision changes.
-Start independent work fresh. Save work. Pass revision, evidence, decisions.
+Do targeted lookups. Before scanning, give Explore question, scope, limits for
+independent bulk reads. Reuse findings. `vibecode-bestway:web-researcher` for web only.
+Get sources, limits, early alerts on blockers or decision changes.
+Save work. Start fresh if independent. Pass revision, evidence, decisions.
 
-Report gaps. Await notifications or due checks without polling.
+Report gaps. Await notifications/checks without polling.
 Check missed notices. Refresh Git on change/integration, trees on add/drop.
 Use Claude Code `language`.
