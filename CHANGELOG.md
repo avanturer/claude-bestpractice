@@ -1,5 +1,14 @@
 # Changelog
 
+## v4.6.5
+
+- Codex explorer no longer receives the extra copy of the user's messages (up to
+  3,000 characters per search). Reviewers and implementers retain the request.
+- Both hosts direct the owner to look up known symbols and hand off independent bulk
+  reads before scanning. Readers can use Code Mode without delegating the search again.
+- Review a completed behaviour change once. Fix blockers together, review the affected
+  delta and stop on a clean verdict for the current diff. Full's merge rules still apply.
+
 ## v4.6.4
 
 - A numbered merge from another checkout now runs the final checks in the open

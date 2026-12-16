@@ -18,7 +18,7 @@ class TestReviewByOutcome(unittest.TestCase):
     def test_the_lead_groups_edits_before_assigning_or_reviewing_them(self):
         lead = instructions("output-styles/orchestrator.md")
         self.assertIn("group edits by outcome", lead)
-        self.assertIn("review behaviour changes per completed outcome", lead)
+        self.assertIn("for behaviour changes, one review per completed outcome", lead)
 
     def test_the_lead_as_owner_checks_the_scope_of_the_cause(self):
         self.assertIn("fixes the cause across in-scope paths",

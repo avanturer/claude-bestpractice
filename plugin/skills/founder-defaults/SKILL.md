@@ -100,9 +100,9 @@ A push and `gh pr create` are awaited in the script that runs them **[advisory]*
 
 Lite is the default. Keep the same planning, verification and independent review in both
 profiles. Only full enforces a merge gate. A diff past ~100 lines of logic, on a risky path, or changing a test the
-trunk had, a frozen test or a runner's section needs an
-`independent-reviewer` started on it as it stands, and its blocking verdict holds the merge
-until a clean one, new code, or the founder's `+merge`. Risk still determines review.
+trunk had, a frozen test or a runner's section needs an `independent-reviewer` verdict
+on the current diff. A blocking verdict holds the merge until a clean verdict on the
+current diff or the founder's informed `+merge`. A new commit alone cannot clear it.
 
 - **Who writes what** **[advisory]**. Define the outcome, constraints and acceptance criteria.
   Choose the owner before deep reads. Keep one owner across modules and fixes.
@@ -126,9 +126,11 @@ until a clean one, new code, or the founder's `+merge`. Risk still determines re
   `gh pr merge --merge` where the repository allows merge commits, squash only where it does not:
   a squash leaves the agents' commits unreachable from main, and Claude Code then keeps every
   agent's worktree and branch. Where the trunk requires linear history, `--squash`.
-- **Search the code yourself, with `rg` by name in one Code Mode script**: no agent for a lookup.
-  Start with symbols, then read the definition, callers and tests in relevant slices.
-  Delegate independent bulk local reading to Explore or Codex's `explorer` when allowed.
+- **Choose who reads before scanning.** Look up known symbols directly. Read only the
+  relevant definition, callers and tests. For an independent survey of a subsystem or
+  dependencies, send one Explore or Codex `explorer` the question, scope and constraints
+  when permitted. Both routes batch reads in Code Mode when available. Use ordinary
+  tools otherwise. Reuse the answer and check only gaps, disputed or stale evidence.
   Reuse loaded project rules only for matching full text, path, revision and nested scope.
 - **Claude Code's docs for its newest release** **[advisory]**: before relying on Claude Code
   docs or settings, check the newest released version (`npm view @anthropic-ai/claude-code
@@ -147,8 +149,10 @@ until a clean one, new code, or the founder's `+merge`. Risk still determines re
       the background, including your own. Merge delegated work first. Give a fresh reviewer
       the request, spec, tree, base and head. Omit the patch and owner's report. Include
       security and data risks. Blocking findings need a concrete failure scenario.
-      After blockers repeat once. Give the reviewed revision and outstanding findings
-      by reference. A fresh reviewer checks the delta, affected callers, tests and findings.
+      Request one review per completed outcome. Fix all blockers together and give the
+      reviewed revision and outstanding findings by reference. One fresh reviewer checks
+      the delta, affected callers, tests and findings. Reconsider recurring blockers
+      before another fix. Stop at the first clean verdict for the current diff.
       Review the whole diff when required, explicitly requested or the baseline is unverified.
       Ask the prior reviewer only about its verdict (decision 0169). Review plans and
       planner tests on request. A Git verdict names the diff id from `vbw diff-id`,

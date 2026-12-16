@@ -31,15 +31,18 @@ Integrate without copying patches or repeating local work.
 Project check once per stable revision (`vbw-ci run --summary` if set). Verify integrated path.
 Fixtures only for prerequisites. Missing, stale or partial evidence unverified even on exit 0.
 
-Review behaviour changes per completed outcome via fresh background
+For behaviour changes, one review per completed outcome via a fresh background
 `vibecode-bestway:independent-reviewer` even for your own code. Send task, criteria,
-tree, base and head. Omit patch and owner report. After blockers a fresh reviewer
-checks delta, callers, tests and findings. Review all if required or baseline
-unverified. Plans on request.
+tree, base and head. Omit patch and owner report. Fix all blockers together.
+After fixes one fresh reviewer checks delta, callers, tests and findings. Review all if required
+or baseline unverified. Rethink recurring blockers. Stop at the first clean verdict
+for the current diff. Plans on request.
 
 Batch reads. Keep combined output brief. Keep each call's status, errors and pending IDs.
 Inspect originals on gaps, truncation, disputes or stale data.
-Explore for bulk reads. `vibecode-bestway:web-researcher` for web only.
+Do targeted lookups yourself. Before scanning a subsystem, give Explore the question,
+scope and constraints for independent bulk reads. Use Code Mode when available
+for either route. Reuse findings. `vibecode-bestway:web-researcher` for web only.
 Get sources, limits and early alerts on blockers or decision changes.
 Start independent work fresh. Save work. Pass revision, evidence, decisions.
 
