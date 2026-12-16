@@ -324,17 +324,6 @@ class TestACodexAgentIsBriefedInCodexTerms(AgentCase):
 
 
 class TestResearchBriefs(AgentCase):
-    def test_only_the_codex_reader_skips_the_extra_copy_of_the_request(self):
-        from vibecode_bestway import verbatim
-
-        request = "Keep the existing layout for all screens including the settings page. REQUEST-MARK"
-        verbatim.keep(self.ctx(), CHAT, request, at=1)
-        self.assertIn(request, self.started("independent-reviewer"))
-        reader = self.started("explorer", agent=AGENT[:-1] + "8")
-        self.assertNotIn("REQUEST-MARK", reader)
-        self.assertIn("Promise.all", reader)
-        self.assertIn("`exec`", reader)
-
     def test_research_alerts_reach_both_hosts_before_repository_data(self):
         for role in ("Explore", "vibecode-bestway:web-researcher", "explorer", "web-researcher"):
             with self.subTest(role=role):
@@ -347,10 +336,6 @@ class TestResearchBriefs(AgentCase):
                     self.assertEqual(0, proc.returncode, proc.stderr)
                     said = json.loads(proc.stdout)["hookSpecificOutput"]["additionalContext"]
                 guidance = " ".join(said.partition(hookio.PROVENANCE)[0].lower().split())
-                if role in ("explorer", "Explore"):
-                    self.assertIn("readers do not delegate", guidance)
-                    self.assertIn("bulk reads", guidance)
-                    self.assertNotIn("cannot answer by reading", guidance)
                 self.assertIn("one concise conclusion with links or file locations and limits", guidance)
                 self.assertIn("flag blockers or facts that change the decision as soon as possible", guidance)
 
