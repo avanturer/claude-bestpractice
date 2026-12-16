@@ -90,6 +90,18 @@ class TestTheDeltaCommandIsOnePlainLine(RepoCase):
         self.assertIn("src/new.py", shown.stdout)
         self.assertIn("+literal = 1", shown.stdout)
 
+    @unittest.skipIf(sys.platform == "win32", "Windows forbids control characters in file names")
+    def test_a_mixed_delta_preserves_each_literal_line_separator(self):
+        trunk = git(["rev-parse", "HEAD"], self.repo).strip()
+        self.write("src/base.py", "base = 1\n")
+        reviewed = self.commit("the work")
+        for name, value in (("normal", 0), ("a\rb", 1), ("a\nb", 2), ("a\r\nb", 3)):
+            self.write(f"src/{name}.py", f"value = {value}\n")
+        self.commit("fix")
+        shown = self.diff_since(reviewed, trunk)
+        self.assertEqual(0, shown.returncode, shown.stderr)
+        self.assertEqual(["0", "1", "2", "3"], sorted(re.findall(r"^\+value = (\d)$", shown.stdout, re.M)))
+
     def test_a_commit_git_does_not_have_fails_and_says_so(self):
         shown = self.diff_since("0" * 40, git(["rev-parse", "HEAD"], self.repo).strip())
         self.assertNotEqual(0, shown.returncode)

@@ -216,9 +216,9 @@ def judge(ctx: GitContext, record: dict[str, Any], base: str, branch: str, sessi
     if green:
         judged.problems.append(green)
     if diff.trunk:
-        patch = patch_of(ctx, record, diff.head)
+        patch = _patch_between(ctx, diff.trunk, diff.head)
         _since_the_word(ctx, record, diff.head, patch, judged)
-        _route(ctx, record, diff, branch, patch, judged)
+        _route(ctx, diff, branch, patch, judged)
         _founders_word_on(ctx, record, diff, session_id, transcript_path, judged)
     return judged
 
@@ -226,8 +226,12 @@ def judge(ctx: GitContext, record: dict[str, Any], base: str, branch: str, sessi
 def _diff_of(ctx: GitContext, record: dict[str, Any], base: str, branch: str) -> _Diff:
     """The pull request's diff: from where its branch left the branch it merges into, to the
     commit the merge takes."""
-    trunk = _trunk(ctx, record, base)
-    head = head_of(ctx, record, branch)
+    return _diff_at(ctx, _trunk(ctx, record, base), head_of(ctx, record, branch))
+
+
+def _diff_at(ctx: GitContext, ref: str, head: str) -> _Diff:
+    """One pinned set of literal paths for routing, tests and decision records."""
+    trunk = _commit_of(ctx, ref)
     changed = _numstat(ctx, [f"{trunk}...{head}"]) if trunk and head else None
     return _Diff(trunk, head, changed or {})
 
@@ -461,6 +465,8 @@ def _attributes_at_a_revision(ctx: GitContext) -> bool:
 def _headers(ctx: GitContext, rev: str, paths: list[str]) -> dict[str, str]:
     """The comments that open each of `paths` at `rev`, read in one `git cat-file --batch`;
     a path `rev` lacks is not in it."""
+    # The batch protocol uses one request per line. Count ambiguous files as logic.
+    paths = [path for path in paths if "\n" not in path]
     out = _git(ctx, ["cat-file", "--batch"], given="".join(f"{rev}:{path}\n" for path in paths))
     raw = (out or "").encode("utf-8", "surrogateescape")
     found: dict[str, str] = {}
@@ -510,8 +516,7 @@ def _risky_kinds(path: str) -> list[str]:
         [kind for kind, pattern in _RISKY_NAMES if pattern.search(path)]
 
 
-def _route(ctx: GitContext, record: dict[str, Any], diff: _Diff, branch: str, patch: str,
-           judged: Judged) -> None:
+def _route(ctx: GitContext, diff: _Diff, branch: str, patch: str, judged: Judged) -> None:
     """A diff past the short path, or one that changes a test (`freeze.changed_tests`), needs a
     reviewer's verdict naming it as it stands: after a review of the branch came back, one of what
     changed since (`_since_the_last_review`)."""
@@ -520,7 +525,7 @@ def _route(ctx: GitContext, record: dict[str, Any], diff: _Diff, branch: str, pa
     why = _why_the_full_path(ctx, diff, branch)
     if not why:
         return
-    since = _since_the_last_review(ctx, record, branch, diff.head, patch)
+    since = _since_the_last_review(ctx, diff, branch, patch)
     judged.problems.append(f"{UNREVIEWED}: {'; '.join(why)}. Such a change takes the full path: "
                            + _how_to_review(since, diff.head))
 
@@ -588,8 +593,7 @@ class _Since:
     trunk: str
 
 
-def _since_the_last_review(ctx: GitContext, record: dict[str, Any], branch: str, head: str,
-                           patch: str) -> _Since | None:
+def _since_the_last_review(ctx: GitContext, diff: _Diff, branch: str, patch: str) -> _Since | None:
     """What the newest review of `branch` whose verdict came back read, against the diff at
     `head` (`patch`). A clean verdict on this very patch survives a rebase (decision 0120).
     Keep blockers even when a whitespace-only fix has the same stable patch ID.
@@ -603,11 +607,11 @@ def _since_the_last_review(ctx: GitContext, record: dict[str, Any], branch: str,
     row = _newest_review(ctx, branch, patch)
     if not row:
         return None
-    trunk = _commit_of(ctx, _trunk(ctx, record, str(record.get("base") or "main")))
+    trunk, head = diff.trunk, diff.head
     then = _reviewed_commit(ctx, row, trunk, patch)
     blocking, findings = int(row.get("blocking") or 0), str(row.get("findings") or "")
     why = list(filter(None, [_findings_lost(row)]))
-    delta = _review_delta(ctx, trunk, then, head)
+    delta = _review_delta(ctx, diff, then)
     if delta is None:
         why.append("the comparison with the latest reviewed revision is unavailable")
         return _Since(then or "(unknown)", blocking, findings, {}, "; ".join(why), trunk)
@@ -616,17 +620,15 @@ def _since_the_last_review(ctx: GitContext, record: dict[str, Any], branch: str,
     return _Since(then, blocking, findings, changed, "; ".join(why), trunk)
 
 
-def _review_delta(ctx: GitContext, trunk: str, then: str, head: str
-                  ) -> tuple[dict[str, int], dict[str, int]] | None:
-    """The earlier diff and what changed on either diff's paths. All three reads must succeed."""
-    if not then or not head:
+def _review_delta(ctx: GitContext, diff: _Diff, then: str) -> tuple[dict[str, int], dict[str, int]] | None:
+    """A narrower review requires both path lists and an observable change between revisions."""
+    if not then or not diff.changed:
         return None
-    before = _numstat(ctx, [f"{trunk}...{then}"])
-    after = _numstat(ctx, [f"{trunk}...{head}"])
-    if before is None or after is None:
+    before = _numstat(ctx, [f"{diff.trunk}...{then}"])
+    if not before:
         return None
-    files = sorted(before.keys() | after.keys())
-    changed = _numstat(ctx, [then, head, "--", *files]) if files else {}
+    files = sorted(before.keys() | diff.changed.keys())
+    changed = _numstat(ctx, [then, diff.head, "--", *files])
     return (before, changed) if changed else None
 
 
@@ -785,16 +787,17 @@ def note_a_review(ctx: GitContext, agent_type: str, agent_id: str = "") -> str:
         return ""
     # At the tree's own HEAD, which is what the agent reads; the pushed copy may be behind it.
     record = _record_here(ctx)
-    patch = patch_of(ctx, record, ctx.head)
-    since = _since_the_last_review(ctx, record, ctx.branch, ctx.head, patch)
+    diff = _diff_at(ctx, _trunk(ctx, record, str(record.get("base") or "main")), ctx.head)
+    patch = _patch_between(ctx, diff.trunk, diff.head)
+    since = _since_the_last_review(ctx, diff, ctx.branch, patch)
     earlier = _review_brief(since, _hand_over_findings(ctx, ctx.branch, since))
     if not patch:
         return ("Current comparison unverified. Recover the original base before a clean verdict.\n"
                 + earlier) if earlier else ""
     brief = "\n\n".join(filter(None, (_named_line(patch, str(ctx.worktree_root)), earlier)))
-    tests = _tests_line(ctx, record, REVIEW_BRIEF_CHARS - len(brief) - 2)
+    tests = _tests_line(ctx, diff, REVIEW_BRIEF_CHARS - len(brief) - 2)
     brief = "\n\n".join(filter(None, (brief, tests)))
-    decided = _decisions_on(ctx, record, REVIEW_BRIEF_CHARS - len(brief) - 2)
+    decided = _decisions_on(ctx, diff, REVIEW_BRIEF_CHARS - len(brief) - 2)
     brief = "\n\n".join(filter(None, (brief, decided)))
     # Unrecorded, the agent starts all the same (`subagent-brief` fails open); its verdict then
     # names a diff no brief recorded and counts for nothing, which is one more round and nothing worse.
@@ -835,15 +838,13 @@ def _named_line(patch: str, tree: str) -> str:
             "instead. A review of a plan or a design names no id, and counts for no merge.")
 
 
-def _tests_line(ctx: GitContext, record: dict[str, Any], room: int) -> str:
+def _tests_line(ctx: GitContext, diff: _Diff, room: int) -> str:
     """What a reviewer's brief says of the tests the diff at this tree's HEAD changes
     (`freeze.changed_tests`), within `room`: the question each change answers and the command
     that shows them, never their text. "" for none."""
     from . import freeze
 
-    trunk = _trunk(ctx, record, str(record.get("base") or "main"))
-    changed = _numstat(ctx, [f"{trunk}...HEAD"]) if trunk else {}
-    changes, left = _tests_changed(ctx, ctx.branch, trunk, "HEAD", changed) if changed else ({}, "")
+    changes, left = _tests_changed(ctx, ctx.branch, diff.trunk, diff.head, diff.changed)
     if not changes:
         return ""
     head = (f"This diff changes {len(changes)} test file(s) or runner section(s). Of each change "
@@ -871,16 +872,14 @@ def _tests_changed(ctx: GitContext, branch: str, trunk: str, head: str,
     return (freeze.changed_tests(ctx, branch, left, head, sorted(changed)) if left else {}), left
 
 
-def _decisions_on(ctx: GitContext, record: dict[str, Any], room: int) -> str:
+def _decisions_on(ctx: GitContext, diff: _Diff, room: int) -> str:
     """The number and title of each decision record whose `paths:` covers a file the pull request
     changes, within `room` characters; "" for none. The records left Claude Code's rules, which
     loaded every one beside its files into whoever read them (card 0101): the reviewer is the one
     a contradicted record is a finding for, so it is told which to read."""
     from . import knowledge
 
-    trunk = _trunk(ctx, record, str(record.get("base") or "main"))
-    listed = _git(ctx, ["diff", "--name-only", f"{trunk}...HEAD"]) if trunk else None
-    rows = knowledge.covering(ctx, (listed or "").splitlines())
+    rows = knowledge.covering(ctx, list(diff.changed))
     if not rows:
         return ""
     head = (f"Decision records whose `paths:` cover a file this diff changes, in "
@@ -1229,17 +1228,19 @@ def _run(ctx: GitContext, argv: list[str], timeout: float,
     try:
         proc = subprocess.Popen(
             argv, cwd=str(ctx.worktree_root), stdin=subprocess.PIPE if given is not None else None,
-            stdout=subprocess.PIPE, stderr=subprocess.PIPE, encoding="utf-8",
-            errors="surrogateescape",
+            stdout=subprocess.PIPE, stderr=subprocess.PIPE,
             env={**os.environ, "GIT_TERMINAL_PROMPT": "0", "GH_PROMPT_DISABLED": "1"})
     except (OSError, subprocess.SubprocessError):
         return None
     try:
-        out, err = proc.communicate(given, timeout=timeout)
+        # Text mode rewrites CR and CRLF, including inside NUL-delimited paths and blob bodies.
+        data = given.encode("utf-8", "surrogateescape") if given is not None else None
+        out, err = proc.communicate(data, timeout=timeout)
     except subprocess.TimeoutExpired:
         _stop(proc)
         return None
-    return subprocess.CompletedProcess(argv, proc.returncode, out, err)
+    return subprocess.CompletedProcess(argv, proc.returncode, out.decode("utf-8", "surrogateescape"),
+                                       err.decode("utf-8", "surrogateescape"))
 
 
 def _stop(proc: subprocess.Popen) -> None:

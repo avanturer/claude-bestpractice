@@ -661,6 +661,14 @@ class TestAReReviewReadsOnlyWhatChanged(DiffCase):
         self.assertIn("auth", self.refused())
         self.assertIn(mergecheck.WHOLE_REVIEW, self.brief("a2"))
 
+    @unittest.skipIf(os.name == "nt", "Windows forbids control characters in file names")
+    def test_an_ordinary_path_cannot_mask_a_risky_one_with_a_carriage_return(self):
+        self.reviewed_then_changed("VERDICT: 0 blocking", {
+            "src/auth/log\rin.py": "ok = True\n", "src/other.py": "ok = True\n",
+        })
+        self.assertIn(mergecheck.WHOLE_REVIEW, self.brief("a2"))
+        self.assertNotIn("only what changed since", self.refused())
+
     def test_a_blocker_survives_an_unchanged_patch_id_and_a_missing_trunk(self):
         self.ready({"src/big.py": self.BIG})
         self.came_back(self.FINDINGS)
