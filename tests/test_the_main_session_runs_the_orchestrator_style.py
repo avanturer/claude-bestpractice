@@ -138,6 +138,8 @@ class TestACodexMainSessionStartsAsTheOrchestrator(CodexCase):
             with self.subTest(source=source):
                 self.assertIn("explorer for bulk local reads", lead)
                 self.assertIn("symbols first", lead)
+                self.assertIn("one-second polls", lead)
+                self.assertIn("long documents", lead)
                 self.assertIn("cell_id", lead)
                 self.assertIn("session_id", lead)
                 self.assertIn("honor cancellation", lead)

@@ -1,5 +1,13 @@
 # Changelog
 
+## v4.6.7
+
+- A clipped preview of a chat was mistaken for a full read. Route long user documents
+  and chats to the local reader, including outside Git. Ask for cited coverage, gaps
+  and changes of position. Keep targeted questions local.
+- Avoid repeated one-second polls and verify edits returning `{}` before dependent
+  checks. Codex usage reports now state the limits of saved rollouts and thread links.
+
 ## v4.6.6
 
 - Route even a single web lookup to the web researcher by default. Keep follow-ups

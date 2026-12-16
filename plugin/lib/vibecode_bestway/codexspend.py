@@ -231,4 +231,5 @@ def report(sessions: Path | None, roots: list[Path] | None, thread: str | None,
                 result.read(item)
             except OSError:
                 result.incomplete = True
-    return result.render()
+    return (result.render() + "\nSaved rollouts only. Runs without logs (e.g. --ephemeral) are missing. "
+            "Thread totals exclude unlinked CLI runs.")

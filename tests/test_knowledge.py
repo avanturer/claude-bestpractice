@@ -319,7 +319,7 @@ class TestSubagentHook(KnowledgeCase):
         body = json.loads(proc.stdout)["hookSpecificOutput"]["additionalContext"]
         self.assertNotIn("Payroll", body)
 
-    def test_says_only_how_to_delegate_when_there_is_nothing_else_to_say(self):
+    def test_explore_gets_only_reader_guidance_when_there_is_no_repository_context(self):
         """Nothing of the repository, so no fenced block: the agent is told the plugin's own lines
         every agent of its kind gets, and nothing that costs it more."""
         from helpers import gate_module
@@ -327,7 +327,8 @@ class TestSubagentHook(KnowledgeCase):
         proc = self.hook()
         self.assertEqual(proc.returncode, 0)
         body = json.loads(proc.stdout)["hookSpecificOutput"]["additionalContext"]
-        self.assertEqual(gate_module("subagent-brief").LEAD, body)
+        brief = gate_module("subagent-brief")
+        self.assertEqual(brief.LEAD + "\n" + brief.DOCUMENTS, body)
 
 
 class TestEveryAgentIsToldHowToDelegate(KnowledgeCase):
