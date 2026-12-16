@@ -119,7 +119,7 @@ it no longer carries an expiry to plan around.
 |---|---|---|
 | Always-on knowledge layer | ≤ 10,400 bytes | Across up to four files, excluding rules scoped by path |
 | Skill, agent and command descriptions | ≤ 400 tokens | About 3.06 tokens per word plus 15 per listed component |
-| Orchestrator style | ≤ 1,050 tokens | File length in characters divided by 3.55, including front matter |
+| Orchestrator style | Report only | File length in characters divided by 3.55, including front matter |
 | Per-skill description | ≤ 40 words | |
 | `SKILL.md` body | ≤ 5,000 tokens | The per-skill re-injection cap after compaction. Most important instructions first — truncation keeps the start |
 | Claude Code SessionStart | ≤ 1,700 tokens | [Busy start test](../tests/test_a_busy_start_fits_the_measured_budget.py) including a restore after compaction |
@@ -127,8 +127,9 @@ it no longer carries an expiry to plan around.
 | Per subagent spawn | ~1,600 tokens | Estimated brief including the card and, for agents that make or judge the work, the founder's words |
 | Per gate failure | ≤ 500 tokens | Budgeted at ~5 failures/session ≈ 2,500 tokens |
 
-[`make budget`](../tools/check_budget.py) checks knowledge, descriptions, style, skills and
-hook count separately. These estimates give no upper bound on a complete session.
+[`make budget`](../tools/check_budget.py) reports the style estimate and checks knowledge,
+descriptions, skills and hook count. The [Codex delivery test](../tests/test_the_main_session_runs_the_orchestrator_style.py)
+checks the actual start payload against the hook limit. These estimates give no upper bound on a complete session.
 
 ### Why verbatim, not summarised
 

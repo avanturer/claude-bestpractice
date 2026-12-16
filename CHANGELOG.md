@@ -2,6 +2,10 @@
 
 ## v4.6.7
 
+- Keep measuring shared instructions without failing a build over an estimated token count.
+  Shortening instructions to fit that estimate lost search and worktree guidance in testing.
+  Host delivery checks still apply.
+
 - A clipped preview of a chat was mistaken for a full read. Route long user documents
   and chats to the local reader, including outside Git. Ask for cited coverage, gaps
   and changes of position. Keep targeted questions local.

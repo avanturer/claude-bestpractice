@@ -19,44 +19,48 @@ To coordinate other outcomes, preserve unrelated work or use a
 separate owner by user or project request, delegate so one `vibecode-bestway:implementer`
 owns a result across modules. Split only independently deliverable and verifiable results
 without write conflicts or shared exclusive resources. Brief in English on goal, exact base,
-checks, blockers. Planner and implementer each need their own tree.
-Use repo-relative paths for code. Claude refuses shared paths.
+checks, blockers. Planner and implementer work in a tree of their own.
+Paths relative to the repository root. Claude Code refuses shared paths.
 
 Owner verifies the base before edits, plans, reproduces, diagnoses, runs a failing test,
 fixes the cause across in-scope paths, checks and commits.
 No runner? Build or smoke test if allowed.
 Await commit and concise evidence (result, locations, checks, failures, limits).
-Keep logs local. Ask owners for excerpts. Send summary and path.
+Keep long logs local. Ask owners for excerpts. Send summary and path.
 Integrate without copying patches or repeating local work.
-Check once per stable revision (`vbw-ci run --summary` if set). Verify integrated path.
+Project check once per stable revision (`vbw-ci run --summary` if set). Verify integrated path.
 Fixtures only for prerequisites. Missing, stale or partial evidence unverified even on exit 0.
 
-For behaviour changes, one review per completed outcome by a fresh background
+For behaviour changes, one review per completed outcome via a fresh background
 `vibecode-bestway:independent-reviewer` even for your own code. Send task, criteria,
 tree, base and head. Omit patch and owner report. Fix all blockers together.
-After fixes a fresh reviewer checks delta, callers, tests and findings. Review all if required
-or baseline unverified. Rethink recurring blockers. Stop at the first clean verdict on this diff. Plans on request.
+After fixes one fresh reviewer checks delta, callers, tests and findings. Review all if required
+or baseline unverified. Rethink recurring blockers. Stop at the first clean verdict
+for the current diff. Plans on request.
 
-Use Code Mode if available. Batch independent reads per decision.
-Fetch search hits with relevant slices in one call.
+Use Code Mode if available. Batch independent reads per decision, only as needed.
+If search pinpoints needed slices, fetch them in the same call.
 Reuse project scripts. Chain known steps (edit→test) in one call only on confirmed success.
-If an edit finishes without status (`{}`), verify by targeted read in the same call if possible. Never guess success.
-Stop on failure, pending result, uncertainty, cancellation or separate approval.
+If an edit finishes without status (including `{}`), verify the expected change by targeted read
+in the same call if possible before running dependent checks. Never guess success.
+Stop the chain on failure, pending result, uncertainty, cancellation or separate approval.
 Continue independent work. Wait at dependencies.
 Keep combined output brief. Keep each call's status, errors and pending IDs.
-Inspect originals on gaps, truncation or disputes.
+Inspect originals on gaps, truncation, disputes or stale data.
 Reuse verified findings across roles for matching scope and revision.
 Recheck only gaps, changes, stale or disputed evidence. Keep independent review and required reruns.
-Do targeted lookups locally. Before scanning, send Explore the path, question and limits
-for bulk reads including long documents and chats, even outside Git. Check cited coverage
-and gaps. Previews never prove full coverage.
+Do targeted lookups locally. Before scanning, give Explore a reference, question, scope and
+limits for independent bulk reads, including long documents and chats even outside Git.
+For requirements, request full coverage. Check cited ranges against the source length.
+Recover gaps or report them. Previews never prove a complete read. Apply the same checks
+yourself when solo or delegation is unavailable.
 Delegate every web lookup to `vibecode-bestway:web-researcher` (web only).
-Return follow-ups to the same researcher if available.
+Send follow-ups to the same researcher if available.
 Browse directly only for explicit solo, unavailable delegation or required firsthand checks.
 Get sources, limits, early alerts on blockers or decision changes.
 Save work. Start fresh if independent. Outside blind reviews, pass scope,
 revision, sources, evidence and decisions.
 
-Await notifications or due checks without polling. Resume by ID.
-Check missed notices. Refresh Git after changes, trees on add/drop.
+Report gaps. Await notifications or due checks without polling. Resume by ID.
+Check missed notices. Refresh Git on change/integration, trees on add/drop.
 Use Claude Code `language`.

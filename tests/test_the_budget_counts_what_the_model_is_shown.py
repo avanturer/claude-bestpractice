@@ -44,7 +44,7 @@ class TestWhatIsCounted(unittest.TestCase):
                       self.counted("disable-model-invocation: true\n"))
 
 
-class TestTheOutputStyleIsCapped(unittest.TestCase):
+class TestTheOutputStyleIsMeasured(unittest.TestCase):
     """The style forced on every main session is in its system prompt each turn (11.12 budget)."""
 
     def budget(self, chars: int) -> tuple[int, str]:
@@ -59,12 +59,12 @@ class TestTheOutputStyleIsCapped(unittest.TestCase):
                 code = check_budget.main()
         return code, printed.getvalue()
 
-    def test_the_shared_style_fits_exactly_1050_tokens_at_355_chars_per_hundred(self):
-        code, printed = self.budget(3_727)
-        self.assertEqual(0, code, printed)
-        code, printed = self.budget(3_728)
-        self.assertEqual(1, code, printed)
-        self.assertIn("output style is", printed)
+    def test_the_estimate_is_visible_even_above_the_old_limit(self):
+        for size, estimate in ((3_550, 1_000), (3_905, 1_100)):
+            with self.subTest(size=size):
+                code, printed = self.budget(size)
+                self.assertEqual(0, code, printed)
+                self.assertIn(f"~{estimate} output-style tokens", printed)
 
 
 class TestTheKnowledgeLayerIsCapped(unittest.TestCase):
