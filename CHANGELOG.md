@@ -1,5 +1,12 @@
 # Changelog
 
+## v4.6.8
+
+- Keep the original and reviewed versions available for comparison, including outside
+  Git. Check recurring failures across affected entry points before the next review.
+- Leave a delegated read to one reader. Verify the exact changes on every affected path
+  before chaining checks after an edit with no success signal.
+
 ## v4.6.7
 
 - A follow-up about a growing chat was delayed behind an unrelated check. Reassess

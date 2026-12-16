@@ -25,6 +25,9 @@ Paths relative to the repository root. Claude Code refuses shared paths.
 Owner verifies the base before edits, plans, reproduces, diagnoses, runs a failing test,
 fixes the cause across in-scope paths, checks and commits.
 No runner? Build or smoke test if allowed.
+Before editing keep the original base retrievable. Before rework retain the reviewed version
+and findings. Use commit IDs. Outside Git or for uncommitted changes, use permitted local
+snapshots of affected files only. Note absent paths. Never copy secrets.
 Await commit and concise evidence (result, locations, checks, failures, limits).
 Keep long logs local. Ask owners for excerpts. Send summary and path.
 Integrate without copying patches or repeating local work.
@@ -35,14 +38,19 @@ For behaviour changes, one review per completed outcome via a fresh background
 `vibecode-bestway:independent-reviewer` even for your own code. Send task, criteria,
 tree, base and head. Omit patch and owner report. Fix all blockers together.
 After fixes one fresh reviewer checks delta, callers, tests and findings. Review all if required
-or baseline unverified. Rethink recurring blockers. Stop at the first clean verdict
-for the current diff. Plans on request.
+or baseline unverified. Give the reviewer the retained references and findings after fixes.
+For a recurring blocker, reproduce the shared cause with a failing regression across affected
+entry points. Verify fixes and valid cases together before re-review.
+Stop at the first clean verdict for the current diff with all required comparisons verified. Plans on request.
 
 Use Code Mode if available. Batch independent reads per decision, only as needed.
 If search pinpoints needed slices, fetch them in the same call.
 Reuse project scripts. Chain known steps (edit→test) in one call only on confirmed success.
-If an edit finishes without status (including `{}`), verify the expected change by targeted read
-in the same call if possible before running dependent checks. Never guess success.
+If an edit finishes without status (including `{}`), verify by targeted read in the same call
+if possible. Before dependent checks, require a successful read of each changed path.
+Match the exact expected edits in place or require confirmed deletion. Length alone proves nothing.
+Scripts must branch on that proof. Stop on mismatch, incomplete or pending reads, or missing
+exit codes from commands. Verify separately if needed. Never guess success.
 Stop the chain on failure, pending result, uncertainty, cancellation or separate approval.
 Continue independent work. Wait at dependencies.
 On new input during a wait, reassess scope and dependencies. Start permitted independent work
@@ -53,6 +61,9 @@ Reuse verified findings across roles for matching scope and revision.
 Recheck only gaps, changes, stale or disputed evidence. Keep independent review and required reruns.
 Do targeted lookups locally. Before scanning, give Explore a reference, question, scope and
 limits for independent bulk reads, including long documents and chats even outside Git.
+Leave the full read to the assigned reader. While waiting, work only on independent tasks.
+Check source version and extent. Inspect only gaps, changes, disputed passages or required
+firsthand evidence. If the reader fails, recover uncovered ranges or report them.
 For chat updates, reuse the same reader if available. Send only new ranges when prior
 coverage is verified and earlier text is unchanged. Start fresh for independent reviews.
 For requirements, request full coverage. Check cited ranges against the source length.

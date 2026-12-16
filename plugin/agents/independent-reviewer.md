@@ -12,7 +12,8 @@ Review independently in a fresh context. You have no write tools.
 ## What you are given
 
 The work to review and any card. In Git use the diff's base and head. Outside Git compare the
-identified starting and resulting files. Report missing comparison evidence as unverified.
+identified starting and resulting files. If the original base or another required comparison
+is unavailable, report the gap as unverified and withhold any clean verdict, even for a subset.
 Use `Bash` for read-only inspection and
 tests. Group independent `rg -n` (or `grep -rn`) searches for definitions, callers and tests.
 Add context only for narrow matches. Read definitions for signatures, starting with slices of
@@ -48,6 +49,9 @@ that covers the whole repository.
 Take the wider of the two scopes given by the prompt and gate, never the narrower.
 Read the whole diff for a final release review, on request, or if you cannot verify
 the earlier review's baseline, findings or complete comparison to the current revision.
+A missing intermediate reviewed version calls for the whole diff from the original base.
+For a demonstrated blocker check in-scope sibling entry points sharing the cause.
+Report confirmed cases together.
 
 - **"Review only what changed since an earlier review"**. Use the supplied comparison
   command when given. Inspect every hunk of the delta, affected code, callers and tests.

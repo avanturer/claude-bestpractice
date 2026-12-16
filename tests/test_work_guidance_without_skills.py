@@ -24,6 +24,27 @@ class TestWorkGuidance(AgentCase):
         self.assertIn("pending ids", policy)
         self.assertIn("project scripts", policy)
 
+        with self.subTest(rule="one full read"):
+            self.assertIn("leave the full read to the assigned reader", policy)
+            self.assertIn("while waiting", policy)
+            self.assertRegex(policy, r"inspect only gaps[^.]*changes[^.]*disputed[^.]*required")
+            self.assertIn("if the reader fails", policy)
+        with self.subTest(rule="verify every edit before dependent work"):
+            self.assertIn("successful read of each changed path", policy)
+            self.assertIn("match the exact expected edits in place", policy)
+            self.assertIn("confirmed deletion", policy)
+            self.assertIn("length alone", policy)
+            self.assertRegex(policy, r"scripts must branch on [^.]*proof")
+            self.assertIn("missing exit codes", policy)
+            self.assertIn("incomplete or pending", policy)
+            self.assertIn("before dependent checks", policy)
+        with self.subTest(rule="retain the comparison and cover recurring failures"):
+            self.assertRegex(policy, r"before editing[^.]*retrievable")
+            self.assertRegex(policy, r"before rework[^.]*reviewed[^.]*findings")
+            self.assertRegex(policy, r"recurring blocker[^.]*regression[^.]*entry points")
+            self.assertIn("outside git or for uncommitted changes", policy)
+            self.assertIn("before re-review", policy)
+
     def test_lead_needs_no_skill_on_either_host(self) -> None:
         self.assert_decision_boundaries(split(STYLE.read_text(encoding="utf-8"))[1])
         for source in ("startup", "resume", "compact"):
