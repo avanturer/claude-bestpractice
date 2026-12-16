@@ -367,7 +367,7 @@ class TestEveryAgentIsToldHowToDelegate(KnowledgeCase):
         from helpers import gate_module
 
         line = gate_module("subagent-brief").DELEGATION
-        for words in ("cannot answer by reading", "one agent per stream of work",
+        for words in ("targeted lookups", "one agent per stream of work",
                       "vibecode-bestway:implementer", "Explore"):
             self.assertIn(words, line)
         self.assertNotIn("\n", line)
