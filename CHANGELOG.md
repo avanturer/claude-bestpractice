@@ -2,8 +2,8 @@
 
 ## v4.6.8
 
-- Keep the latest review findings and request the whole diff if Git cannot compare
-  revisions. Preserve the original base and test recurring failures across related paths.
+- Keep the original and reviewed versions available for comparison, including outside
+  Git. Check recurring failures across affected entry points before the next review.
 - Leave a delegated read to one reader. Verify the exact changes on every affected path
   before chaining checks after an edit with no success signal.
 

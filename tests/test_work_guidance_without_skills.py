@@ -30,7 +30,8 @@ class TestWorkGuidance(AgentCase):
             self.assertRegex(policy, r"inspect only gaps[^.]*changes[^.]*disputed[^.]*required")
             self.assertIn("if the reader fails", policy)
         with self.subTest(rule="verify every edit before dependent work"):
-            self.assertRegex(policy, r"each changed path[^.]*exact expected")
+            self.assertIn("successful read of each changed path", policy)
+            self.assertIn("match the exact expected edits in place", policy)
             self.assertIn("confirmed deletion", policy)
             self.assertIn("length alone", policy)
             self.assertRegex(policy, r"scripts must branch on [^.]*proof")
@@ -41,6 +42,7 @@ class TestWorkGuidance(AgentCase):
             self.assertRegex(policy, r"before editing[^.]*retrievable")
             self.assertRegex(policy, r"before rework[^.]*reviewed[^.]*findings")
             self.assertRegex(policy, r"recurring blocker[^.]*regression[^.]*entry points")
+            self.assertIn("outside git or for uncommitted changes", policy)
             self.assertIn("before re-review", policy)
 
     def test_lead_needs_no_skill_on_either_host(self) -> None:

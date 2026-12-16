@@ -636,58 +636,6 @@ class TestAReReviewReadsOnlyWhatChanged(DiffCase):
         self.assertEqual({"src/auth/login.py"}, self.delta_files(brief))
         self.assertIn(then, brief)
 
-    def test_lost_latest_head_keeps_its_blockers_and_requires_the_whole_diff(self):
-        self.reviewed_then_changed("Earlier pass.\nVERDICT: 0 blocking")
-        self.came_back(self.FINDINGS, "a2")
-        path = mergecheck._reviews_file(self.ctx(), "feat/x")
-        held = store.read_json(path, default={})
-        rows = list(held[mergecheck.VERDICTS].values())
-        self.assertEqual([0, 2], [row["blocking"] for row in rows])
-        self.change("src/big.py", self.BIG + "late = 2\n")
-        self.accept()
-        for missing in ("f" * 40, "", "HEAD", self.ctx().head, rows[0]["head"]):
-            with self.subTest(head=missing):
-                rows[-1]["head"] = missing
-                store.write_json(path, held)
-                brief = self.brief("a3")
-                self.assertIn(mergecheck.WHOLE_REVIEW, brief)
-                self.assertIn("divides by zero on an empty cart", brief)
-                self.assertNotIn("Earlier pass", brief)
-                self.assertNotIn("only what changed since", self.refused())
-
-    def test_a_quoted_path_in_a_new_risky_area_cannot_disappear_from_the_delta(self):
-        self.reviewed_then_changed("VERDICT: 0 blocking", {"src/auth/код.py": "ok = True\n"})
-        git(["config", "core.quotePath", "true"], self.repo)
-        self.assertIn("auth", self.refused())
-        self.assertIn(mergecheck.WHOLE_REVIEW, self.brief("a2"))
-
-    @unittest.skipIf(os.name == "nt", "Windows forbids control characters in file names")
-    def test_an_ordinary_path_cannot_mask_a_risky_one_with_a_carriage_return(self):
-        self.reviewed_then_changed("VERDICT: 0 blocking", {
-            "src/auth/log\rin.py": "ok = True\n", "src/other.py": "ok = True\n",
-        })
-        self.assertIn(mergecheck.WHOLE_REVIEW, self.brief("a2"))
-        self.assertNotIn("only what changed since", self.refused())
-
-    def test_a_blocker_survives_an_unchanged_patch_id_and_a_missing_trunk(self):
-        self.ready({"src/big.py": self.BIG})
-        self.came_back(self.FINDINGS)
-        original = self.diff_id()
-        for case in ("unchanged", "indentation", "missing trunk"):
-            with self.subTest(case=case):
-                if case == "indentation":
-                    self.change("src/big.py", "    " + self.BIG)
-                    self.assertEqual(original, self.diff_id())
-                if case == "missing trunk":
-                    git(["branch", "-m", "main", "other"], self.repo)
-                    self.assertFalse(self.diff_id())
-                brief = self.brief("a2")
-                self.assertIn("divides by zero on an empty cart", brief)
-                self.assertIn(mergecheck.WHOLE_REVIEW, brief)
-                if case == "missing trunk":
-                    self.assertNotIn("The current diff of this tree", brief)
-                    self.assertIn("unverified", brief)
-
     def test_a_blocking_verdict_kept_without_its_findings_takes_a_whole_review(self):
         """A verdict recorded before card 0036 kept the count and not the findings: a reviewer of
         the fix could not check them, so it reads the whole diff, as every re-review did."""

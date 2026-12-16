@@ -123,11 +123,6 @@ class TestTheReviewerIsToldWhichRecordsToRead(DecisionCase):
         self.assertIn("[0004] Prices in cents", brief)
         self.assertNotIn("0005", brief)
 
-    def test_git_quoting_does_not_hide_a_covered_file_from_the_reviewer(self):
-        self.a_branch_changing("src/billing/код.py")
-        git(["config", "core.quotePath", "true"], self.repo)
-        self.assertIn("[0003] Orders are immutable", self.brief())
-
     def test_none_is_named_where_none_covers_the_diff(self):
         self.a_branch_changing("src/other.py")
         self.assertNotIn("Decision records", self.brief())

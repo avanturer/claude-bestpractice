@@ -758,8 +758,8 @@ affected callers and tests, and outstanding findings. An unverified baseline, a 
 requiring full review or an explicit request calls for the whole diff.
 Keep the original base and each version awaiting fixes available by commit ID or permitted
 local snapshots of affected files. Record absent paths and keep secrets out of copies.
-If the intermediate commit disappears, the review brief keeps its findings and requests
-the whole diff. Without the required original comparison the reviewer cannot clear the work.
+If the previous version is missing, pass the findings and review the whole change from
+the original base. Without that comparison the reviewer cannot clear the work.
 For recurring failures, test the common cause across affected entry points before re-review.
 Explicit solo requests skip agents. Mandatory gates still apply.
 
