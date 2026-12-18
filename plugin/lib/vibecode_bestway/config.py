@@ -31,8 +31,8 @@ CONFIG_NAME = "config.json"
 # Ordered by specificity: the first runner whose marker file exists wins.
 _TEST_RUNNERS: list[tuple[str, str, list[str]]] = [
     ("pytest.ini", "pytest", ["python3", "-m", "pytest", "-q"]),
-    ("pyproject.toml", "pytest", ["python3", "-m", "pytest", "-q"]),
-    ("tox.ini", "pytest", ["python3", "-m", "pytest", "-q"]),
+    ("pyproject.toml", "python", []),
+    ("tox.ini", "python", []),
     ("Cargo.toml", "cargo", ["cargo", "test", "--quiet"]),
     ("go.mod", "go", ["go", "test", "./..."]),
     ("package.json", "npm", ["npm", "test", "--silent"]),
@@ -171,14 +171,43 @@ def detect_test_command(root: Path) -> list[str]:
             continue
         if runner == "npm" and not _npm_has_test(root):
             continue
-        if runner == "pytest" and marker == "pyproject.toml" and not _has_tests(root):
-            continue
+        if runner == "python":
+            if marker == "pyproject.toml" and not _has_tests(root):
+                continue
+            return _python_tests(root)
         if runner == "make" and not _make_has_test(root):
             continue
         return _in_its_environment(root, list(command))
-    if _has_tests(root):
-        return _in_its_environment(root, ["python3", "-m", "pytest", "-q"])
-    return []
+    return _python_tests(root) if _has_tests(root) else []
+
+
+def _pytest_project(root: Path) -> bool:
+    # Do not switch a configured pytest suite to a narrower discovery rule,
+    # even if all the cases we see today happen to subclass TestCase.
+    from .testcount import MAX_BYTES
+
+    for name in ("pytest.ini", ".pytest.ini", "pytest.toml", ".pytest.toml", "conftest.py"):
+        if hostos.is_file(root / name):
+            return True
+    for name in ("pyproject.toml", "setup.cfg", "tox.ini", "requirements.txt", "requirements-dev.txt"):
+        if not hostos.is_file(root / name):
+            continue
+        try:
+            with (root / name).open("rb") as stream:
+                data = stream.read(MAX_BYTES + 1)
+        except OSError:
+            return True
+        if len(data) > MAX_BYTES or re.search(rb"\bpytest\b", re.sub(rb"#[^\n]*", b"", data), re.I):
+            return True
+    return False
+
+
+def _python_tests(root: Path) -> list[str]:
+    from . import testcount
+
+    discovery = None if _pytest_project(root) else testcount.unittest_discovery(root)
+    args = ["pytest", "-q"] if discovery is None else ["unittest", "discover", *discovery]
+    return _in_its_environment(root, ["python3", "-m", *args])
 
 
 # A uv project's tests run in its own environment, which `python3` is not: `backend/` with a

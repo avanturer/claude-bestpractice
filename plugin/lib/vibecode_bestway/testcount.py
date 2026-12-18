@@ -32,6 +32,7 @@ executing a repository's code to count its tests would be a far worse trade.
 
 from __future__ import annotations
 
+import ast
 import configparser
 import fnmatch
 import os
@@ -211,6 +212,91 @@ def files(root: Path, suffix: str = "", skip: list[str] | None = None) -> list[P
 
 
 _ALL_SUFFIXES = {suffix for suffixes, _ in _PATTERNS for suffix in suffixes}
+
+
+_CASES = {"TestCase", "IsolatedAsyncioTestCase"}
+
+
+def _case_bases(module: ast.Module) -> set[str]:
+    names = set()
+    for node in module.body:
+        if isinstance(node, ast.Import):
+            for alias in node.names:
+                if alias.name == "unittest":
+                    prefix = alias.asname or "unittest"
+                    names.add(f"{prefix}.TestCase")
+                    names.add(f"{prefix}.IsolatedAsyncioTestCase")
+        elif isinstance(node, ast.ImportFrom) and node.module == "unittest":
+            names.update(alias.asname or alias.name for alias in node.names if alias.name in _CASES)
+    return names
+
+
+def _only_cases(source: str, count: int) -> bool:
+    """Every declaration must be a method on a discoverable unittest class."""
+    if "unittest" not in source or re.search(r"(?m)^\s*(?:from|import)\s+pytest\b", source):
+        return False
+    module = ast.parse(source)
+    bases = _case_bases(module)
+    methods = 0
+    for node in module.body:
+        if not isinstance(node, ast.ClassDef):
+            continue
+        if not any(ast.unparse(base) in bases for base in node.bases):
+            continue
+        methods += sum(isinstance(item, (ast.FunctionDef, ast.AsyncFunctionDef))
+                       and item.name.startswith("test") for item in node.body)
+    return methods == count
+
+
+def _discovery_root(root: Path, path: Path) -> str | None:
+    if "unittest" not in runners_of(path.relative_to(root).as_posix(), root):
+        return None
+    directory = path.parent
+    while directory != root:
+        if not hostos.is_file(directory / "__init__.py"):
+            if directory.parent == root and directory.name in ("test", "tests"):
+                return directory.name
+            return None
+        directory = directory.parent
+    return ""
+
+
+def _case_file(path: Path) -> str:
+    if path.name == "conftest.py" or path.is_symlink():
+        raise ValueError("Cannot assume unittest discovery")
+    with path.open("rb") as stream:
+        data = stream.read(MAX_BYTES + 1)
+    if len(data) > MAX_BYTES:
+        raise ValueError("Test source exceeds the scan limit")
+    return data.decode("utf-8-sig")
+
+
+def unittest_discovery(root: Path) -> list[str] | None:
+    """Arguments for one stdlib run covering every Python test, or None if uncertain."""
+    starts = set()
+    # Configuration is loaded by tool hooks too. Bound the total parsed text.
+    remaining = 4_000_000
+    try:
+        for index, path in enumerate(_test_files(root, (), {".py"}), 1):
+            if index == MAX_FILES:
+                return None
+            source = _case_file(path)
+            remaining -= len(source)
+            if remaining < 0:
+                return None
+            count = count_in_text(source, ".py")
+            if count:
+                if not _only_cases(source, count):
+                    return None
+                starts.add(_discovery_root(root, path))
+    except (OSError, ValueError, SyntaxError, RecursionError):
+        return None
+    if len(starts) != 1:
+        return None
+    start = starts.pop()
+    if start is None:
+        return None
+    return ["-s", start] if start else []
 
 
 def shortfall(declared: int, executed: int) -> float:

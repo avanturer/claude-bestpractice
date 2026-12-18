@@ -2,6 +2,10 @@
 
 ## v4.6.9
 
+- A Python project using only unittest was assigned pytest, which was missing.
+  Bestway now detects standard TestCase suites that one discovery run can cover,
+  including a tests directory without an __init__.py. Mixed suites keep pytest.
+
 - A WSL checkout lost access to preferences when its device number changed.
   On filesystems that provide a stable ID, Bestway now records it alongside
   the verified main directory so a later device change preserves access.

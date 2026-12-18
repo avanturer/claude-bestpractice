@@ -1256,9 +1256,8 @@ class TestAStaleHookIsBroughtUpToDate(RepoCase):
 class TestAModuleTheRunnerCannotImportIsAMissingRunner(CICase):
     """A stdlib-unittest project and a python3 with no pytest in it.
 
-    Detection names `python3 -m pytest -q` for any `test_*.py`, and the hook checked only
-    that `python3` exists. So a green suite could not be pushed: every push was refused on
-    "No module named pytest", and recorded as a FAILED run of a suite that never started.
+    A pure unittest suite works here. A mixed suite still needs pytest, and an
+    unavailable runner must never be recorded as a failed test run.
     """
 
     def setUp(self) -> None:
@@ -1278,9 +1277,24 @@ class TestAModuleTheRunnerCannotImportIsAMissingRunner(CICase):
         return subprocess.run(["git", "push", "origin", "main"], cwd=str(self.repo),
                               capture_output=True, text=True, timeout=180, env=self.env)
 
+    def test_the_stdlib_suite_itself_decides_the_push(self):
+        from vibecode_bestway import ci
+
+        ci.install(self.ctx())
+        passed = self.push()
+        self.assertEqual(passed.returncode, 0, passed.stderr)
+        self.write("tests/test_red.py", "import unittest\nclass Red(unittest.TestCase):\n"
+                                        "    def test_red(self): self.fail('real stdlib failure')\n")
+        self.commit("make the suite fail")
+        refused = self.push()
+        self.assertNotEqual(refused.returncode, 0)
+        self.assertIn("real stdlib failure", refused.stderr)
+
     def test_it_is_refused_as_a_runner_that_is_missing(self):
         from vibecode_bestway import ci, evidence
 
+        self.write("tests/test_plain.py", "def test_plain(): pass\n")
+        self.commit("also needs pytest")
         ci.install(self.ctx())
         pushed = self.push()
         self.assertNotEqual(0, pushed.returncode)
