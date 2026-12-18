@@ -86,24 +86,59 @@ def _main_identity(root: Path) -> bytes:
     return f"{info.st_dev}:{info.st_ino}".encode()
 
 
+def _binding(file: Path, limit: int) -> bytes | None:
+    try:
+        mode = file.lstat().st_mode
+    except FileNotFoundError:
+        return None
+    if not stat.S_ISREG(mode):
+        return b""
+    with file.open("rb") as stream:
+        data = stream.read(limit + 1)
+    return data if len(data) <= limit else b""
+
+
 def _known_main(ctx: GitContext, root: Path) -> bool:
     marker = path(ctx).with_suffix(".main")
     expected = _main_identity(root)
-    try:
-        mode = marker.lstat().st_mode
-    except FileNotFoundError:
+    saved = _binding(marker, max(64, len(expected)))
+    # Device numbers can change after a WSL restart. Keep the original marker
+    # readable by older hosts. Bind the volume and directory to its exact bytes
+    # only while the original identity is still verifiable.
+    proof = marker.with_suffix(".volume")
+    inode = root.stat().st_ino
+    volume = getattr(os.statvfs(root), "f_fsid", 0) if hasattr(os, "statvfs") else 0
+    prefix = f"{volume}:{inode}:".encode()
+    existing = _binding(proof, len(prefix) + max(64, len(expected)))
+    if existing is not None:
+        return bool(volume and inode and saved and existing == prefix + saved)
+    if saved is None:
         if ctx.is_worktree or not config.enforcing(ctx)[0]:
             return False
-        # Git can also call the parent of a separate .git directory "main".
-        # A second claimant must never replace the first, even on racing starts.
-        fd = os.open(marker, os.O_CREAT | os.O_EXCL | os.O_WRONLY, 0o600)
-        with os.fdopen(fd, "wb") as stream:
-            stream.write(expected)
-        return True
-    if not stat.S_ISREG(mode):
+    elif saved != expected:
         return False
-    with marker.open("rb") as stream:
-        return stream.read(len(expected) + 1) == expected
+    elif not volume or not inode:
+        return True
+
+    # A separate Git directory may have more than one apparent main checkout.
+    # Publish complete records and never replace another claimant's binding.
+    try:
+        with store.file_lock(marker.with_suffix(".binding-lock")):
+            current = _binding(marker, max(64, len(expected)))
+            bound = _binding(proof, len(prefix) + len(expected))
+            if current is None and saved is None and bound is None:
+                store.atomic_write(marker, expected)
+            elif current != expected:
+                return False
+            if bound is not None:
+                return bool(volume and inode and bound == prefix + expected)
+            if volume and inode:
+                store.atomic_write(proof, prefix + expected)
+            return True
+    except store.LockTimeout:
+        return False
+    except PermissionError:
+        return saved == expected  # Read-only legacy checkout.
 
 
 def _main_protocol(ctx: GitContext) -> bytes | None:

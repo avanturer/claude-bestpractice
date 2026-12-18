@@ -84,6 +84,32 @@ class TestUnknownOwner(shared.RepoCase):
         self.call("set", "first", "0", body="first rule", cwd=old)
         self.assertIn("first rule", self.call("get", "first"))
 
+    def test_remount_keeps_verified_main_but_not_another_filesystem(self) -> None:
+        ctx = self.ctx()
+        if not hasattr(os, "statvfs") or not getattr(os.statvfs(self.repo), "f_fsid", 0):
+            self.skipTest("No filesystem identity")
+        marker = preferences.path(ctx).with_suffix(".main")
+        legacy = preferences._main_identity(self.repo)
+        marker.write_bytes(legacy)
+        self.call("set", "old", "0", "--pin", body="Keep this rule")
+        old = self.sibling()
+        moved = b"999999:" + str(self.repo.stat().st_ino).encode()
+        with mock.patch.object(preferences, "_main_identity", return_value=moved):
+            self.assertIn("Keep this rule", preferences.start(ctx))
+            self.assertTrue(preferences._known_main(ctx, self.repo))
+            self.assertFalse(preferences._known_main(ctx, old))
+        with mock.patch.object(os, "statvfs", return_value=mock.Mock(f_fsid=123456)):
+            self.assertIn("unavailable", preferences.start(ctx))
+        self.assertEqual(marker.read_bytes(), legacy)
+        self.assertIn("Keep this rule", self.start_as(True, old, "compact"))
+
+    def test_unverified_legacy_marker_never_trusts_inode_alone(self) -> None:
+        ctx = self.ctx()
+        marker = preferences.path(ctx).with_suffix(".main")
+        marker.write_bytes(f"999999:{self.repo.stat().st_ino}".encode())
+        self.assertIn("unavailable", preferences.start(ctx))
+        self.call("set", "old", "0", body="must fail", ok=False)
+
     def test_case_can_change_a_unit_or_path(self) -> None:
         self.call("set", "bits", "0", body="Limit 1 Mb")
         self.assertIn("bits", self.call("set", "bytes", "0", body="Limit 1 MB", ok=False))
