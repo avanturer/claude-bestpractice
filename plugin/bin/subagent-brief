@@ -17,6 +17,7 @@ Fails open: a subagent starting without a brief is worse than one that never sta
 from __future__ import annotations
 
 import os
+import shlex
 import sys
 from pathlib import Path
 
@@ -112,7 +113,11 @@ def _lead(event: hookio.HookEvent) -> str:
     if windows:
         lead += "\nPowerShell: list paths explicitly. Avoid Bash brace globs and input redirection."
     if event.agent_type in ("planner", "implementer", "independent-reviewer"):
-        if windows:
+        if sys.platform == "darwin":
+            folder = Path(__file__).resolve().parent
+            commands = [shlex.join([sys.executable, str(folder / name)]) for name in ("vbw", "vbw-plan")]
+            lead += f"\nRun role commands with this Python: `{commands[0]}`, `{commands[1]}`."
+        elif windows:
             lead += "\nUse these launchers for role commands: `vbw`, `vbw-plan`."
         else:
             lead += f"\nIf absent from PATH, run `vbw` and `vbw-plan` from `{Path(__file__).resolve().parent}`."
