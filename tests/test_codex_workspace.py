@@ -433,6 +433,19 @@ class TestWorkspace(CodexCase):
                         "--no-workspaces=false echo", "--color always"):
             self.assert_let_through(self.call(f"npx {options} npm --prefix linked publish"))
 
+    def test_browser_can_consume_a_delimiter_before_a_child_script(self):
+        self.bind()
+        self.repo = self.tmp
+        for word in ("-", "--", "---", "--yes"):
+            for call in ("-yc", "-c", "--call"):
+                with self.subTest(word=word, call=call):
+                    prefix = f"npx --no-browser {word} {call}"
+                    self.assert_refused(self.call(f"{prefix} 'npm --prefix linked publish'"), "separate")
+                    self.assert_let_through(self.call(f"{prefix} 'npm --prefix linked --version'"))
+                    self.assert_let_through(self.call(f"{prefix} 'npm --prefix private publish'"))
+        self.assert_let_through(self.call("npx -- -yc 'npm --prefix linked publish'"))
+        self.assert_let_through(self.call("npx --no-browser -- echo -yc 'npm --prefix linked publish'"))
+
     def test_explicit_target_is_guarded_across_cd_and_nested_shells(self):
         self.bind()
         self.repo = self.tmp

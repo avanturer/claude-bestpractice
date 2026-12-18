@@ -150,7 +150,8 @@ def _npx_literal(raw: str, key: str, word: str) -> bool:
         return False
     name = "yes" if key == "y" else key.removeprefix("no-")
     if name == "browser":
-        return not word.startswith("-")
+        # npm's string union excludes short options. Even "--" can be the string itself.
+        return bool(word) and not re.match(r"^-[^-]", word)
     return word in {"true", "false"} or word in _NPX_LITERALS.get(name, ())
 
 
