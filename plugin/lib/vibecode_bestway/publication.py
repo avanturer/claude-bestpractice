@@ -10,7 +10,7 @@ import secrets
 import time
 from pathlib import Path
 
-from . import founder, gitctx, gitpolicy, hookio, hostos, shellcmd, store, workspace
+from . import config, founder, gitctx, gitpolicy, hookio, hostos, shellcmd, store, workspace
 
 _TTL = 600
 _READS = {"view", "list", "diff", "status", "checks", "show", "get", "describe", "logs", "ls"}
@@ -224,7 +224,7 @@ def _program(argv: list[str]) -> list[str]:
     if name.startswith("python"):
         for i, word in enumerate(argv[1:], 1):
             if not word.startswith("-"):
-                return argv[i:] if shellcmd.program_name(word) == "vbw-ship" else argv
+                return argv[i:] if shellcmd.program_name(word) in ("vbw-ship", "vbw-report") else argv
     return argv
 
 
@@ -232,6 +232,8 @@ def _visible(argv: list[str]) -> bool:
     if gitpolicy.split_git(argv)[1] in ("push", "send-email", "send-pack", "request-pull"):
         return True
     program = shellcmd.program_name(argv[0])
+    if program in ("vbw-report", "vbw-report.cmd"):
+        return "send" in argv[1:]
     if program in ("vbw-ship", "vbw-ship.cmd"):
         return "--pr" in argv or "--p" in argv
     return _remote(program, argv[1:])
@@ -437,6 +439,8 @@ def _plain_cd(part: shellcmd.Command) -> bool:
 
 def _check_shell(event: hookio.HookEvent, argv: list[str], target: Path) -> None:
     line = str(event.tool_input.get("command", ""))
+    if argv and shellcmd.program_name(argv[0]) in ("vbw-report", "vbw-report.cmd"):
+        hookio.deny_tool("Defect reporting is off in a linked workspace.")
     if not _direct(line):
         hookio.deny_tool("Run publication as a separate direct command after all local changes.")
     if argv and shellcmd.program_name(argv[0]) in ("vbw-ship", "vbw-ship.cmd"):
@@ -480,11 +484,39 @@ def guard(event: hookio.HookEvent, promotes) -> bool:
     return True
 
 
+def _gitlab_merge(tool: str, argv: list[str]) -> bool:
+    if tool != "Bash":
+        return tool.endswith(("__merge_merge_request", "__gitlab_merge_merge_request"))
+    if not argv or shellcmd.program_name(argv[0]) != "glab":
+        return False
+    words = iter(argv[1:])
+    commands = []
+    for word in words:
+        if word in ("-R", "--repo", "--hostname"):
+            next(words, None)
+        elif not word.startswith("-"):
+            commands.append(word)
+            if len(commands) == 2:
+                break
+    return commands in (["mr", "merge"], ["merge-request", "merge"])
+
+
+def _merge_consent(event: hookio.HookEvent, target: Path) -> None:
+    if not hookio.common_dir_of(str(target)):
+        hookio.deny_tool("Run a GitLab merge in the target checkout with +merge and +publish.")
+    ctx = gitctx.resolve(target)
+    if not founder.awaited(ctx, config.APPROVE_MERGE, event.session_id, event.transcript_path):
+        hookio.deny_tool("GitLab merge needs +merge in this chat before a fresh +publish approval.")
+    config.spend_word(ctx, config.APPROVE_MERGE, founder.chat_of(ctx, event.session_id))
+
+
 def _confirm(event: hookio.HookEvent, root: Path, argv: list[str], target: Path) -> None:
     code = _claim(event, _action(event, root, target))
     if code:
         hookio.deny_tool("Stop. Show the user the exact action, target, visible content, revision, "
                          "checks and risks. Only their separate reply approves this call once "
                          f"within ten minutes: +publish {code}")
+    if _gitlab_merge(event.tool_name, argv):
+        _merge_consent(event, target)
     if gitpolicy.split_git(argv)[1] == "push" and not hookio.common_dir_of(str(target)):
         hookio.deny_tool("No verified checkout. Use git -C with an explicit repository path.")

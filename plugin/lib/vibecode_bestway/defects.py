@@ -241,10 +241,13 @@ def record(ctx: GitContext | None, gate: str, exc: BaseException) -> None:
     a reporter that throws while reporting turns one defect into two.
     """
     try:
+        chosen = mode(ctx)
+        if chosen == OFF:
+            return
         error = sanitize(f"{type(exc).__name__}: {exc}")
         where = _origin(exc)
         _file(ctx, signature(gate, error.split(":")[0], where), gate, error, where)
-        if mode(ctx) == AUTO:
+        if chosen == AUTO:
             send_soon(ctx)
     except Exception:  # noqa: BLE001 - a reporter that throws makes one defect into two
         return
@@ -354,8 +357,15 @@ def mode(ctx: GitContext | None) -> str:
     not name the code that ran, and a dev tree's gate, run by a reviewer probing it, filed a
     public issue under one (#437). Held there, the founder can still `send` by hand.
     """
-    from . import config
+    from . import config, workspace
 
+    # A linked folder can contain non-Git work. Even a local capture there would
+    # enter the machine queue, which an unrelated checkout can send later.
+    try:
+        if workspace.find(str(ctx.worktree_root if ctx else Path.cwd())):
+            return OFF
+    except (OSError, ValueError):
+        return OFF
     if ctx is not None and config.is_set(ctx, "report_defects"):
         chosen = config.load(ctx).report_defects
     else:
