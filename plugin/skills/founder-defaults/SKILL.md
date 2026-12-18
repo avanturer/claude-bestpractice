@@ -107,6 +107,9 @@ current diff or the founder's informed `+merge`. A new commit alone cannot clear
 - **Who writes what** **[advisory]**. Define the outcome, constraints and acceptance criteria.
   Choose the owner before deep reads. Keep one owner across modules and fixes.
   With one active outcome, implement through commit in your isolated tree by default.
+  Before splitting, name the files and checks for each writer, including the lead.
+  Keep shared files and exclusive runs with one owner, even across trees and rounds.
+  Reuse that owner for follow-ups. Wait for handoff before editing their files.
   A backlog, a long chat or a large project alone never requires a separate implementer.
   When coordinating other outcomes, preserving unrelated work or required by the user or
   project to delegate, assign one isolated implementer per result. Send the outcome,
