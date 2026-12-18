@@ -1294,6 +1294,17 @@ class TestAModuleTheRunnerCannotImportIsAMissingRunner(CICase):
         self.write("shared.py", "def check(): assert False\n")
         self.assert_mixed_refused("from shared import check\ntest_a, test_b = check, check\n")
 
+    def test_fixture_in_a_test_helper_still_requires_pytest(self):
+        self.assert_fixture_refused("tests/fixtures.py", "fixtures")
+
+    def test_fixture_in_a_project_module_still_requires_pytest(self):
+        self.assert_fixture_refused("shared.py", "shared")
+
+    def assert_fixture_refused(self, path: str, module: str):
+        self.write(path, "import pytest\n@pytest.fixture(autouse=True)\n"
+                         "def check_db(): assert False\n")
+        self.assert_mixed_refused(f"from {module} import check_db\n")
+
     def test_pytest_plugin_can_do_extra_work(self):
         self.write("shared.py", "import pytest\n@pytest.fixture(autouse=True)\n"
                                 "def setup(): raise RuntimeError()\n")

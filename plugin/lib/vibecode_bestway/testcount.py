@@ -123,16 +123,21 @@ def _test_files(root: Path, skipped: tuple[str, ...], suffixes: set[str] | None 
     wanted = suffixes or _ALL_SUFFIXES
     patterns = _python_files(root)
     seen = 0
+    for path in _project_files(root):
+        if not _counts(path, root, wanted, skipped, patterns):
+            continue
+        if seen >= MAX_FILES:
+            return
+        seen += 1
+        yield path
+
+
+def _project_files(root: Path):
     for current, dirs, files in os.walk(root):
         here = Path(current)
         dirs[:] = sorted(name for name in dirs if not _pruned(here, name))
-        for path in (here / name for name in sorted(files)):
-            if not _counts(path, root, wanted, skipped, patterns):
-                continue
-            if seen >= MAX_FILES:
-                return
-            seen += 1
-            yield path
+        for name in sorted(files):
+            yield here / name
 
 
 def _counts(path: Path, root: Path, wanted: set[str], skipped: tuple[str, ...],
@@ -358,14 +363,20 @@ def _case_file(path: Path) -> str:
 def _case_sources(root: Path):
     # Configuration is loaded by tool hooks too. Bound the total parsed text.
     remaining = 4_000_000
-    for index, path in enumerate(_test_files(root, (), {".py"}), 1):
+    sources = (path for path in _project_files(root) if path.suffix == ".py" and hostos.is_file(path))
+    for index, path in enumerate(sources, 1):
         source = _case_file(path)
         remaining -= len(source)
         if index == MAX_FILES or remaining < 0:
             raise ValueError("Incomplete test scan")
-        count = count_in_text(source, ".py")
-        if count or _pytest(path.relative_to(root).as_posix(), path.name, _PYTEST_DEFAULT):
+        # A TestCase can import an autouse fixture from any local module.
+        # Inspect the import, without importing the module or counting its helpers.
+        rel = path.relative_to(root).as_posix()
+        count = count_in_text(source, ".py") if _a_test(rel, _PYTEST_DEFAULT, True) else 0
+        if count or _pytest(rel, path.name, _PYTEST_DEFAULT):
             yield path, source, count
+        elif "pytest" in source:
+            _test_module(source)
 
 
 def unittest_discovery(root: Path) -> list[str] | None:
