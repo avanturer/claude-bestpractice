@@ -154,15 +154,7 @@ def _shipped() -> tuple[dict, dict[str, bytes]] | str:
     """The hooks template and the launcher files of this copy, or why they could not be read."""
     try:
         template = json.loads(TEMPLATE.read_text(encoding="utf-8"))
-        launchers = {path.name: path.read_bytes() for path in LAUNCHERS}
-        # Finder's PATH can select an older Python than the one the user installed with.
-        if sys.platform == "darwin":
-            python = os.fsencode(sys.executable)
-            if not python.startswith(b"/") or len(python) > 250 or re.search(rb"\s", python):
-                return "install with a stable absolute Python path without whitespace on macOS"
-            name = codextrust.LAUNCHER
-            launchers[name] = b"#!" + python + b"\n" + launchers[name].partition(b"\n")[2]
-        return template, launchers
+        return template, {path.name: path.read_bytes() for path in LAUNCHERS}
     except (OSError, ValueError) as exc:
         return f"{type(exc).__name__}: {exc}"
 
@@ -254,6 +246,12 @@ def write_user_hooks(home: Path | None, shipped: tuple[dict, dict[str, bytes]] |
 
 def _write_launchers(home: Path | None, launchers: dict[str, bytes]) -> None:
     for name, content in launchers.items():
+        # Finder's PATH can select an older Python. Pin on both install and cache refresh.
+        if sys.platform == "darwin" and name == codextrust.LAUNCHER:
+            python = os.fsencode(sys.executable)
+            if not python.startswith(b"/") or len(python) > 250 or re.search(rb"\s", python):
+                raise OSError("install with a stable absolute Python path without whitespace on macOS")
+            content = b"#!" + python + b"\n" + content.partition(b"\n")[2]
         there = data_dir(home) / name
         with contextlib.suppress(OSError):
             if there.read_bytes() == content:

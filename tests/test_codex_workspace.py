@@ -114,6 +114,24 @@ class TestWorkspace(CodexCase):
                 self.challenge("hello", tool)
         self.assert_refused(self.call("git push", agent_id="assistant"), "main chat")
 
+    def test_a_link_to_codex_home_does_not_change_which_paths_are_protected(self):
+        from vibecode_bestway import workspace
+
+        real = self.tmp / "real-codex"
+        real.mkdir()
+        alias = self.tmp / "alias"
+        try:
+            alias.symlink_to(real, target_is_directory=True)
+        except OSError:
+            self.skipTest("Links unavailable")
+        with mock.patch.dict(os.environ, {"CODEX_HOME": str(alias)}):
+            path = workspace.registry()
+            self.assert_refused(self.patch(f"*** Add File: {path.resolve()}", "+fake"), "workspace settings")
+            self.bind()
+            self.challenge("glab mr approve 2")
+            pending, = (path.parent / "publish").glob("*.json")
+            self.assert_refused(self.patch(f"*** Add File: {pending}", "+fake"), "workspace settings")
+
     def test_expiry_cancellation_and_writes_to_the_grant(self):
         from vibecode_bestway import workspace
 
@@ -200,6 +218,26 @@ class TestWorkspace(CodexCase):
             self.bind(ok=False)
         self.assertNotIn(str(self.rules), self.start_context(self.repo))
 
+    def test_workspace_controls_through_normal_shell_variables(self):
+        for command in ('vbw="/tools/bin/vbw"\npython3 "$vbw" profile full --workspace "/work"',
+                        'python3 "$vbw" profile --workspace "/work" full'):
+            self.assert_refused(self.call(command), "terminal")
+        name = "plugins/data/vibecode-bestway-vibecode-bestway/workspaces.txt"
+        for var in ("$CODEX_HOME", "${CODEX_HOME}"):
+            self.assert_refused(self.call(f'echo test > "{var}/{name}"'), "workspace settings")
+
+    def test_cd_scope_is_preserved_through_grouping_and_production_commands(self):
+        self.bind()
+        self.repo = self.tmp
+        for line in ("cd linked && bash -c 'git push origin feature' ; cd ..",
+                     "cd linked && (cd ../private) && git push origin feature",
+                     "cd linked || git push origin feature", "env -C linked git push origin feature",
+                     "cd linked && (git push origin feature)"):
+            with self.subTest(line=line):
+                self.assert_refused(self.call(line), "separate")
+        self.challenge("cd linked && vercel --prod")
+        self.assert_let_through(self.call("cd private && gh pr list"))
+
     def test_explicit_target_is_guarded_across_cd_and_nested_shells(self):
         self.bind()
         self.repo = self.tmp
@@ -227,6 +265,18 @@ class TestWorkspace(CodexCase):
                               capture_output=True, text=True, timeout=30)
         self.assertEqual(proc.returncode, 1, proc.stderr)
         self.assertEqual(proc.stderr, "")
+        home = codexinstall.codex_home()
+        cache = home / "plugins/cache/vibecode-bestway/vibecode-bestway/4.7.1/codex"
+        (cache / "agents").mkdir(parents=True)
+        (cache / "agents/test.toml").write_text("# test")
+        for path in codexinstall.LAUNCHERS:
+            (cache / path.name).write_bytes(path.read_bytes() + b"\n# updated\n")
+        with mock.patch.object(sys, "platform", "darwin"):
+            state = codexinstall._sync_cache(None, {"version": "4.7.1"}, {"version": "4.7.0"})
+        self.assertTrue(state["ok"])
+        text = codexinstall.launcher().read_bytes()
+        self.assertTrue(text.startswith(b"#!" + os.fsencode(sys.executable) + b"\n"))
+        self.assertTrue(text.endswith(b"# updated\n"))
 
     def test_explicit_parent_follows_the_clone_and_survives_compaction(self):
         self.assertNotIn(str(self.rules), self.start_context(self.repo))
@@ -235,7 +285,7 @@ class TestWorkspace(CodexCase):
                              (self.other, "compact"), (self.other, "startup")):
             with self.subTest(root=root, source=source):
                 text = self.start_context(root, source)
-                self.assertIn(str(self.rules), text)
+                self.assertIn(str(self.rules.resolve()), text)
                 self.assertNotIn("DO-NOT-INLINE", text)
                 self.assertIn("Read the workspace", text)
         self.assertNotIn(str(self.rules), self.start_context(make_repo(self.tmp, name="sibling")))

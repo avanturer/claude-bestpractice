@@ -115,11 +115,11 @@ def _commands(line: str):
 def binding(line: str) -> bool:
     if "--workspace" not in line:
         return False
-    return any("profile" in argv and any(shellcmd.program_name(w) in ("vbw", "vbw.cmd") for w in argv)
-               and any(w.split("=")[0] == "--workspace" for w in argv) for argv in _commands(line))
+    return any("profile" in argv and any(w.split("=")[0] == "--workspace" for w in argv)
+               for argv in _commands(line))
 
 
-def _targets(line: str, cwd: Path):
+def _targets(line: str, cwd: Path, promotes, places: set[Path]):
     """Include nested targets in the scope check, even when the command must be split."""
     here = cwd
     for part in _commands(line):
@@ -127,10 +127,13 @@ def _targets(line: str, cwd: Path):
             named = [word for word in part[1:] if not word.startswith("-")]
             if len(named) == 1:
                 here = hostos.resolve(here / Path(named[0]).expanduser())
+                places.add(here)
             continue
         argv = _program(part)
-        if _visible(argv):
-            yield argv, hostos.resolve(here.joinpath(*gitpolicy.split_git(argv)[0]))
+        if _visible(argv) or promotes(argv):
+            target = hostos.resolve(here.joinpath(*gitpolicy.split_git(argv)[0]))
+            places.add(target)
+            yield argv, target
 
 
 def _action(event: hookio.HookEvent, root: Path, target: Path) -> str:
@@ -143,20 +146,39 @@ def _action(event: hookio.HookEvent, root: Path, target: Path) -> str:
     return hashlib.sha256(json.dumps(parts, sort_keys=True).encode()).hexdigest()
 
 
-def _external(event: hookio.HookEvent, promotes) -> list[tuple[list[str], Path]]:
+def _wrapper_dirs(line: str, cwd: Path):
+    for part in shellcmd.parse(line).commands:
+        words = part.argv()
+        if not words or shellcmd.program_name(words[0]) not in ("env", "sudo"):
+            continue
+        for i, word in enumerate(words):
+            if word in ("-C", "-D", "--chdir") and i + 1 < len(words):
+                yield hostos.resolve(cwd / words[i + 1])
+            elif word.startswith("--chdir="):
+                yield hostos.resolve(cwd / word.split("=", 1)[1])
+
+
+def _external(event: hookio.HookEvent, promotes, places: set[Path]) -> list[tuple[list[str], Path]]:
     cwd = Path(event.cwd)
     if event.tool_name != "Bash":
         name = event.tool_name.rsplit("__", 1)[-1]
         return [([], cwd)] if "__" in event.tool_name and _PUBLIC.fullmatch(name) else []
     line = str(event.tool_input.get("command", ""))
-    commands = list(_targets(line, cwd))
-    return commands or ([([], cwd)] if promotes(line, cwd) else [])
+    places.update(_wrapper_dirs(line, cwd))
+    return list(_targets(line, cwd, promotes, places))
+
+
+def _direct(line: str, cwd: Path) -> bool:
+    read = shellcmd.parse(line)
+    if not read.modelled or shellcmd.lines_inside(line) or any(_wrapper_dirs(line, cwd)):
+        return False
+    return all(part.joint == "&&" and part.tokens[:1] == ["cd"] and not any(w.expands for w in part.words)
+               for part in read.commands[:-1])
 
 
 def _check_shell(event: hookio.HookEvent, argv: list[str], target: Path) -> None:
     line = str(event.tool_input.get("command", ""))
-    segments = shellcmd.commands_in_any_shape(line)
-    if shellcmd.lines_inside(line) or any(part[0] != "cd" for part in segments[:-1]):
+    if not _direct(line, Path(event.cwd)):
         hookio.deny_tool("Run publication as a separate direct command after all local changes.")
     if argv and shellcmd.program_name(argv[0]) in ("vbw-ship", "vbw-ship.cmd"):
         hookio.deny_tool("Request a separate push and pull request. Never bundle both.")
@@ -185,11 +207,11 @@ def guard(event: hookio.HookEvent, promotes) -> bool:
     """Also run outside Git. PermissionRequest may defer to Codex, never spend or vouch."""
     if not hookio.codex() or not hostos.is_file(workspace.registry()):
         return False
-    commands = _external(event, promotes)
+    places = {Path(event.cwd)}
+    commands = _external(event, promotes, places)
     if not commands:
         return False
-    places = {event.cwd, *(str(target) for _, target in commands)}
-    roots = {root for place in places if (root := workspace.active(place))}
+    roots = {root for place in places if (root := workspace.active(str(place)))}
     if not roots:
         return False
     if event.event_name == "PermissionRequest":

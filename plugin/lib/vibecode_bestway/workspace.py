@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import re
 from pathlib import Path
 
 from . import codexinstall, hookio, hostos, store
@@ -10,6 +11,13 @@ from . import codexinstall, hookio, hostos, store
 
 def registry() -> Path:
     return codexinstall.data_dir() / "workspaces.txt"
+
+
+def expanded(line: str) -> str:
+    """Resolve the home prefixes for the shell write check without evaluating a shell."""
+    homes = {"HOME": str(Path.home()), "CODEX_HOME": str(codexinstall.codex_home())}
+    return re.sub(r"\$(?:\{(CODEX_HOME|HOME)\}|(CODEX_HOME|HOME)\b)|(?<!\S)~(?=/)",
+                  lambda m: homes[m[1] or m[2] or "HOME"], line)
 
 
 def _roots() -> set[Path]:

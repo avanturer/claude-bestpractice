@@ -2018,7 +2018,10 @@ def check_codex_user_hooks() -> list[Result]:
         results.append(Result(name.format("trusted"), False, str(exc)))
     launcher = codexinstall.launcher()
     try:
-        proc = subprocess.run([sys.executable, str(launcher), "--which"], capture_output=True, text=True,
+        command = [str(launcher), "--which"]
+        if sys.platform != "darwin":
+            command.insert(0, sys.executable)
+        proc = subprocess.run(command, capture_output=True, text=True,
                               timeout=60, check=False)
         reached, said = (proc.stdout.strip() if proc.returncode == 0 else ""), proc.stderr.strip()[-200:]
     except (OSError, subprocess.TimeoutExpired) as exc:
