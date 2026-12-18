@@ -247,6 +247,28 @@ class TestWorkspace(CodexCase):
         self.assert_let_through(self.call("cd private && glab mr approve 2"))
         self.assert_let_through(self.call("cd private && gh pr list"))
 
+    def test_nested_runners_and_same_named_folders_keep_their_own_directory(self):
+        self.bind()
+        self.repo = self.tmp
+        make_repo(self.tmp / "private", name="linked")
+        for line in ("if true; then bash -c 'git -C linked push origin HEAD'; fi",
+                     "cd private && { bash -c 'git -C ../linked push origin feature'; }",
+                     'env -C private echo "$(git -C linked push origin feature)"',
+                     "(cd private && git status) && git -C linked push origin feature",
+                     "cd private && env -C .. bash -c 'git -C linked push'"):
+            with self.subTest(line=line):
+                self.assert_refused(self.call(line), "separate")
+        for line in ("make -C linked deploy", "make --directory=linked deploy", "make -Clinked deploy"):
+            with self.subTest(line=line):
+                self.challenge(line)
+        for line in ("cd private && env -C linked glab mr approve 2",
+                     "cd private && git -C linked push origin HEAD && echo done",
+                     "cd private && (git -C linked push origin HEAD)",
+                     "(cd private) && git -C private/linked push origin HEAD",
+                     "cd private && make -C linked deploy"):
+            with self.subTest(line=line):
+                self.assert_let_through(self.call(line))
+
     def test_explicit_target_is_guarded_across_cd_and_nested_shells(self):
         self.bind()
         self.repo = self.tmp

@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import copy
 import hashlib
 import json
 import re
@@ -122,21 +123,40 @@ def binding(line: str) -> bool:
 def _wrapper_dirs(words: list[str]):
     """The directories env and sudo select for the program they start."""
     for i, word in enumerate(words):
-        if word in ("-C", "-D", "--chdir") and i + 1 < len(words):
+        if word in ("-C", "-D", "--chdir", "--directory", "--cwd", "--project") and i + 1 < len(words):
             yield words[i + 1]
-        elif word.startswith("--chdir="):
+        elif word.startswith(("--chdir=", "--directory=", "--cwd=", "--project=")):
             yield word.split("=", 1)[1]
         elif word.startswith("-C") and len(word) > 2:
             yield word[2:]
 
 
+def _normal(part: shellcmd.Command) -> shellcmd.Command:
+    """Give child shells and direct executables the same words, preserving the cached parse."""
+    start = 0
+    for word in part.words:
+        if word.quoted or word.value not in shellcmd._OPENING_WORDS:
+            break
+        start += 1
+    if not start:
+        return part
+    normalized = copy.copy(part)
+    normalized.words = part.words[start:]
+    return normalized
+
+
 def _invocation(part: shellcmd.Command) -> tuple[list[str], list[str]]:
     words = part.argv()
-    while words and words[0] in shellcmd._OPENING_WORDS:
-        words.pop(0)
     argv = shellcmd.unwrapped(words)
-    wrappers = words[:len(words) - len(argv)]
-    return (_program(argv) if argv else []), list(_wrapper_dirs(wrappers))
+    run = _program(argv) if argv else []
+    wrappers = words[:len(words) - len(run)]
+    return run, list(_wrapper_dirs(wrappers))
+
+
+def _directories(argv: list[str]) -> list[str]:
+    if shellcmd.program_name(argv[0]) in ("make", "just", "npm", "pnpm", "yarn", "uv", "cargo", "poetry"):
+        return list(_wrapper_dirs(argv[1:]))
+    return gitpolicy.split_git(argv)[0]
 
 
 def _moved(bases: set[Path], folders: list[str]) -> set[Path]:
@@ -156,26 +176,43 @@ def _after_cd(here: set[Path], argv: list[str], definite: bool) -> set[Path]:
     return here | {p for p in moved if hostos.is_dir(p)}
 
 
-def _targets(line: str, here: set[Path], promotes, places: set[Path], depth: int = 0):
-    """Descend at the invoking directory. A child shell cannot move its parent."""
-    if depth > shellcmd.MAX_DEPTH:
-        return
-    read = shellcmd.parse(line)
-    definite = _direct(line)
+def _steps(line: str, initial: set[Path], places: set[Path]):
+    """Give each subshell its own directory, and substitutions the directory before env runs."""
+    read = copy.copy(shellcmd.parse(line))
+    read.commands = [_normal(part) for part in read.commands]
+    locations = {0: initial}
     for i, part in enumerate(read.commands):
+        scope = part.scope
+        while scope not in locations:
+            scope = read.parents[scope]
+        here = locations.setdefault(part.scope, locations[scope])
+        places.update(here)
         argv, folders = _invocation(part)
         bases = _moved(here, folders)
-        places.update(bases)
-        for inner in shellcmd.lines_run_by(read, i):
-            yield from _targets(inner, bases, promotes, places, depth + 1)
+        nested = part.nested()
+        children = [(inner, here if inner in nested else bases) for inner in shellcmd.lines_run_by(read, i)]
+        yield argv, bases, children
         if argv[:1] in (["cd"], ["pushd"]):
-            here = _after_cd(here, argv, definite)
-            places.update(here)
-        elif argv and (_visible(argv) or promotes(argv)):
-            targets = _moved(bases, gitpolicy.split_git(argv)[0])
-            places.update(targets)
-            # Multiple possible locations only arise on indirect lines, refused before consent.
-            yield argv, next(iter(targets))
+            certain = part.joint == "&&" and (not i or read.commands[i - 1].joint != "||")
+            locations[part.scope] = _after_cd(here, argv, certain)
+
+
+def _targets(line: str, cwd: Path, promotes, places: set[Path]):
+    """A child's commands start at its call site and cannot move the parent."""
+    pending = [(line, {cwd})]
+    for _ in range(shellcmd.MAX_DEPTH + 1):
+        if not pending:
+            break
+        level, pending = pending, []
+        for script, initial in level:
+            for argv, bases, children in _steps(script, initial, places):
+                pending.extend(children)
+                places.update(bases)
+                if argv and (_visible(argv) or promotes(argv)):
+                    targets = _moved(bases, _directories(argv))
+                    places.update(targets)
+                    # Multiple possible locations only arise on indirect lines, refused before consent.
+                    yield argv, next(iter(targets))
 
 
 def _action(event: hookio.HookEvent, root: Path, target: Path) -> str:
@@ -194,12 +231,12 @@ def _external(event: hookio.HookEvent, promotes, places: set[Path]) -> list[tupl
         name = event.tool_name.rsplit("__", 1)[-1]
         return [([], cwd)] if "__" in event.tool_name and _PUBLIC.fullmatch(name) else []
     line = str(event.tool_input.get("command", ""))
-    return list(_targets(line, {cwd}, promotes, places))
+    return list(_targets(line, cwd, promotes, places))
 
 
 def _direct(line: str) -> bool:
     read = shellcmd.parse(line)
-    if not read.modelled or shellcmd.lines_inside(line):
+    if not read.modelled or shellcmd.lines_inside(line) or any(_normal(c) is not c for c in read.commands):
         return False
     if any(_invocation(part)[1] for part in read.commands):
         return False
