@@ -1290,6 +1290,20 @@ class TestAModuleTheRunnerCannotImportIsAMissingRunner(CICase):
         self.assertNotEqual(refused.returncode, 0)
         self.assertIn("real stdlib failure", refused.stderr)
 
+    def test_destructuring_can_export_pytest_tests(self):
+        self.write("shared.py", "def check(): assert False\n")
+        self.assert_mixed_refused("from shared import check\ntest_a, test_b = check, check\n")
+
+    def test_pytest_plugin_can_do_extra_work(self):
+        self.write("shared.py", "import pytest\n@pytest.fixture(autouse=True)\n"
+                                "def setup(): raise RuntimeError()\n")
+        self.assert_mixed_refused("pytest_plugins = ['shared']\n")
+
+    def test_mixin_without_local_test_methods_can_change_setup(self):
+        self.write("shared.py", "class Checks:\n    def setup_method(self): raise RuntimeError()\n"
+                                "    def test_feature(self): pass\n")
+        self.assert_mixed_refused("from shared import Checks\nclass FeatureTests(Checks, unittest.TestCase): pass\n")
+
     def test_foreign_mixin_can_change_collection_even_on_a_test_case(self):
         self.write("shared.py", "class Checks:\n    def setup_method(self): raise RuntimeError()\n")
         self.assert_mixed_refused("from shared import Checks\nclass TestFeature(Checks, unittest.TestCase):\n"

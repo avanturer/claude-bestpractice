@@ -235,7 +235,7 @@ def _case_bases(module: ast.Module) -> set[str]:
     return names
 
 
-_COLLECTION_HOOKS = {"load_tests", "setup_module", "teardown_module", "setup_class",
+_COLLECTION_HOOKS = {"load_tests", "pytest_plugins", "setup_module", "teardown_module", "setup_class",
                      "teardown_class", "setup_method", "teardown_method", "setup_function",
                      "teardown_function"}
 
@@ -244,6 +244,10 @@ def _binding_name(node: ast.AST) -> str:
     if isinstance(node, ast.alias):
         return node.asname or node.name
     if isinstance(node, ast.ClassDef):
+        # An unknown base can supply tests or setup hooks regardless of the
+        # subclass name and even when its own body is empty.
+        if node.bases or node.keywords:
+            raise ValueError("Unverified test class hierarchy")
         return node.name
     if isinstance(node, ast.Name) and isinstance(node.ctx, ast.Store):
         return node.id
@@ -251,10 +255,16 @@ def _binding_name(node: ast.AST) -> str:
 
 
 def _ordinary_data(node: ast.AST) -> bool:
-    if isinstance(node, (ast.Assign, ast.AnnAssign)):
-        return isinstance(node.value, (ast.Constant, ast.List, ast.Dict, ast.Set, ast.Tuple))
     if _stdlib_import(node):
         return all(alias.name != "*" and not alias.asname for alias in node.names)
+    if isinstance(node, ast.AnnAssign):
+        target = node.target
+    elif isinstance(node, ast.Assign) and len(node.targets) == 1:
+        target = node.targets[0]
+    else:
+        return False
+    if isinstance(target, ast.Name) and target.id not in _COLLECTION_HOOKS:
+        return isinstance(node.value, (ast.Constant, ast.List, ast.Dict, ast.Set, ast.Tuple))
     return False
 
 
@@ -300,7 +310,7 @@ def _only_cases(source: str, count: int) -> bool:
     module = _test_module(source)
     bases = _case_bases(module)
     cases = {node for node in module.body if isinstance(node, ast.ClassDef)
-             and len(node.bases) == 1 and _base_name(node.bases[0]) in bases}
+             and len(node.bases) == 1 and not node.keywords and _base_name(node.bases[0]) in bases}
     if not _plain_collection(module, cases):
         return False
     methods = sum(isinstance(item, (ast.FunctionDef, ast.AsyncFunctionDef))
