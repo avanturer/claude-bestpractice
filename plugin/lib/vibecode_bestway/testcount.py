@@ -231,48 +231,66 @@ def _case_bases(module: ast.Module) -> set[str]:
     return names
 
 
-def _plain_collection(module: ast.Module) -> bool:
-    # pytest collects imported callables and aliases as well as def statements.
+_COLLECTION_HOOKS = {"load_tests", "setup_module", "teardown_module", "setup_class",
+                     "teardown_class", "setup_method", "teardown_method", "setup_function",
+                     "teardown_function"}
+
+
+def _binding_name(node: ast.AST) -> str:
+    if isinstance(node, ast.alias):
+        return node.asname or node.name
+    if isinstance(node, ast.ClassDef):
+        return node.name
+    if isinstance(node, ast.Name) and isinstance(node.ctx, ast.Store):
+        return node.id
+    return ""
+
+
+def _plain_collection(module: ast.Module, cases: set[ast.ClassDef]) -> bool:
+    # A test may be imported, assigned or inherited without a local def.
     pending = list(module.body)
     while pending:
         node = pending.pop()
         if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)):
-            continue
-        pending.extend(ast.iter_child_nodes(node))
-        if isinstance(node, ast.alias):
-            name = node.asname or node.name
-            if name == "*":
+            if node.name in _COLLECTION_HOOKS:
                 return False
-        elif isinstance(node, ast.Name) and isinstance(node.ctx, ast.Store):
-            name = node.id
-        else:
             continue
+        name = "" if node in cases else _binding_name(node)
+        if name in _COLLECTION_HOOKS or name == "*":
+            return False
         if name.startswith(("test", "Test")) and name not in _CASES:
             return False
+        pending.extend(ast.iter_child_nodes(node))
     return True
+
+
+def _test_module(source: str) -> ast.Module:
+    from .discipline import parse_quietly
+
+    try:
+        module = parse_quietly(source)
+    except RecursionError as exc:
+        raise ValueError("Excessive nesting in test source") from exc
+    for node in ast.walk(module):
+        if isinstance(node, ast.ImportFrom) and (node.module or "").split(".")[0] == "pytest":
+            raise ValueError("Uses pytest")
+        if isinstance(node, ast.alias) and node.name.split(".")[0] == "pytest":
+            raise ValueError("Uses pytest")
+    return module
 
 
 def _only_cases(source: str, count: int) -> bool:
     """Every declaration must be a method on a discoverable unittest class."""
-    from .discipline import parse_quietly
-
     if "unittest" not in source:
         return False
-    try:
-        module = parse_quietly(source)
-    except RecursionError:
-        return False
-    if not _plain_collection(module):
-        return False
+    module = _test_module(source)
     bases = _case_bases(module)
-    methods = 0
-    for node in module.body:
-        if not isinstance(node, ast.ClassDef):
-            continue
-        if not any(_base_name(base) in bases for base in node.bases):
-            continue
-        methods += sum(isinstance(item, (ast.FunctionDef, ast.AsyncFunctionDef))
-                       and item.name.startswith("test") for item in node.body)
+    cases = {node for node in module.body if isinstance(node, ast.ClassDef)
+             and any(_base_name(base) in bases for base in node.bases)}
+    if not _plain_collection(module, cases):
+        return False
+    methods = sum(isinstance(item, (ast.FunctionDef, ast.AsyncFunctionDef))
+                  and item.name.startswith("test") for case in cases for item in case.body)
     return methods == count
 
 
@@ -284,7 +302,7 @@ def _base_name(base: ast.expr) -> str:
     return ""
 
 
-def _discovery_root(root: Path, path: Path) -> str | None:
+def _discovery_root(root: Path, path: Path, checked: set[Path]) -> str | None:
     if "unittest" not in runners_of(path.relative_to(root).as_posix(), root):
         return None
     directory = path.parent
@@ -293,7 +311,9 @@ def _discovery_root(root: Path, path: Path) -> str | None:
             if directory.parent == root and directory.name in ("test", "tests"):
                 return directory.name
             return None
-        _case_file(directory / "__init__.py")
+        if directory not in checked:
+            _case_file(directory / "__init__.py")
+            checked.add(directory)
         directory = directory.parent
     return ""
 
@@ -306,8 +326,8 @@ def _case_file(path: Path) -> str:
     if len(data) > MAX_BYTES:
         raise ValueError("Test source exceeds the scan limit")
     source = data.decode("utf-8-sig")
-    if re.search(r"\b(?:load_tests|setup_module|teardown_module|pytest)\b", source):
-        raise ValueError("Custom test collection or setup")
+    if path.name == "__init__.py" and source and not _plain_collection(_test_module(source), set()):
+        raise ValueError("Custom package collection")
     return source
 
 
@@ -327,11 +347,12 @@ def _case_sources(root: Path):
 def unittest_discovery(root: Path) -> list[str] | None:
     """Arguments for one stdlib run covering every Python test, or None if uncertain."""
     starts = set()
+    checked: set[Path] = set()
     try:
         for path, source, count in _case_sources(root):
             if not count or not _only_cases(source, count):
                 return None
-            starts.add(_discovery_root(root, path))
+            starts.add(_discovery_root(root, path, checked))
     except (OSError, ValueError, SyntaxError):
         return None
     if len(starts) != 1:

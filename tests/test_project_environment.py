@@ -153,6 +153,24 @@ class TestTheDetectedCommand(RepoCase):
         with mock.patch("ast.parse", side_effect=RecursionError):
             self.assertEqual(config.detect_test_command(self.repo), ["python3", "-m", "pytest", "-q"])
 
+    def test_flat_suite_discovers_every_case_and_ignores_framework_words_in_data(self):
+        self.write("pyproject.toml", "[project]\nname = 'flat'\nversion = '0.1'\n")
+        for file in range(44):
+            source = "# No pytest required\nimport unittest\nfrom unittest import TestCase\n"
+            base = "TestCase" if file < 35 else "unittest.TestCase"
+            source += f"class TestExample({base}):\n"
+            for index in range(file, 295, 44):
+                if index < 2:
+                    source += "    @unittest.skip('optional')\n"
+                source += f"    def test_{index}(self): self.assertEqual('pytest', 'pytest')\n"
+            self.write(f"tests/test_{file}.py", source)
+        cmd = config.detect_test_command(self.repo)
+        self.assertEqual(cmd, ["python3", "-m", "unittest", "discover", "-s", "tests"])
+        ran = subprocess.run(cmd, cwd=self.repo, capture_output=True, text=True)
+        self.assertEqual(ran.returncode, 0, ran.stderr)
+        self.assertIn("Ran 295 tests", ran.stderr)
+        self.assertIn("skipped=2", ran.stderr)
+
     def test_a_uv_project_is_given_uv_run(self):
         self.write("backend/pyproject.toml", "[tool.pytest.ini_options]\n")
         self.write("backend/uv.lock", "version = 1\n")

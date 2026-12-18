@@ -355,7 +355,7 @@ class TestEveryRecursionIsBounded(unittest.TestCase):
 # own to set. Anywhere else it masks an unbounded recursion of ours (`hidden` caught one, #437).
 STDLIB_RECURSION = {
     ("preferences", "_read"),  # json.loads on the local preferences file
-    ("testcount", "_only_cases"),  # CPython ast.parse via discipline.parse_quietly
+    ("testcount", "_test_module"),  # CPython ast.parse via discipline.parse_quietly
     ("sqlscan", "_python_findings"),  # ast.parse
     ("sqlscan", "_spelled"),  # ast.unparse
     ("hookio", "read_event"),  # json.loads

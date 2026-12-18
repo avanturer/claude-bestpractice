@@ -1290,12 +1290,26 @@ class TestAModuleTheRunnerCannotImportIsAMissingRunner(CICase):
         self.assertNotEqual(refused.returncode, 0)
         self.assertIn("real stdlib failure", refused.stderr)
 
+    def test_inherited_tests_do_not_turn_a_mixed_suite_green(self):
+        self.write("shared.py", "class Checks:\n    def test_red(self): assert False\n")
+        self.assert_mixed_refused("from shared import Checks\nclass TestFeature(Checks): pass\n")
+
+    def test_custom_setup_does_not_turn_a_mixed_suite_green(self):
+        self.assert_mixed_refused("    def setup_method(self, method): raise RuntimeError()\n")
+
+    def test_custom_teardown_does_not_turn_a_mixed_suite_green(self):
+        self.assert_mixed_refused("    @classmethod\n    def teardown_class(cls): raise RuntimeError()\n")
+
     def test_imported_test_never_turns_a_mixed_suite_green(self):
+        self.write("shared.py", "def check(): raise AssertionError('not a TestCase')\n")
+        self.assert_mixed_refused("from shared import check as test_failure\n")
+
+    def assert_mixed_refused(self, extra: str):
         from vibecode_bestway import ci, evidence
 
-        self.write("tests/test_imported.py", "from shared import check as test_failure\n")
-        self.write("shared.py", "def check(): raise AssertionError('not a TestCase')\n")
-        self.commit("pytest collects an imported function")
+        with (self.repo / "tests/test_x.py").open("a") as stream:
+            stream.write(extra)
+        self.commit("pytest has additional work")
         ci.install(self.ctx())
         for result in (subprocess.run([str(CLI), "run"], cwd=self.repo, capture_output=True,
                                       text=True, env=self.env, timeout=180), self.push()):
