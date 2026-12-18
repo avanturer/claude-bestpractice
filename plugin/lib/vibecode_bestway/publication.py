@@ -92,26 +92,49 @@ _UV_VALUES = frozenset("""
     --no-binary-package --cache-dir --refresh-package -p --python --color
     --allow-insecure-host --directory --project --config-file
 """.split())
+_UV_TOOL_VALUES = _UV_VALUES | {
+    "--from", "-c", "--constraints", "-b", "--build-constraints", "--overrides", "--torch-backend",
+}
+_NPX_VALUES = frozenset("""
+    --cache --prefix --registry --userconfig --globalconfig --package -p --workspace -w
+    --loglevel --logs-dir --logs-max --tag --scope --access --auth-type --cache-min --cache-max
+    --proxy --https-proxy --cafile --cert --key --fetch-retries --fetch-timeout --script-shell
+    --location --before --os --cpu --libc --include --omit --node-options --otp --call -c
+""".split())
 _RUNNER_VALUES = {"-C", "--cwd", "--directory", "--project", "--package", "-p", "--prefix"}
+_RUNNERS = {"uv": _UV_VALUES, "uvx": _UV_TOOL_VALUES, "npx": _NPX_VALUES,
+            "pnpx": _NPX_VALUES, "bunx": _NPX_VALUES}
+
+
+def _takes_value(word: str, valued: set | frozenset) -> bool:
+    """A short option consumes the remainder of its group before taking a separate word."""
+    if not word.startswith("-") or word.startswith("--"):
+        return word in valued
+    for i, letter in enumerate(word[1:], 1):
+        if "-" + letter in valued:
+            return i == len(word) - 1
+    return False
 
 
 def _launched(argv: list[str]) -> list[str]:
     """The first positional command after the runner's options, regardless of its name."""
     name = shellcmd.program_name(argv[0])
-    ready = name in ("npx", "pnpx", "bunx")
-    valued = _UV_VALUES if name == "uv" else _RUNNER_VALUES
+    ready = name in ("npx", "pnpx", "bunx", "uvx")
+    valued = _RUNNERS.get(name, _RUNNER_VALUES)
     words = iter(enumerate(argv[1:], 1))
     for index, word in words:
-        if word in valued:
+        if _takes_value(word, valued):
             next(words, None)
         elif word == "--" and ready:
             return argv[index + 1:]
         elif not word.startswith("-"):
             if ready:
                 return argv[index:]
-            if word == "run":
+            if word == "tool" and name == "uv":
+                valued = _UV_TOOL_VALUES
+            elif word == "run":
                 ready = True
-            elif word != "tool":
+            else:
                 break
     return argv
 
@@ -119,7 +142,7 @@ def _launched(argv: list[str]) -> list[str]:
 def _program(argv: list[str]) -> list[str]:
     """Identify the executable behind a launcher, including the plugin's own CLIs."""
     name = shellcmd.program_name(argv[0])
-    if name in {"uv", "poetry", "pipenv", "pdm", "hatch", "rye", "npx", "pnpx", "bunx"}:
+    if name in {"uv", "uvx", "poetry", "pipenv", "pdm", "hatch", "rye", "npx", "pnpx", "bunx"}:
         return _launched(argv)
     if name.startswith("python"):
         for i, word in enumerate(argv[1:], 1):
@@ -158,7 +181,7 @@ _DIRECTORY_FLAGS = {
     "env": ("-C", "--chdir"), "sudo": ("-D", "--chdir"),
     "make": ("-C", "--directory"), "gmake": ("-C", "--directory"),
     "npm": ("--prefix",), "pnpm": ("-C", "--dir"), "yarn": ("--cwd",),
-    "uv": ("--directory",), "cargo": ("-C",), "just": ("-d", "--working-directory"),
+    "uv": ("--directory",), "uvx": ("--directory",), "cargo": ("-C",), "just": ("-d", "--working-directory"),
     "poetry": ("-C", "--directory"),
 }
 

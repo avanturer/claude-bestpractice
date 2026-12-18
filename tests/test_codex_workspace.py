@@ -339,6 +339,35 @@ class TestWorkspace(CodexCase):
                 self.assert_let_through(self.call(f"uv run {options} git -C linked status"))
         self.assert_let_through(self.call("uv run echo git -C linked push origin feature"))
 
+    def test_uv_tool_run_and_uvx_distinguish_package_from_program(self):
+        self.bind()
+        self.repo = self.other
+        for runner in ("uv tool run", "uvx"):
+            for options in ("--from awscli", "--from=awscli", "--from awscli -c constraints.txt",
+                            "--from awscli --overrides deps.txt --torch-backend cpu"):
+                with self.subTest(runner=runner, options=options):
+                    self.challenge(f"{runner} {options} aws s3 cp report s3://shared/file")
+            self.challenge(f"{runner} --from huggingface-hub hf upload team/model checkpoint.pt")
+            self.assert_let_through(self.call(f"{runner} --from aws echo aws s3 cp report s3://shared/file"))
+        self.repo = self.tmp
+        self.assert_refused(self.call("uv tool run --directory linked --from awscli aws s3 cp file dest"),
+                            "separate")
+        self.assert_let_through(self.call("uvx --from awscli aws s3 cp file dest"))
+
+    def test_grouped_flags_and_npx_options_own_their_values(self):
+        self.bind()
+        self.repo = self.tmp
+        for prefix in ("uv run --offline --no-project -qf ./tests", "uv run -q -f ./tests",
+                       "uv run -qf./tests", "uv run -vf npm", "uv run -qw git"):
+            with self.subTest(prefix=prefix):
+                self.challenge(f"{prefix} git -C linked push origin feature")
+                self.assert_let_through(self.call(f"{prefix} git -C linked status"))
+        for options in ("--cache ./local", "--cache=./local", "--userconfig ./private/.npmrc",
+                        "--registry https://example.invalid", "--package npm --"):
+            with self.subTest(options=options):
+                self.challenge(f"npx {options} npm --prefix linked publish")
+                self.assert_let_through(self.call(f"npx {options} npm --prefix linked --version"))
+
     def test_explicit_target_is_guarded_across_cd_and_nested_shells(self):
         self.bind()
         self.repo = self.tmp
