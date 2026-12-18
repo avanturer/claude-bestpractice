@@ -80,13 +80,28 @@ def _remote(program: str, args: list[str]) -> bool:
     return program in _SEND
 
 
+_RUNNER_VALUES = {"-C", "-D", "-d", "--cwd", "--dir", "--directory", "--project", "--prefix",
+                  "--python", "--package", "--with", "--with-editable", "--with-requirements",
+                  "--config-file", "--env-file", "--cache-dir", "--index", "--index-url", "--group"}
+
+
+def _launched(argv: list[str]) -> list[str]:
+    """Recognize a program only after consuming the runner's option arguments."""
+    names = _REMOTE | _SEND | {"git", "make", "gmake", "just", "npm", "pnpm", "yarn", "cargo"}
+    words = iter(enumerate(argv[1:], 1))
+    for index, word in words:
+        if word in _RUNNER_VALUES:
+            next(words, None)
+        elif not word.startswith("-") and shellcmd.program_name(word) in names:
+            return argv[index:]
+    return argv
+
+
 def _program(argv: list[str]) -> list[str]:
     """Identify the executable behind a launcher, including the plugin's own CLIs."""
     name = shellcmd.program_name(argv[0])
     if name in {"uv", "poetry", "pipenv", "pdm", "hatch", "rye", "npx", "pnpx", "bunx"}:
-        for i, word in enumerate(argv[1:], 1):
-            if shellcmd.program_name(word) in _REMOTE | _SEND | {"git"}:
-                return argv[i:]
+        return _launched(argv)
     if name.startswith("python"):
         for i, word in enumerate(argv[1:], 1):
             if not word.startswith("-"):
@@ -145,14 +160,8 @@ def _option_dirs(name: str, words: list[str]):
             yield word[2:]
 
 
-def _wrapper_dirs(words: list[str]):
-    start, name = 0, ""
-    for i, word in enumerate(words):
-        program = shellcmd.program_name(word)
-        if program in _DIRECTORY_FLAGS:
-            yield from _option_dirs(name, words[start:i])
-            start, name = i + 1, program
-    yield from _option_dirs(name, words[start:])
+def _wrapper_dirs(wrappers: list[list[str]]) -> list[str]:
+    return [folder for wrapper in wrappers for folder in _directories(wrapper)]
 
 
 def _normal(part: shellcmd.Command) -> shellcmd.Command:
@@ -170,18 +179,20 @@ def _normal(part: shellcmd.Command) -> shellcmd.Command:
 
 
 def _invocation(part: shellcmd.Command) -> tuple[list[str], list[str]]:
-    words = part.argv()
-    argv = shellcmd.unwrapped(words)
+    wrappers: list[list[str]] = []
+    argv = shellcmd.unwrapped(part.argv(), wrappers=wrappers)
     run = _program(argv) if argv else []
-    wrappers = words[:len(words) - len(run)]
-    return run, list(_wrapper_dirs(wrappers))
+    if len(run) < len(argv):
+        wrappers.append(argv[:len(argv) - len(run)])
+    return run, _wrapper_dirs(wrappers)
 
 
 def _directories(argv: list[str]) -> list[str]:
     name = shellcmd.program_name(argv[0])
     if name == "git":
         return gitpolicy.split_git(argv)[0]
-    return list(_option_dirs(name, argv[1:]))
+    folders = list(_option_dirs(name, argv[1:]))
+    return folders[-1:] if name == "npm" else folders
 
 
 def _moved(bases: set[Path], folders: list[str]) -> set[Path]:

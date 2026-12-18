@@ -297,6 +297,31 @@ class TestWorkspace(CodexCase):
             with self.subTest(line=line):
                 self.assert_let_through(self.call(line))
 
+    def test_program_names_in_option_values_are_directories(self):
+        self.bind()
+        self.repo = self.tmp
+        for name in ("make", "git", "uv"):
+            git(["worktree", "add", "-q", "--detach", str(self.tmp / name), "HEAD"], self.main_root)
+            for spelling in (name, f"./{name}", f"{name}/"):
+                with self.subTest(path=spelling):
+                    self.assert_refused(self.call(f"env -C {spelling} git push origin feature"), "separate")
+                    self.assert_refused(self.call(f"uv --directory {spelling} run git push origin feature"),
+                                        "separate")
+                    self.challenge(f"uv run --project {spelling} git -C linked push origin feature")
+                    self.assert_let_through(self.call(f"uv run --project {spelling} git status"))
+
+    def test_repeated_directory_flags_use_the_consuming_programs_semantics(self):
+        self.bind()
+        self.repo = self.tmp
+        for line in ("npm --prefix private --prefix linked run deploy",
+                     "npm --prefix=private --prefix=linked publish",
+                     "make -C private -C ../linked deploy", "gmake -sC linked deploy",
+                     "just -d linked deploy", "just --working-directory=linked deploy"):
+            with self.subTest(line=line):
+                self.challenge(line)
+        self.assert_let_through(self.call("npm --prefix linked --prefix private run deploy"))
+        self.assert_let_through(self.call("npm --prefix private run deploy -- --prefix linked"))
+
     def test_explicit_target_is_guarded_across_cd_and_nested_shells(self):
         self.bind()
         self.repo = self.tmp

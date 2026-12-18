@@ -970,9 +970,11 @@ def _ansi_one(found: re.Match) -> str:
 
 
 
-def unwrapped(argv: list[str], through_cover: bool = True) -> list[str]:
+def unwrapped(argv: list[str], through_cover: bool = True, *,
+              wrappers: list[list[str]] | None = None) -> list[str]:
     """`argv` from the program that really runs: leading `FOO=bar` assignments, the wrappers of
-    `_WRAPPERS`, their options and the words they take, stripped.
+    `_WRAPPERS`, their options and the words they take, stripped. Collect each wrapper's
+    own words in `wrappers` when its options also affect where the program runs.
 
     Bounded rather than recursive: a line wrapping a wrapper `MOST_WRAPPERS` deep is not a
     shape any real command takes, and an unbounded walk over attacker-supplied argv is a loop.
@@ -986,7 +988,10 @@ def unwrapped(argv: list[str], through_cover: bool = True) -> list[str]:
         if _is_assignment(argv[0]):
             argv = argv[1:]
         elif name in _WRAPPERS and len(argv) > 1 and (through_cover or name not in _COVERS):
-            argv = _past_wrapper_arguments(argv[1:], *_WRAPPERS[name])
+            rest = _past_wrapper_arguments(argv[1:], *_WRAPPERS[name])
+            if wrappers is not None:
+                wrappers.append(argv[:len(argv) - len(rest)])
+            argv = rest
         else:
             return argv
     return argv
