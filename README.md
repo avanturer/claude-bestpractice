@@ -4,7 +4,7 @@
 
 **Memory, coordination and enforcement for building products with several Claude Code sessions at once.**
 
-[![version](https://img.shields.io/badge/version-4.7.0-black)](https://github.com/avanturer/vibecode-bestway/releases)
+[![version](https://img.shields.io/badge/version-4.7.1-black)](https://github.com/avanturer/vibecode-bestway/releases)
 [![python](https://img.shields.io/badge/python-3.10%2B-blue)](#requirements)
 [![dependencies](https://img.shields.io/badge/dependencies-none-blue)](#requirements)
 [![license](https://img.shields.io/badge/license-MIT-lightgrey)](LICENSE)
@@ -710,6 +710,14 @@ to one isolated implementer. The same applies when the user or project requires 
 separate implementer. Split only when results can be delivered and accepted independently
 without conflicting writes or a shared exclusive resource.
 
+For Claude Code's Bestway implementer, include one line such as
+`Own: ["src/ui", "tests/ui.py", "@game"]` in the task. Use literal repository-relative
+files or directories and the same @name for an exclusive resource. Within the same
+chat, the hook checks new assignments and recognised file writes against live
+assignments visible in the last 64 MiB of the transcript. Reuse the owner for follow-ups.
+The check depends on the host recording the calls and their results. It cannot infer
+undeclared resources or read encrypted Codex briefs. In Codex the lead checks the split.
+
 Send the outcome, exact base and checks up front. Resolve missing or mismatched bases
 before editing. A child of a linked worktree starts at its selected commit even if the
 remote has advanced. Lite still carries uncommitted changes on top. The owner returns
@@ -1083,7 +1091,8 @@ python3 "$vbw" profile
 
 On macOS, install with a stable Python 3.10+ executable whose absolute path has no spaces.
 The Codex launcher uses that interpreter even if the app has a different PATH.
-Run the installer again if that interpreter moves.
+Run the installer again if that interpreter moves. `vbw codex status` shows the CLI's
+interpreter, current profile and workspace settings. It cannot verify hook execution.
 
 This enables Full for that clone. The folder registration covers **all** descendants
 and their linked Git worktrees. It survives a switch to lite. Explicitly disabled
@@ -1106,6 +1115,9 @@ only `+publish` and the displayed code within ten minutes. One attempt consumes 
 Another user turn cancels it. A changed tool input or detected Git revision requires a
 new code. Run each action directly. Split `vbw-ship --pr` into a push and a separate
 PR request. Use `gh pr merge` from the target checkout for GitHub merges.
+In a linked workspace, a recognised GitLab merge needs a separate `+merge` in the
+same chat and checkout before the one-use publication approval. Bestway disables
+defect capture and sending in linked folders, including outside Git.
 Normal merge, release and host checks still apply. Give any required
 `+merge` or `+release` separately before approving the final action.
 
