@@ -59,6 +59,21 @@ class TestTheDiffIdIsPrinted(ReviewCase):
         self.assertEqual(0, verified.returncode, verified.stderr)
         self.assertRegex(verified.stdout.strip(), r"^[0-9a-f]{8}$")
 
+    def test_unrelated_histories_are_not_an_empty_diff(self):
+        self.repo = make_repo(self.tmp, name="unrelated")
+        git(["switch", "--orphan", "feature"], self.repo)
+        git(["commit", "--allow-empty", "-m", "unrelated history"], self.repo)
+        said = self.said()
+        self.assertEqual((1, ""), (said.returncode, said.stdout))
+        self.assertIn("shared history", said.stderr)
+
+    def test_unreadable_patch_id_is_not_an_empty_diff(self):
+        self.ready({"src/big.py": BIG})
+        git(["config", "patchid.stable", "invalid"], self.repo)
+        said = self.said()
+        self.assertEqual((1, ""), (said.returncode, said.stdout))
+        self.assertIn("could not compute", said.stderr)
+
     def test_a_tree_with_no_diff_prints_no_id(self):
         self.start()
         said = self.said()
