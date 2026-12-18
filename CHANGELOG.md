@@ -1,5 +1,12 @@
 # Changelog
 
+## v4.6.9
+
+- A WSL checkout lost access to preferences when its device number changed.
+  On filesystems that provide a stable ID, Bestway now records it alongside
+  the verified main directory so a later device change preserves access.
+  An already mismatched legacy marker still requires manual verification.
+
 ## v4.6.8
 
 - Keep the original and reviewed versions available for comparison, including outside
