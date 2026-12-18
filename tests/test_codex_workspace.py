@@ -232,10 +232,19 @@ class TestWorkspace(CodexCase):
         for line in ("cd linked && bash -c 'git push origin feature' ; cd ..",
                      "cd linked && (cd ../private) && git push origin feature",
                      "cd linked || git push origin feature", "env -C linked git push origin feature",
-                     "cd linked && (git push origin feature)"):
+                     "cd linked && (git push origin feature)",
+                     "(cd private) && git -C linked push origin feature",
+                     "true || cd private && git -C linked push origin feature",
+                     "cd private | cat && git -C linked push origin feature",
+                     "cd private && bash -c 'git -C ../linked push origin feature' && cd ..",
+                     "cd private && env -C ../linked git push origin feature",
+                     "pushd linked && glab mr approve 2", "cd linked >/dev/null && vercel --prod",
+                     "cd linked && env --chdir=../private git push origin feature"):
             with self.subTest(line=line):
                 self.assert_refused(self.call(line), "separate")
         self.challenge("cd linked && vercel --prod")
+        self.challenge("git -C linked push origin feature")
+        self.assert_let_through(self.call("cd private && glab mr approve 2"))
         self.assert_let_through(self.call("cd private && gh pr list"))
 
     def test_explicit_target_is_guarded_across_cd_and_nested_shells(self):

@@ -119,21 +119,63 @@ def binding(line: str) -> bool:
                for argv in _commands(line))
 
 
-def _targets(line: str, cwd: Path, promotes, places: set[Path]):
-    """Include nested targets in the scope check, even when the command must be split."""
-    here = cwd
-    for part in _commands(line):
-        if part[0] == "cd":
-            named = [word for word in part[1:] if not word.startswith("-")]
-            if len(named) == 1:
-                here = hostos.resolve(here / Path(named[0]).expanduser())
-                places.add(here)
-            continue
-        argv = _program(part)
-        if _visible(argv) or promotes(argv):
-            target = hostos.resolve(here.joinpath(*gitpolicy.split_git(argv)[0]))
-            places.add(target)
-            yield argv, target
+def _wrapper_dirs(words: list[str]):
+    """The directories env and sudo select for the program they start."""
+    for i, word in enumerate(words):
+        if word in ("-C", "-D", "--chdir") and i + 1 < len(words):
+            yield words[i + 1]
+        elif word.startswith("--chdir="):
+            yield word.split("=", 1)[1]
+        elif word.startswith("-C") and len(word) > 2:
+            yield word[2:]
+
+
+def _invocation(part: shellcmd.Command) -> tuple[list[str], list[str]]:
+    words = part.argv()
+    while words and words[0] in shellcmd._OPENING_WORDS:
+        words.pop(0)
+    argv = shellcmd.unwrapped(words)
+    wrappers = words[:len(words) - len(argv)]
+    return (_program(argv) if argv else []), list(_wrapper_dirs(wrappers))
+
+
+def _moved(bases: set[Path], folders: list[str]) -> set[Path]:
+    if not folders:
+        return bases
+    return {hostos.resolve(base.joinpath(*folders)) for base in bases}
+
+
+def _after_cd(here: set[Path], argv: list[str], definite: bool) -> set[Path]:
+    named = [word for word in argv[1:] if not word.startswith("-")]
+    if len(named) != 1:
+        return here
+    moved = _moved(here, [str(Path(named[0]).expanduser())])
+    if definite:
+        return moved
+    # In a group or conditional the parent may still stand in the earlier directory.
+    return here | {p for p in moved if hostos.is_dir(p)}
+
+
+def _targets(line: str, here: set[Path], promotes, places: set[Path], depth: int = 0):
+    """Descend at the invoking directory. A child shell cannot move its parent."""
+    if depth > shellcmd.MAX_DEPTH:
+        return
+    read = shellcmd.parse(line)
+    definite = _direct(line)
+    for i, part in enumerate(read.commands):
+        argv, folders = _invocation(part)
+        bases = _moved(here, folders)
+        places.update(bases)
+        for inner in shellcmd.lines_run_by(read, i):
+            yield from _targets(inner, bases, promotes, places, depth + 1)
+        if argv[:1] in (["cd"], ["pushd"]):
+            here = _after_cd(here, argv, definite)
+            places.update(here)
+        elif argv and (_visible(argv) or promotes(argv)):
+            targets = _moved(bases, gitpolicy.split_git(argv)[0])
+            places.update(targets)
+            # Multiple possible locations only arise on indirect lines, refused before consent.
+            yield argv, next(iter(targets))
 
 
 def _action(event: hookio.HookEvent, root: Path, target: Path) -> str:
@@ -146,39 +188,33 @@ def _action(event: hookio.HookEvent, root: Path, target: Path) -> str:
     return hashlib.sha256(json.dumps(parts, sort_keys=True).encode()).hexdigest()
 
 
-def _wrapper_dirs(line: str, cwd: Path):
-    for part in shellcmd.parse(line).commands:
-        words = part.argv()
-        if not words or shellcmd.program_name(words[0]) not in ("env", "sudo"):
-            continue
-        for i, word in enumerate(words):
-            if word in ("-C", "-D", "--chdir") and i + 1 < len(words):
-                yield hostos.resolve(cwd / words[i + 1])
-            elif word.startswith("--chdir="):
-                yield hostos.resolve(cwd / word.split("=", 1)[1])
-
-
 def _external(event: hookio.HookEvent, promotes, places: set[Path]) -> list[tuple[list[str], Path]]:
     cwd = Path(event.cwd)
     if event.tool_name != "Bash":
         name = event.tool_name.rsplit("__", 1)[-1]
         return [([], cwd)] if "__" in event.tool_name and _PUBLIC.fullmatch(name) else []
     line = str(event.tool_input.get("command", ""))
-    places.update(_wrapper_dirs(line, cwd))
-    return list(_targets(line, cwd, promotes, places))
+    return list(_targets(line, {cwd}, promotes, places))
 
 
-def _direct(line: str, cwd: Path) -> bool:
+def _direct(line: str) -> bool:
     read = shellcmd.parse(line)
-    if not read.modelled or shellcmd.lines_inside(line) or any(_wrapper_dirs(line, cwd)):
+    if not read.modelled or shellcmd.lines_inside(line):
         return False
-    return all(part.joint == "&&" and part.tokens[:1] == ["cd"] and not any(w.expands for w in part.words)
-               for part in read.commands[:-1])
+    if any(_invocation(part)[1] for part in read.commands):
+        return False
+    return all(_plain_cd(part) for part in read.commands[:-1])
+
+
+def _plain_cd(part: shellcmd.Command) -> bool:
+    words = part.argv()
+    return (part.joint == "&&" and words[:-1] in (["cd"], ["cd", "--"]) and words[-1] != "-"
+            and not part.redirections and not any(w.expands for w in part.words))
 
 
 def _check_shell(event: hookio.HookEvent, argv: list[str], target: Path) -> None:
     line = str(event.tool_input.get("command", ""))
-    if not _direct(line, Path(event.cwd)):
+    if not _direct(line):
         hookio.deny_tool("Run publication as a separate direct command after all local changes.")
     if argv and shellcmd.program_name(argv[0]) in ("vbw-ship", "vbw-ship.cmd"):
         hookio.deny_tool("Request a separate push and pull request. Never bundle both.")
