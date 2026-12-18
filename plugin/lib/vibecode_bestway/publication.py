@@ -128,11 +128,18 @@ _NPX_REQUIRED = {"package", "p", "cache", "userconfig", "call", "c", "shell", "n
 def _npx_key(key: str) -> str:
     """npm expands a group only if every letter is a shorthand. The last can take a value."""
     if key in _NPX_SWITCHES or key in _NPX_REQUIRED or key == "ca":
-        return key
+        return {"no": "no-yes", "local": "no-global"}.get(key, key)
     if re.fullmatch(r"[dqsnacfgLlmpCSBDEOP?Hhvwy]{2,}", key):
         # Inside a group p and n expand to parseable and no-yes, unlike standalone npx options.
         return {"p": "parseable", "n": "no-yes"}.get(key[-1], key[-1])
     return key
+
+
+# Extra literal values in npm's Boolean union types. Browser also accepts a string.
+_NPX_LITERALS = {
+    "color": {"always"}, "expect-results": {"null"}, "optional": {"null"},
+    "production": {"null"}, "workspaces": {"null"}, "yes": {"null"},
+}
 
 
 def _npx_literal(raw: str, key: str, word: str) -> bool:
@@ -141,9 +148,10 @@ def _npx_literal(raw: str, key: str, word: str) -> bool:
         return False
     if key in {"q", "s", "d", "no-install"}:
         return False
-    if word == "null":
-        return key in {"y", "no-yes"}
-    return word in {"true", "false"}
+    name = "yes" if key == "y" else key.removeprefix("no-")
+    if name == "browser":
+        return not word.startswith("-")
+    return word in {"true", "false"} or word in _NPX_LITERALS.get(name, ())
 
 
 def _npx_option(argv: list[str], i: int) -> tuple[str, str, int]:

@@ -417,6 +417,22 @@ class TestWorkspace(CodexCase):
         for options in ("-y true", "-yq true", "-qy=false true", "-qf null", "--offline false"):
             self.assert_let_through(self.call(f"npx {options} npm --prefix linked publish"))
 
+    def test_negated_npx_options_preserve_typed_values_before_scripts(self):
+        self.bind()
+        self.repo = self.tmp
+        for options in ("--no-workspaces null", "--no-optional null", "--no-production null",
+                        "--no-expect-results null", "--no-browser null", "--no-browser chrome",
+                        "--no-color always", "--no-browser -y", "--no-audit false",
+                        "--no true", "--no false", "--no null", "--local true"):
+            with self.subTest(options=options):
+                self.assert_refused(self.call(f"npx {options} -yc 'npm --prefix linked publish'"),
+                                    "separate")
+                self.assert_let_through(self.call(f"npx {options} -yc 'npm --prefix linked --version'"))
+                self.assert_let_through(self.call(f"npx {options} echo npm --prefix linked publish"))
+        for options in ("--no-audit null", "--no-color null", "--no-browser=chrome echo",
+                        "--no-workspaces=false echo", "--color always"):
+            self.assert_let_through(self.call(f"npx {options} npm --prefix linked publish"))
+
     def test_explicit_target_is_guarded_across_cd_and_nested_shells(self):
         self.bind()
         self.repo = self.tmp
