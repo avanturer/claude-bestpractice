@@ -154,7 +154,15 @@ def _shipped() -> tuple[dict, dict[str, bytes]] | str:
     """The hooks template and the launcher files of this copy, or why they could not be read."""
     try:
         template = json.loads(TEMPLATE.read_text(encoding="utf-8"))
-        return template, {path.name: path.read_bytes() for path in LAUNCHERS}
+        launchers = {path.name: path.read_bytes() for path in LAUNCHERS}
+        # Finder's PATH can select an older Python than the one the user installed with.
+        if sys.platform == "darwin":
+            python = os.fsencode(sys.executable)
+            if not python.startswith(b"/") or len(python) > 250 or re.search(rb"\s", python):
+                return "install with a stable absolute Python path without whitespace on macOS"
+            name = codextrust.LAUNCHER
+            launchers[name] = b"#!" + python + b"\n" + launchers[name].partition(b"\n")[2]
+        return template, launchers
     except (OSError, ValueError) as exc:
         return f"{type(exc).__name__}: {exc}"
 

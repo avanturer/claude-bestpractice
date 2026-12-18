@@ -62,10 +62,21 @@ def find(cwd: str) -> Path | None:
     return None
 
 
+def active(cwd: str) -> Path | None:
+    from . import config, gitctx
+
+    root = find(cwd)
+    if root and hookio.common_dir_of(cwd) and not config.enforcing(gitctx.resolve(cwd))[0]:
+        return None
+    return root
+
+
 def status(cwd: str) -> str:
     root = find(cwd)
     if root is None:
         return ""
+    if not active(cwd):
+        return f"Codex workspace: {root}\npublication: INACTIVE (project disabled)\n"
     return (f"Codex workspace: {root}\nrules: {rules(root) or 'UNAVAILABLE'}\n"
             "publication: +publish per action (requires active Codex hooks)\n")
 
@@ -75,7 +86,7 @@ def context(cwd: str) -> tuple[str, str]:
     if not hookio.codex():
         return "", ""
     try:
-        root = find(cwd)
+        root = active(cwd)
         if root is None:
             return "", ""
         path = rules(root)

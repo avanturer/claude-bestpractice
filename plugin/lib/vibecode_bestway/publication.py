@@ -79,12 +79,27 @@ def _remote(program: str, args: list[str]) -> bool:
     return program in _SEND
 
 
+def _program(argv: list[str]) -> list[str]:
+    """Identify the executable behind a launcher, including the plugin's own CLIs."""
+    name = shellcmd.program_name(argv[0])
+    if name in {"uv", "poetry", "pipenv", "pdm", "hatch", "rye", "npx", "pnpx", "bunx"}:
+        for i, word in enumerate(argv[1:], 1):
+            if shellcmd.program_name(word) in _REMOTE | _SEND | {"git"}:
+                return argv[i:]
+    if name.startswith("python"):
+        for i, word in enumerate(argv[1:], 1):
+            if not word.startswith("-"):
+                return argv[i:] if shellcmd.program_name(word) == "vbw-ship" else argv
+    return argv
+
+
 def _visible(argv: list[str]) -> bool:
-    if not argv:
-        return False
     if gitpolicy.split_git(argv)[1] in ("push", "send-email", "send-pack", "request-pull"):
         return True
-    return _remote(shellcmd.program_name(argv[0]), argv[1:])
+    program = shellcmd.program_name(argv[0])
+    if program in ("vbw-ship", "vbw-ship.cmd"):
+        return "--pr" in argv or "--p" in argv
+    return _remote(program, argv[1:])
 
 
 def _commands(line: str):
@@ -97,16 +112,25 @@ def _commands(line: str):
         lines = {inner for item in lines for inner in shellcmd.lines_inside(item)}
 
 
-def _target(event: hookio.HookEvent, argv: list[str]) -> Path:
-    here = Path(event.cwd)
-    if event.tool_name == "Bash":
-        for segment in shellcmd.commands(str(event.tool_input.get("command", ""))):
-            if segment[0] != "cd" or len(segment) != 2:
-                break
-            here /= Path(segment[1]).expanduser()
-    for folder in gitpolicy.split_git(argv)[0]:
-        here /= folder
-    return hostos.resolve(here)
+def binding(line: str) -> bool:
+    if "--workspace" not in line:
+        return False
+    return any("profile" in argv and any(shellcmd.program_name(w) in ("vbw", "vbw.cmd") for w in argv)
+               and any(w.split("=")[0] == "--workspace" for w in argv) for argv in _commands(line))
+
+
+def _targets(line: str, cwd: Path):
+    """Include nested targets in the scope check, even when the command must be split."""
+    here = cwd
+    for part in _commands(line):
+        if part[0] == "cd":
+            named = [word for word in part[1:] if not word.startswith("-")]
+            if len(named) == 1:
+                here = hostos.resolve(here / Path(named[0]).expanduser())
+            continue
+        argv = _program(part)
+        if _visible(argv):
+            yield argv, hostos.resolve(here.joinpath(*gitpolicy.split_git(argv)[0]))
 
 
 def _action(event: hookio.HookEvent, root: Path, target: Path) -> str:
@@ -119,35 +143,42 @@ def _action(event: hookio.HookEvent, root: Path, target: Path) -> str:
     return hashlib.sha256(json.dumps(parts, sort_keys=True).encode()).hexdigest()
 
 
-def _external(event: hookio.HookEvent, promotes) -> list[list[str]]:
+def _external(event: hookio.HookEvent, promotes) -> list[tuple[list[str], Path]]:
+    cwd = Path(event.cwd)
     if event.tool_name != "Bash":
         name = event.tool_name.rsplit("__", 1)[-1]
-        return [[]] if "__" in event.tool_name and _PUBLIC.fullmatch(name) else []
+        return [([], cwd)] if "__" in event.tool_name and _PUBLIC.fullmatch(name) else []
     line = str(event.tool_input.get("command", ""))
-    commands = [argv for argv in _commands(line) if _visible(argv)]
-    return commands or ([[]] if promotes(line, Path(event.cwd)) else [])
+    commands = list(_targets(line, cwd))
+    return commands or ([([], cwd)] if promotes(line, cwd) else [])
 
 
 def _check_shell(event: hookio.HookEvent, argv: list[str], target: Path) -> None:
     line = str(event.tool_input.get("command", ""))
     segments = shellcmd.commands_in_any_shape(line)
-    if any(part[0] != "cd" for part in segments[:-1]):
-        hookio.deny_tool("Run publication as a separate command after all local changes.")
+    if shellcmd.lines_inside(line) or any(part[0] != "cd" for part in segments[:-1]):
+        hookio.deny_tool("Run publication as a separate direct command after all local changes.")
+    if argv and shellcmd.program_name(argv[0]) in ("vbw-ship", "vbw-ship.cmd"):
+        hookio.deny_tool("Request a separate push and pull request. Never bundle both.")
     _, verb, args = gitpolicy.split_git(argv)
     if verb == "push" and hookio.common_dir_of(str(target)):
         if gitpolicy.pushes_the_trunk(gitctx.resolve(target), target, args):
             hookio.deny_tool("Direct push to the trunk is blocked. Use a reviewed branch.")
 
 
-def _check(event: hookio.HookEvent, commands: list[list[str]], root: Path, target: Path) -> None:
+def _check(event: hookio.HookEvent, commands: list, roots: set[Path]) -> None:
     if event.agent_id or not event.harness_id:
         hookio.deny_tool("Only the main chat can request workspace publication.")
     if len(commands) != 1:
         hookio.deny_tool("Request one colleague-visible action at a time.")
-    if not workspace.rules(root):
+    if len(roots) != 1:
+        hookio.deny_tool("Work in one workspace at a time. Open the target folder first.")
+    if not workspace.rules(next(iter(roots))):
         hookio.deny_tool("Workspace instructions unavailable. Restore them before publication.")
     if event.tool_name == "Bash":
-        _check_shell(event, commands[0], target)
+        _check_shell(event, *commands[0])
+    if event.tool_name.endswith(("github_merge_pull_request", "github_enable_auto_merge")):
+        hookio.deny_tool("Use gh pr merge inside the intended checkout for the merge checks.")
 
 
 def guard(event: hookio.HookEvent, promotes) -> bool:
@@ -157,18 +188,22 @@ def guard(event: hookio.HookEvent, promotes) -> bool:
     commands = _external(event, promotes)
     if not commands:
         return False
-    target = _target(event, commands[0])
-    root = workspace.find(event.cwd) or workspace.find(str(target))
-    if not root:
+    places = {event.cwd, *(str(target) for _, target in commands)}
+    roots = {root for place in places if (root := workspace.active(place))}
+    if not roots:
         return False
     if event.event_name == "PermissionRequest":
         return True
-    _check(event, commands, root, target)
+    _check(event, commands, roots)
+    _confirm(event, roots.pop(), *commands[0])
+    return True
+
+
+def _confirm(event: hookio.HookEvent, root: Path, argv: list[str], target: Path) -> None:
     code = _claim(event, _action(event, root, target))
     if code:
         hookio.deny_tool("Stop. Show the user the exact action, target, visible content, revision, "
                          "checks and risks. Only their separate reply approves this call once "
                          f"within ten minutes: +publish {code}")
-    if gitpolicy.split_git(commands[0])[1] == "push" and not hookio.common_dir_of(str(target)):
+    if gitpolicy.split_git(argv)[1] == "push" and not hookio.common_dir_of(str(target)):
         hookio.deny_tool("No verified checkout. Use git -C with an explicit repository path.")
-    return True

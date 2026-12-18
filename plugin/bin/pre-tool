@@ -2261,12 +2261,12 @@ def _workspace_settings(event: hookio.HookEvent) -> None:
     if not hookio.codex() or event.event_name != "PreToolUse":
         return
     file = workspace.registry()
-    if not hostos.is_file(file):
-        return
     protected = [file, file.parent / "publish"]
     cwd = event.cwd or os.getcwd()
     if event.tool_name == "Bash":
         line = str(event.tool_input.get("command", ""))
+        if publication.binding(line):
+            hookio.deny_tool("Link a Codex workspace only in your own terminal.")
         guarded = [(hostos.realpath(p).casefold(), hostos.realpath(file.parent).casefold()) for p in protected]
         if _named_in(line, (hostos.realpath(cwd),), guarded, 0, _sets_tar_options(line)):
             hookio.deny_tool("Only the user may change Codex workspace settings and approvals.")

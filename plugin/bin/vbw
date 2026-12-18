@@ -743,6 +743,21 @@ def cmd_set(ctx, key: str, value: str) -> int:
     return 0
 
 
+def _link_workspace(ctx, folder: str) -> bool:
+    from vibecode_bestway import claude_process, workspace
+
+    if hookio.under_codex() or claude_process.under_claude_code():
+        print("Link a Codex workspace only in your own terminal.", file=sys.stderr)
+        return False
+    try:
+        workspace.bind(ctx.common_dir, folder)
+    except (OSError, ValueError, store.LockTimeout) as exc:
+        print(f"workspace: {exc}", file=sys.stderr)
+        return False
+    print(workspace.status(str(ctx.worktree_root)), end="")
+    return True
+
+
 def cmd_profile(ctx, name: str, folder: str | None = None) -> int:
     """Show the clone's profile, or switch it to `name` (decision 0197).
 
@@ -772,13 +787,8 @@ def cmd_profile(ctx, name: str, folder: str | None = None) -> int:
         print("  The profile decides which gates run, so it is the founder's to switch, not this "
               "session's.", file=sys.stderr)
         return 1
-    if folder is not None:
-        try:
-            workspace.bind(ctx.common_dir, folder)
-        except (OSError, ValueError, store.LockTimeout) as exc:
-            print(f"workspace: {exc}", file=sys.stderr)
-            return 1
-        print(workspace.status(str(ctx.worktree_root)), end="")
+    if folder is not None and not _link_workspace(ctx, folder):
+        return 1
     store.write_json(store.tier_b(ctx, config.PROFILE_FILE), {config.PROFILE: name})
     config.clear_switch(ctx, config.PROFILE)
     print(f"profile: {name}")
@@ -1171,7 +1181,7 @@ def _freeze_parser(sub: argparse._SubParsersAction) -> None:
 
 
 def _profile_parser(sub: argparse._SubParsersAction) -> None:
-    profiled = sub.add_parser("profile", help="show or switch the clone's profile")
+    profiled = sub.add_parser("profile", allow_abbrev=False, help="show or switch the clone's profile")
     profiled.add_argument("--workspace", help="link Codex rules and publication confirmations to a folder")
     profiled.add_argument("name", nargs="?", default="", choices=("", "lite", "full"))
 

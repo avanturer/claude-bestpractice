@@ -6,6 +6,8 @@
   New chats, resumed chats and linked worktrees get the path to the live rules.
   Recognised publication actions require a one-use `+publish` reply in that chat.
   Existing profiles keep their current behaviour until a folder is linked.
+- On macOS, the Codex gate launcher uses the installer's Python interpreter
+  when launched by a desktop app with a different PATH.
 
 - When Git could not resolve a review base, `vbw diff-id` said nothing changed.
   It now distinguishes unavailable comparisons from a verified empty diff.

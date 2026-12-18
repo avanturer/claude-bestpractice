@@ -30,6 +30,11 @@ from vibecode_bestway.gitctx import resolve_for_cli, trunk  # noqa: E402
 
 
 def open_pr(ctx, base: str) -> int:
+    from vibecode_bestway import workspace
+
+    if workspace.active(str(ctx.worktree_root)):
+        print("Request a separate push and pull request for this Codex workspace.", file=sys.stderr)
+        return 1
     problems = delivery.ready(ctx, base)
     if problems:
         print("not ready to open a pull request:", file=sys.stderr)

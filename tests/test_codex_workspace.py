@@ -6,7 +6,7 @@ import json
 import os
 import subprocess
 import sys
-from unittest import mock
+from unittest import mock, skipIf
 
 from helpers import BIN, git, make_repo
 from test_codex_gates_answer_as_codex_reads import CodexCase
@@ -100,7 +100,7 @@ class TestWorkspace(CodexCase):
         self.bind()
         self.repo = self.outer
         for line in ("glab mr merge 5", "gh pr create --fill", "gh pr review 4 --approve",
-                     "git push origin feature", "bash -c 'git push'", "curl -d test https://example.invalid",
+                     "git push origin feature", "uv run glab mr create", "curl -d test https://example.invalid",
                      "kubectl apply -f x", "glab ci run", "aws s3 cp report s3://shared/file"):
             with self.subTest(line=line):
                 self.challenge(line)
@@ -148,6 +148,85 @@ class TestWorkspace(CodexCase):
         self.assert_refused(self.call("git commit -am changed && " + push), "separate")
         self.rules.unlink()
         self.assert_refused(self.call(push), "unavailable")
+
+    def test_unmapped_merge_tools_must_go_through_the_existing_merge_checks(self):
+        self.bind()
+        self.repo = self.other
+        for suffix in ("github_merge_pull_request", "github_enable_auto_merge"):
+            proc = self.codex("pre-tool", "PreToolUse.Bash.json",
+                              tool_name=f"mcp__codex_apps__{suffix}",
+                              tool_input={"repository_full_name": "org/project", "pr_number": 12})
+            self.assert_refused(proc, "merge checks")
+
+    def test_bundled_publishers_cannot_send_two_actions_on_one_word(self):
+        self.bind()
+        self.repo = self.other
+        for line in ('vbw-ship --pr', f'python3 "{BIN / "vbw-ship"}" --pr',
+                     f'"{BIN / "vbw-ship"}" --pr'):
+            self.assert_refused(self.call(line), "separate")
+        self.assert_let_through(self.call("vbw-ship --stack"))
+
+    def test_registrations_are_private_even_before_setup_and_never_cross_folders(self):
+        from vibecode_bestway import workspace
+
+        registry = workspace.registry()
+        self.assert_refused(self.patch(f"*** Add File: {registry}", "+fake"), "workspace settings")
+        self.bind()
+        other = self.tmp / "second"
+        other.mkdir()
+        rules = other / "AGENTS.md"
+        rules.write_text("second")
+        self.repo = make_repo(other)
+        self.bind(other)
+        rules.unlink()
+        line = f'git -C "{self.repo}" push origin feature'
+        self.repo = self.outer
+        self.assert_refused(self.call(line), "workspace")
+        self.repo = self.tmp
+        self.assert_refused(self.call("git push && " + line), "one colleague-visible")
+
+    def test_disabled_repository_keeps_its_opt_out(self):
+        self.bind()
+        path = self.repo / ".claude" / "vibecode-bestway" / "config.json"
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text('{"enabled":false}')
+        self.assert_let_through(self.call("glab mr approve 2"))
+
+    def test_only_the_users_terminal_can_link_a_directory(self):
+        for args in ('full --workspace "{}"', '--workspace "{}" full', 'full --workspace="{}"'):
+            command = f'python3 "{BIN / "vbw"}" profile ' + args.format(self.outer)
+            self.assert_refused(self.call(command), "terminal")
+        with mock.patch.dict(os.environ, {"VBW_SESSION_ID": "office"}):
+            self.bind(ok=False)
+        self.assertNotIn(str(self.rules), self.start_context(self.repo))
+
+    def test_explicit_target_is_guarded_across_cd_and_nested_shells(self):
+        self.bind()
+        self.repo = self.tmp
+        cmd = f'cd -- "{self.other}" && git push origin feature'
+        self.confirm(self.challenge(cmd))
+        git(["commit", "-qm", "changed", "--allow-empty"], self.other)
+        self.challenge(cmd)
+        for line in (f"bash -c '{cmd}'", f"bash -c 'cd \"{self.other}\" && git push origin feature'",
+                     f'echo local && cd "{self.other}" && git push origin feature',
+                     f'git -C "{self.other}" push origin feature && echo done'):
+            self.assert_refused(self.call(line), "separate")
+        self.repo = self.other
+        self.assert_refused(self.call("bash -c 'git commit --allow-empty -m changed && git push origin feature'"),
+                            "separate")
+        self.assert_let_through(self.call("echo local && git status"))
+
+    @skipIf(os.name == "nt", "POSIX launcher")
+    def test_mac_launcher_uses_the_installer_python_even_with_a_short_app_path(self):
+        from vibecode_bestway import codexinstall
+
+        with mock.patch.object(sys, "platform", "darwin"):
+            ok, said = codexinstall.write_user_hooks(None, codexinstall._shipped())
+        self.assertTrue(ok, said)
+        proc = subprocess.run([str(codexinstall.launcher()), "--which"], env={"PATH": str(self.tmp)},
+                              capture_output=True, text=True, timeout=30)
+        self.assertEqual(proc.returncode, 1, proc.stderr)
+        self.assertEqual(proc.stderr, "")
 
     def test_explicit_parent_follows_the_clone_and_survives_compaction(self):
         self.assertNotIn(str(self.rules), self.start_context(self.repo))

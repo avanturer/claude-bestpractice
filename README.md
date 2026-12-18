@@ -1081,8 +1081,13 @@ python3 "$vbw" profile full --workspace "/absolute/path/to/work"
 python3 "$vbw" profile
 ```
 
+On macOS, install with a stable Python 3.10+ executable whose absolute path has no spaces.
+The Codex launcher uses that interpreter even if the app has a different PATH.
+Run the installer again if that interpreter moves.
+
 This enables Full for that clone. The folder registration covers **all** descendants
-and their linked Git worktrees. It survives a switch to lite. To unlink, remove its
+and their linked Git worktrees. It survives a switch to lite. Explicitly disabled
+projects retain their opt-out. Check for an inactive warning. To unlink, remove its
 line in `$CODEX_HOME/plugins/data/vibecode-bestway-vibecode-bestway/workspaces.txt`
 (default Codex home `~/.codex`) from your terminal. Keep the parent rules outside
 the company repository. Only the path is registered. Durable instructions belong in
@@ -1099,7 +1104,9 @@ messages, uploads, remote jobs and deployments stop for a preview. Check the rec
 visible text, files, branch, revision, tests and risks. Reply in the same main chat with
 only `+publish` and the displayed code within ten minutes. One attempt consumes it.
 Another user turn cancels it. A changed tool input or detected Git revision requires a
-new code. Normal merge, release and host checks still apply. Give any required
+new code. Run each action directly. Split `vbw-ship --pr` into a push and a separate
+PR request. Use `gh pr merge` from the target checkout for GitHub merges.
+Normal merge, release and host checks still apply. Give any required
 `+merge` or `+release` separately before approving the final action.
 
 The check covers intercepted tool inputs and visible commands. It cannot verify
