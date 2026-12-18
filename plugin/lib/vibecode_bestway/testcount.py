@@ -231,21 +231,57 @@ def _case_bases(module: ast.Module) -> set[str]:
     return names
 
 
+def _plain_collection(module: ast.Module) -> bool:
+    # pytest collects imported callables and aliases as well as def statements.
+    pending = list(module.body)
+    while pending:
+        node = pending.pop()
+        if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)):
+            continue
+        pending.extend(ast.iter_child_nodes(node))
+        if isinstance(node, ast.alias):
+            name = node.asname or node.name
+            if name == "*":
+                return False
+        elif isinstance(node, ast.Name) and isinstance(node.ctx, ast.Store):
+            name = node.id
+        else:
+            continue
+        if name.startswith(("test", "Test")) and name not in _CASES:
+            return False
+    return True
+
+
 def _only_cases(source: str, count: int) -> bool:
     """Every declaration must be a method on a discoverable unittest class."""
-    if "unittest" not in source or re.search(r"(?m)^\s*(?:from|import)\s+pytest\b", source):
+    from .discipline import parse_quietly
+
+    if "unittest" not in source:
         return False
-    module = ast.parse(source)
+    try:
+        module = parse_quietly(source)
+    except RecursionError:
+        return False
+    if not _plain_collection(module):
+        return False
     bases = _case_bases(module)
     methods = 0
     for node in module.body:
         if not isinstance(node, ast.ClassDef):
             continue
-        if not any(ast.unparse(base) in bases for base in node.bases):
+        if not any(_base_name(base) in bases for base in node.bases):
             continue
         methods += sum(isinstance(item, (ast.FunctionDef, ast.AsyncFunctionDef))
                        and item.name.startswith("test") for item in node.body)
     return methods == count
+
+
+def _base_name(base: ast.expr) -> str:
+    if isinstance(base, ast.Name):
+        return base.id
+    if isinstance(base, ast.Attribute) and isinstance(base.value, ast.Name):
+        return f"{base.value.id}.{base.attr}"
+    return ""
 
 
 def _discovery_root(root: Path, path: Path) -> str | None:
@@ -257,39 +293,46 @@ def _discovery_root(root: Path, path: Path) -> str | None:
             if directory.parent == root and directory.name in ("test", "tests"):
                 return directory.name
             return None
+        _case_file(directory / "__init__.py")
         directory = directory.parent
     return ""
 
 
 def _case_file(path: Path) -> str:
-    if path.name == "conftest.py" or path.is_symlink():
+    if path.name == "conftest.py" or hostos.is_symlink(path):
         raise ValueError("Cannot assume unittest discovery")
     with path.open("rb") as stream:
         data = stream.read(MAX_BYTES + 1)
     if len(data) > MAX_BYTES:
         raise ValueError("Test source exceeds the scan limit")
-    return data.decode("utf-8-sig")
+    source = data.decode("utf-8-sig")
+    if re.search(r"\b(?:load_tests|setup_module|teardown_module|pytest)\b", source):
+        raise ValueError("Custom test collection or setup")
+    return source
+
+
+def _case_sources(root: Path):
+    # Configuration is loaded by tool hooks too. Bound the total parsed text.
+    remaining = 4_000_000
+    for index, path in enumerate(_test_files(root, (), {".py"}), 1):
+        source = _case_file(path)
+        remaining -= len(source)
+        if index == MAX_FILES or remaining < 0:
+            raise ValueError("Incomplete test scan")
+        count = count_in_text(source, ".py")
+        if count or _pytest(path.relative_to(root).as_posix(), path.name, _PYTEST_DEFAULT):
+            yield path, source, count
 
 
 def unittest_discovery(root: Path) -> list[str] | None:
     """Arguments for one stdlib run covering every Python test, or None if uncertain."""
     starts = set()
-    # Configuration is loaded by tool hooks too. Bound the total parsed text.
-    remaining = 4_000_000
     try:
-        for index, path in enumerate(_test_files(root, (), {".py"}), 1):
-            if index == MAX_FILES:
+        for path, source, count in _case_sources(root):
+            if not count or not _only_cases(source, count):
                 return None
-            source = _case_file(path)
-            remaining -= len(source)
-            if remaining < 0:
-                return None
-            count = count_in_text(source, ".py")
-            if count:
-                if not _only_cases(source, count):
-                    return None
-                starts.add(_discovery_root(root, path))
-    except (OSError, ValueError, SyntaxError, RecursionError):
+            starts.add(_discovery_root(root, path))
+    except (OSError, ValueError, SyntaxError):
         return None
     if len(starts) != 1:
         return None

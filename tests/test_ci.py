@@ -1290,6 +1290,19 @@ class TestAModuleTheRunnerCannotImportIsAMissingRunner(CICase):
         self.assertNotEqual(refused.returncode, 0)
         self.assertIn("real stdlib failure", refused.stderr)
 
+    def test_imported_test_never_turns_a_mixed_suite_green(self):
+        from vibecode_bestway import ci, evidence
+
+        self.write("tests/test_imported.py", "from shared import check as test_failure\n")
+        self.write("shared.py", "def check(): raise AssertionError('not a TestCase')\n")
+        self.commit("pytest collects an imported function")
+        ci.install(self.ctx())
+        for result in (subprocess.run([str(CLI), "run"], cwd=self.repo, capture_output=True,
+                                      text=True, env=self.env, timeout=180), self.push()):
+            self.assertNotEqual(0, result.returncode, result.stdout)
+            self.assertIn("cannot import pytest", result.stderr)
+        self.assertFalse(evidence._run_path(self.ctx()).exists())
+
     def test_it_is_refused_as_a_runner_that_is_missing(self):
         from vibecode_bestway import ci, evidence
 

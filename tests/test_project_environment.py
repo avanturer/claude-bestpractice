@@ -134,6 +134,25 @@ class TestTheDetectedCommand(RepoCase):
                 self.assertEqual(config.detect_test_command(self.repo), ["python3", "-m", "pytest", "-q"])
                 path.unlink()
 
+    def test_custom_collection_or_imported_tests_are_not_silently_dropped(self):
+        main = self.write("tests/test_a.py", self.CASE)
+        for name, body in (("tests/test_imported.py", "from shared import check as test_failure\n"),
+                           ("tests/test_imported.py", self.CASE + "from shared import check as test_failure\n"),
+                           ("tests/other_test.py", "raise RuntimeError('collection')\n"),
+                           ("tests/test_hooks.py", self.CASE + "def setup_module(): raise RuntimeError()\n"),
+                           ("tests/test_hooks.py", self.CASE + "def load_tests(*args): return None\n"),
+                           ("tests/__init__.py", "def load_tests(*args): return None\n"),
+                           ("tests/test_mixed.py", self.CASE + "test_extra = lambda: False\n")):
+            with self.subTest(name=name, body=body):
+                path = self.write(name, body)
+                self.assertEqual(config.detect_test_command(self.repo), ["python3", "-m", "pytest", "-q"])
+                path.unlink()
+        main.write_text(self.CASE + "value = " + "1+" * 5000 + "1\n")
+        # Depending on CPython and its stack limit this parses or raises.
+        self.assertIn(config.detect_test_command(self.repo)[2], ("pytest", "unittest"))
+        with mock.patch("ast.parse", side_effect=RecursionError):
+            self.assertEqual(config.detect_test_command(self.repo), ["python3", "-m", "pytest", "-q"])
+
     def test_a_uv_project_is_given_uv_run(self):
         self.write("backend/pyproject.toml", "[tool.pytest.ini_options]\n")
         self.write("backend/uv.lock", "version = 1\n")
