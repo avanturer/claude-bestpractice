@@ -95,15 +95,57 @@ _UV_VALUES = frozenset("""
 _UV_TOOL_VALUES = _UV_VALUES | {
     "--from", "-c", "--constraints", "-b", "--build-constraints", "--overrides", "--torch-backend",
 }
-_NPX_VALUES = frozenset("""
+_PACKAGE_VALUES = frozenset("""
     --cache --prefix --registry --userconfig --globalconfig --package -p --workspace -w
     --loglevel --logs-dir --logs-max --tag --scope --access --auth-type --cache-min --cache-max
     --proxy --https-proxy --cafile --cert --key --fetch-retries --fetch-timeout --script-shell
     --location --before --os --cpu --libc --include --omit --node-options --otp --call -c
 """.split())
 _RUNNER_VALUES = {"-C", "--cwd", "--directory", "--project", "--package", "-p", "--prefix"}
-_RUNNERS = {"uv": _UV_VALUES, "uvx": _UV_TOOL_VALUES, "npx": _NPX_VALUES,
-            "pnpx": _NPX_VALUES, "bunx": _NPX_VALUES}
+_RUNNERS = {"uv": _UV_VALUES, "uvx": _UV_TOOL_VALUES,
+            "pnpx": _PACKAGE_VALUES, "bunx": _PACKAGE_VALUES}
+
+
+# npx-cli stops at the first positional word. Unknown npm options take a value
+# unless another option follows. Keep Boolean settings and their aliases together.
+_NPX_SWITCHES = frozenset("""
+    all allow-same-version audit bin-links browser bypass-2fa color commit-hooks
+    dangerously-allow-all-scripts description dev diff-ignore-all-space diff-name-only diff-no-prefix
+    diff-text dry-run engine-strict expect-results force foreground-scripts format-package-lock fund
+    git-tag-version global global-style if-present ignore-scripts include-staged include-workspace-root
+    include-attestations init-private install-links json legacy-bundling legacy-peer-deps link long
+    offline omit-lockfile-registry-resolved optional package-lock package-lock-only parseable
+    allow-scripts-pending allow-scripts-pin prefer-dedupe prefer-offline prefer-online production
+    progress provenance read-only rebuild-bundle save save-bundle save-dev save-exact save-optional
+    save-peer save-prod packages-all shrinkwrap sign-git-commit sign-git-tag strict-peer-deps
+    strict-allow-scripts strict-ssl timing unicode update-notifier usage version versions workspaces
+    workspaces-update yes always-spawn ignore-existing shell-auto-fallback no-install quiet q v help h
+    d dd ddd s silent verbose desc local no porcelain readonly iwr ws a f g l S B D E O P ? H y
+""".split())
+_NPX_REQUIRED = {"package", "p", "cache", "userconfig", "call", "c", "shell", "npm", "node-arg", "n"}
+
+
+def _npx_option(argv: list[str], i: int) -> tuple[str, str, int]:
+    key, sep, value = argv[i].lstrip("-").partition("=")
+    i += 1
+    if sep or i == len(argv) or key.removeprefix("no-") in _NPX_SWITCHES or key == "no-install":
+        return key, value, i
+    if key in _NPX_REQUIRED or not argv[i].startswith("-"):
+        return key, argv[i], i + 1
+    return key, "", i
+
+
+def _npx(argv: list[str]) -> tuple[list[str], list[str]]:
+    """--call runs a shell script instead of a positional executable."""
+    scripts = []
+    i = 1
+    while i < len(argv):
+        if argv[i] == "--" or not argv[i].startswith("-"):
+            return (argv if scripts else argv[i + (argv[i] == "--"):]), scripts
+        key, value, i = _npx_option(argv, i)
+        if key in ("call", "c") and value:
+            scripts.append(value)
+    return argv, scripts
 
 
 def _takes_value(word: str, valued: set | frozenset) -> bool:
@@ -119,7 +161,7 @@ def _takes_value(word: str, valued: set | frozenset) -> bool:
 def _launched(argv: list[str]) -> list[str]:
     """The first positional command after the runner's options, regardless of its name."""
     name = shellcmd.program_name(argv[0])
-    ready = name in ("npx", "pnpx", "bunx", "uvx")
+    ready = name in ("pnpx", "bunx", "uvx")
     valued = _RUNNERS.get(name, _RUNNER_VALUES)
     words = iter(enumerate(argv[1:], 1))
     for index, word in words:
@@ -142,7 +184,9 @@ def _launched(argv: list[str]) -> list[str]:
 def _program(argv: list[str]) -> list[str]:
     """Identify the executable behind a launcher, including the plugin's own CLIs."""
     name = shellcmd.program_name(argv[0])
-    if name in {"uv", "uvx", "poetry", "pipenv", "pdm", "hatch", "rye", "npx", "pnpx", "bunx"}:
+    if name == "npx":
+        return _npx(argv)[0]
+    if name in {"uv", "uvx", "poetry", "pipenv", "pdm", "hatch", "rye", "pnpx", "bunx"}:
         return _launched(argv)
     if name.startswith("python"):
         for i, word in enumerate(argv[1:], 1):
@@ -236,6 +280,8 @@ def _child_lines(read: shellcmd.Line, index: int, argv: list[str], here: set[Pat
     """Substitutions run in the parent. A script handed to a runner runs in the child."""
     part = read.commands[index]
     children = [(inner, here) for inner in part.nested()]
+    if argv and shellcmd.program_name(argv[0]) == "npx":
+        children.extend((script, bases) for script in _npx(argv)[1])
     if argv and len(argv) < len(part.words):
         child = copy.copy(part)
         child.words = part.words[-len(argv):]
@@ -347,7 +393,7 @@ def _direct(line: str) -> bool:
 
 def _indirect(part: shellcmd.Command) -> bool:
     argv, folders = _invocation(part)
-    return bool(folders or argv and shellcmd.program_name(argv[0]) in shellcmd._SCRIPT_RUNNERS)
+    return bool(folders or argv and shellcmd.program_name(argv[0]) in shellcmd._SCRIPT_RUNNERS | {"npx"})
 
 
 def _plain_cd(part: shellcmd.Command) -> bool:

@@ -368,6 +368,29 @@ class TestWorkspace(CodexCase):
                 self.challenge(f"npx {options} npm --prefix linked publish")
                 self.assert_let_through(self.call(f"npx {options} npm --prefix linked --version"))
 
+    def test_npx_takes_option_values_before_the_first_positional_command(self):
+        self.bind()
+        self.repo = self.tmp
+        for options in ("--offline --shell /bin/sh", "--script-shell /bin/sh",
+                        "--fetch-retry-factor 10", "--fetch-retry-factor=10", "--noproxy localhost",
+                        "-y --cache npm", "--prefer-offline --no-install", "--offline --",
+                        "--registry https://example.invalid/git -q"):
+            with self.subTest(options=options):
+                self.challenge(f"npx {options} npm --prefix linked publish")
+                self.assert_let_through(self.call(f"npx {options} npm --prefix private publish"))
+                self.assert_let_through(self.call(f"npx {options} echo npm --prefix linked publish"))
+
+    def test_npx_call_runs_a_child_shell_and_uvx_obeys_its_directory(self):
+        self.bind()
+        self.repo = self.tmp
+        for line in ('npx -c "npm --prefix linked publish"', 'npx --call="npm --prefix linked publish"',
+                     "npx -y --package npm --call 'git -C linked push origin feature'",
+                     "uvx --directory linked --from awscli aws s3 cp report s3://shared/file"):
+            with self.subTest(line=line):
+                self.assert_refused(self.call(line), "separate")
+        self.assert_let_through(self.call("npx --call 'git -C linked status'"))
+        self.assert_let_through(self.call("npx echo --call 'git -C linked push'"))
+
     def test_explicit_target_is_guarded_across_cd_and_nested_shells(self):
         self.bind()
         self.repo = self.tmp
