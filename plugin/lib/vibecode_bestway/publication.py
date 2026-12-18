@@ -80,20 +80,39 @@ def _remote(program: str, args: list[str]) -> bool:
     return program in _SEND
 
 
-_RUNNER_VALUES = {"-C", "-D", "-d", "--cwd", "--dir", "--directory", "--project", "--prefix",
-                  "--python", "--package", "--with", "--with-editable", "--with-requirements",
-                  "--config-file", "--env-file", "--cache-dir", "--index", "--index-url", "--group"}
+# Options which consume a separate word before the command in `uv run --help`.
+_UV_VALUES = frozenset("""
+    --extra --no-extra --group --no-group --only-group --no-editable-package --env-file
+    -w --with --with-editable --with-requirements --package --python-platform --index
+    --default-index -i --index-url --extra-index-url -f --find-links --index-strategy
+    --keyring-provider -P --upgrade-package --upgrade-group --resolution --prerelease
+    --prerelease-package --fork-strategy --exclude-newer --exclude-newer-package
+    --no-sources-package --reinstall-package --link-mode -C --config-setting
+    --config-settings-package --no-build-isolation-package --no-build-package
+    --no-binary-package --cache-dir --refresh-package -p --python --color
+    --allow-insecure-host --directory --project --config-file
+""".split())
+_RUNNER_VALUES = {"-C", "--cwd", "--directory", "--project", "--package", "-p", "--prefix"}
 
 
 def _launched(argv: list[str]) -> list[str]:
-    """Recognize a program only after consuming the runner's option arguments."""
-    names = _REMOTE | _SEND | {"git", "make", "gmake", "just", "npm", "pnpm", "yarn", "cargo"}
+    """The first positional command after the runner's options, regardless of its name."""
+    name = shellcmd.program_name(argv[0])
+    ready = name in ("npx", "pnpx", "bunx")
+    valued = _UV_VALUES if name == "uv" else _RUNNER_VALUES
     words = iter(enumerate(argv[1:], 1))
     for index, word in words:
-        if word in _RUNNER_VALUES:
+        if word in valued:
             next(words, None)
-        elif not word.startswith("-") and shellcmd.program_name(word) in names:
-            return argv[index:]
+        elif word == "--" and ready:
+            return argv[index + 1:]
+        elif not word.startswith("-"):
+            if ready:
+                return argv[index:]
+            if word == "run":
+                ready = True
+            elif word != "tool":
+                break
     return argv
 
 
@@ -180,11 +199,27 @@ def _normal(part: shellcmd.Command) -> shellcmd.Command:
 
 def _invocation(part: shellcmd.Command) -> tuple[list[str], list[str]]:
     wrappers: list[list[str]] = []
-    argv = shellcmd.unwrapped(part.argv(), wrappers=wrappers)
-    run = _program(argv) if argv else []
-    if len(run) < len(argv):
+    run = part.argv()
+    for _ in range(shellcmd.MOST_WRAPPERS):
+        argv = shellcmd.unwrapped(run, wrappers=wrappers)
+        run = _program(argv) if argv else []
+        if len(run) == len(argv):
+            break
         wrappers.append(argv[:len(argv) - len(run)])
     return run, _wrapper_dirs(wrappers)
+
+
+def _child_lines(read: shellcmd.Line, index: int, argv: list[str], here: set[Path], bases: set[Path]):
+    """Substitutions run in the parent. A script handed to a runner runs in the child."""
+    part = read.commands[index]
+    children = [(inner, here) for inner in part.nested()]
+    if argv and len(argv) < len(part.words):
+        child = copy.copy(part)
+        child.words = part.words[-len(argv):]
+        read.commands[index] = child
+    nested = set(part.nested())
+    children.extend((inner, bases) for inner in shellcmd.lines_run_by(read, index) if inner not in nested)
+    return children
 
 
 def _directories(argv: list[str]) -> list[str]:
@@ -234,9 +269,7 @@ def _steps(line: str, initial: set[Path], places: set[Path]):
         places.update(here)
         argv, folders = _invocation(part)
         bases = _moved(here, folders)
-        nested = part.nested()
-        children = [(inner, here if inner in nested else bases) for inner in shellcmd.lines_run_by(read, i)]
-        yield argv, bases, children
+        yield argv, bases, _child_lines(read, i, argv, here, bases)
         if argv[:1] in (["cd"], ["pushd"]):
             certain = part.joint == "&&" and (not i or read.commands[i - 1].joint != "||")
             skipped.setdefault(part.scope, set()).update(here)
@@ -284,9 +317,14 @@ def _direct(line: str) -> bool:
     read = shellcmd.parse(line)
     if not read.modelled or shellcmd.lines_inside(line) or any(_normal(c) is not c for c in read.commands):
         return False
-    if any(_invocation(part)[1] for part in read.commands):
+    if any(_indirect(part) for part in read.commands):
         return False
     return all(_plain_cd(part) for part in read.commands[:-1])
+
+
+def _indirect(part: shellcmd.Command) -> bool:
+    argv, folders = _invocation(part)
+    return bool(folders or argv and shellcmd.program_name(argv[0]) in shellcmd._SCRIPT_RUNNERS)
 
 
 def _plain_cd(part: shellcmd.Command) -> bool:

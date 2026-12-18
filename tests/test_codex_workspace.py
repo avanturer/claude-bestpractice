@@ -322,6 +322,23 @@ class TestWorkspace(CodexCase):
         self.assert_let_through(self.call("npm --prefix linked --prefix private run deploy"))
         self.assert_let_through(self.call("npm --prefix private run deploy -- --prefix linked"))
 
+    def test_runner_options_end_before_the_next_executable_and_its_wrappers(self):
+        self.bind()
+        self.repo = self.tmp
+        for line in ("uv run env -C linked git push origin feature", "uv run env -C linked glab mr create",
+                     "env LC_ALL=C uv run --offline env --chdir=linked git push",
+                     "uv run -- sh -c 'git -C linked push origin feature'",
+                     "uv run --project private bash -c 'git -C linked push'",
+                     "uv run env -C linked python3 /tools/vbw-ship --pr"):
+            with self.subTest(line=line):
+                self.assert_refused(self.call(line), "separate")
+        for options in ("--find-links ./npm", "--extra npm", "--no-group npm", "-f ./git",
+                        "--offline", "--with=git --", "--extra-index-url https://example.invalid/git"):
+            with self.subTest(options=options):
+                self.challenge(f"uv run {options} git -C linked push origin feature")
+                self.assert_let_through(self.call(f"uv run {options} git -C linked status"))
+        self.assert_let_through(self.call("uv run echo git -C linked push origin feature"))
+
     def test_explicit_target_is_guarded_across_cd_and_nested_shells(self):
         self.bind()
         self.repo = self.tmp
