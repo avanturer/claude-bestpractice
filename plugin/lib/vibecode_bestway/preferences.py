@@ -98,47 +98,63 @@ def _binding(file: Path, limit: int) -> bytes | None:
     return data if len(data) <= limit else b""
 
 
-def _known_main(ctx: GitContext, root: Path) -> bool:
-    marker = path(ctx).with_suffix(".main")
-    expected = _main_identity(root)
-    saved = _binding(marker, max(64, len(expected)))
-    # Device numbers can change after a WSL restart. Keep the original marker
-    # readable by older hosts. Bind the volume and directory to its exact bytes
-    # only while the original identity is still verifiable.
-    proof = marker.with_suffix(".volume")
+def _claim_main(marker: Path, expected: bytes) -> bool:
+    # Older hosts use exclusive creation too. Never rename over a racing owner.
+    try:
+        fd = os.open(marker, os.O_CREAT | os.O_EXCL | os.O_WRONLY, 0o600)
+    except FileExistsError:
+        return False
+    with os.fdopen(fd, "wb") as stream:
+        stream.write(expected)
+    return True
+
+
+def _volume_prefix(root: Path) -> bytes:
     inode = root.stat().st_ino
     volume = getattr(os.statvfs(root), "f_fsid", 0) if hasattr(os, "statvfs") else 0
-    prefix = f"{volume}:{inode}:".encode()
-    existing = _binding(proof, len(prefix) + max(64, len(expected)))
-    if existing is not None:
-        return bool(volume and inode and saved and existing == prefix + saved)
-    if saved is None:
-        if ctx.is_worktree or not config.enforcing(ctx)[0]:
-            return False
-    elif saved != expected:
-        return False
-    elif not volume or not inode:
-        return True
+    return f"{volume}:{inode}:".encode() if volume and inode else b""
 
-    # A separate Git directory may have more than one apparent main checkout.
-    # Publish complete records and never replace another claimant's binding.
+
+def _remember_volume(proof: Path, identity: bytes) -> bool:
+    # Only called after an exact legacy match. Publication is optional on
+    # read-only mounts, but an existing conflicting proof must still veto it.
     try:
-        with store.file_lock(marker.with_suffix(".binding-lock")):
-            current = _binding(marker, max(64, len(expected)))
-            bound = _binding(proof, len(prefix) + len(expected))
-            if current is None and saved is None and bound is None:
-                store.atomic_write(marker, expected)
-            elif current != expected:
-                return False
+        with store.file_lock(proof.with_suffix(".binding-lock")):
+            bound = _binding(proof, len(identity))
             if bound is not None:
-                return bool(volume and inode and bound == prefix + expected)
-            if volume and inode:
-                store.atomic_write(proof, prefix + expected)
+                return bound == identity
+            store.atomic_write(proof, identity)
             return True
     except store.LockTimeout:
         return False
-    except PermissionError:
-        return saved == expected  # Read-only legacy checkout.
+    except OSError as exc:
+        import errno
+
+        if exc.errno not in (errno.EROFS, errno.EACCES, errno.EPERM):
+            raise
+        return _binding(proof, len(identity)) in (None, identity)
+
+
+def _known_main(ctx: GitContext, root: Path) -> bool:
+    marker = path(ctx).with_suffix(".main")
+    expected = _main_identity(root)
+    limit = max(64, len(expected))
+    saved = _binding(marker, limit)
+    # Device numbers can change after a WSL restart. Keep the original marker
+    # readable by older hosts and bind the volume and inode to its exact bytes.
+    proof = marker.with_suffix(".volume")
+    prefix = _volume_prefix(root)
+    existing = _binding(proof, len(prefix) + limit)
+    if existing is not None:
+        return bool(prefix and saved and existing == prefix + saved)
+    if saved is None:
+        if ctx.is_worktree or not config.enforcing(ctx)[0]:
+            return False
+        if not _claim_main(marker, expected):
+            return False
+    elif saved != expected:
+        return False
+    return not prefix or _remember_volume(proof, prefix + expected)
 
 
 def _main_protocol(ctx: GitContext) -> bytes | None:

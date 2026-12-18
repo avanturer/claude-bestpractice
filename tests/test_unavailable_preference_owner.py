@@ -84,6 +84,34 @@ class TestUnknownOwner(shared.RepoCase):
         self.call("set", "first", "0", body="first rule", cwd=old)
         self.assertIn("first rule", self.call("get", "first"))
 
+    def test_verified_legacy_read_on_read_only_volume(self) -> None:
+        import errno
+
+        ctx = self.ctx()
+        marker = preferences.path(ctx).with_suffix(".main")
+        marker.write_bytes(preferences._main_identity(self.repo))
+        with mock.patch.object(os, "open", side_effect=OSError(errno.EROFS, "read-only")):
+            self.assertTrue(preferences._known_main(ctx, self.repo))
+
+    def test_a_legacy_host_can_claim_the_marker_during_first_start(self) -> None:
+        ctx = self.ctx()
+        marker = preferences.path(ctx).with_suffix(".main")
+        original_open, original_replace = os.open, os.replace
+
+        def race_open(file, flags, *args, **kwargs):
+            if Path(file) == marker and flags & os.O_CREAT:
+                marker.write_bytes(b"other claimant")
+            return original_open(file, flags, *args, **kwargs)
+
+        def race_replace(src, dst, *args, **kwargs):
+            if Path(dst) == marker:
+                marker.write_bytes(b"other claimant")
+            return original_replace(src, dst, *args, **kwargs)
+
+        with mock.patch.object(os, "open", race_open), mock.patch.object(os, "replace", race_replace):
+            self.assertFalse(preferences._known_main(ctx, self.repo))
+        self.assertEqual(marker.read_bytes(), b"other claimant")
+
     def test_remount_keeps_verified_main_but_not_another_filesystem(self) -> None:
         ctx = self.ctx()
         if not hasattr(os, "statvfs") or not getattr(os.statvfs(self.repo), "f_fsid", 0):
@@ -93,10 +121,23 @@ class TestUnknownOwner(shared.RepoCase):
         marker.write_bytes(legacy)
         self.call("set", "old", "0", "--pin", body="Keep this rule")
         old = self.sibling()
-        moved = b"999999:" + str(self.repo.stat().st_ino).encode()
-        with mock.patch.object(preferences, "_main_identity", return_value=moved):
+        from vibecode_bestway.gitctx import resolve
+
+        linked = resolve(old)
+        original = Path.stat
+
+        def remounted(file: Path, **kwargs) -> os.stat_result:
+            info = original(file, **kwargs)
+            if file != self.repo:
+                return info
+            values = list(info)
+            values[2] = info.st_dev + 1
+            return os.stat_result(values)
+
+        with mock.patch.object(Path, "stat", remounted):
+            self.assertNotEqual(legacy, preferences._main_identity(self.repo))
             self.assertIn("Keep this rule", preferences.start(ctx))
-            self.assertTrue(preferences._known_main(ctx, self.repo))
+            self.assertIn("Keep this rule", preferences.start(linked))
             self.assertFalse(preferences._known_main(ctx, old))
         with mock.patch.object(os, "statvfs", return_value=mock.Mock(f_fsid=123456)):
             self.assertIn("unavailable", preferences.start(ctx))
