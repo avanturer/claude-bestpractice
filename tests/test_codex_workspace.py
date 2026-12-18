@@ -1,0 +1,185 @@
+"""An explicitly linked folder supplies the same rules inside and outside its clone."""
+
+from __future__ import annotations
+
+import json
+import os
+import subprocess
+import sys
+from unittest import mock
+
+from helpers import BIN, git, make_repo
+from test_codex_gates_answer_as_codex_reads import CodexCase
+from test_codex_permission_request import decided
+from test_codex_reads_its_own_manifest_and_hooks_file import codex_matches, handlers
+
+
+class TestWorkspace(CodexCase):
+    def setUp(self):
+        super().setUp()
+        env = mock.patch.dict(os.environ, {"CODEX_HOME": str(self.tmp / "private")})
+        env.start()
+        self.addCleanup(env.stop)
+        self.outer = self.tmp / "Работа с данными"
+        self.outer.mkdir()
+        self.rules = self.outer / "AGENTS.md"
+        self.rules.write_text("DO-NOT-INLINE " * 2000, encoding="utf-8")
+        self.repo = self.main_root = make_repo(self.outer)
+        self.other = self.tmp / "linked"
+        git(["worktree", "add", "-qb", "feature", str(self.other), "HEAD"], self.repo)
+
+    def bind(self, root=None, ok=True):
+        proc = subprocess.run([sys.executable, str(BIN / "vbw"), "profile", "full",
+                               "--workspace", str(root or self.outer)], cwd=self.repo,
+                              capture_output=True, text=True, timeout=30)
+        self.assertEqual(proc.returncode == 0, ok, proc.stdout + proc.stderr)
+
+    def start_context(self, root, source="startup"):
+        self.repo = root
+        said = self.codex("session-start", "SessionStart.json", source=source)
+        self.assertEqual(said.returncode, 0, said.stderr)
+        return json.loads(said.stdout)["hookSpecificOutput"]["additionalContext"]
+
+    def call(self, cmd, tool="Bash", **extra):
+        return self.codex("pre-tool", "PreToolUse.Bash.json", tool_name=tool, session_id="office",
+                          tool_input={"command": cmd}, **extra)
+
+    def confirm(self, prompt, chat="office"):
+        proc = self.codex("prompt-capture", "UserPromptSubmit.json", session_id=chat, prompt=prompt)
+        self.assertEqual(proc.returncode, 0, proc.stderr)
+
+    def challenge(self, cmd, tool="Bash"):
+        import re
+
+        proc = self.call(cmd, tool)
+        self.assert_refused(proc, "+publish ")
+        return re.search(r"\+publish [a-f0-9]{12}", self.hook_reason(proc)).group()
+
+    def test_approval_is_once_in_this_chat_for_this_action_even_without_git(self):
+        self.bind()
+        self.repo = self.outer
+        cmd = "glab mr note 7 -m private-preview"
+        word = self.challenge(cmd)
+        self.confirm(word, "another")
+        word = self.challenge(cmd)
+        self.confirm("> " + word)
+        word = self.challenge(cmd)
+        self.confirm(word)
+        other = self.challenge(cmd + "-changed")
+        self.confirm(word)
+        self.assertNotEqual(other, word)
+        self.confirm(self.challenge(cmd))
+        self.assert_let_through(self.call(cmd))
+        self.challenge(cmd)
+        for file in (self.tmp / "private").rglob("*.json"):
+            self.assertNotIn("private-preview", file.read_text(encoding="utf-8"))
+
+    def test_permission_request_never_auto_approves_a_workspace_push(self):
+        self.bind()
+        self.repo = self.other
+        git(["remote", "add", "origin", str(self.tmp / "origin.git")], self.repo)
+        push = "git push -u origin feature"
+        proc = self.codex("pre-tool", "PermissionRequest.json", session_id="office",
+                          tool_input={"command": push})
+        self.assertNotEqual("allow", decided(proc)[0])
+        self.confirm(self.challenge(push))
+        git(["commit", "-qm", "changed", "--allow-empty"], self.repo)
+        self.confirm(self.challenge(push))
+        self.assert_let_through(self.call(push))
+        self.challenge(push)
+
+    def test_chat_in_parent_pushing_explicit_tree_cannot_reuse_old_head(self):
+        self.bind()
+        self.repo = self.outer
+        cmd = f'git -C "{self.other}" push origin HEAD'
+        self.confirm(self.challenge(cmd))
+        git(["commit", "-qm", "changed", "--allow-empty"], self.other)
+        self.challenge(cmd)
+
+    def test_visible_actions_and_reads(self):
+        self.bind()
+        self.repo = self.outer
+        for line in ("glab mr merge 5", "gh pr create --fill", "gh pr review 4 --approve",
+                     "git push origin feature", "bash -c 'git push'", "curl -d test https://example.invalid",
+                     "kubectl apply -f x", "glab ci run", "aws s3 cp report s3://shared/file"):
+            with self.subTest(line=line):
+                self.challenge(line)
+        for line in ("git status", "echo 'git push'", "glab mr view 7", "gh pr list"):
+            self.assert_let_through(self.call(line))
+        for tool in ("mcp__github__create_pull_request", "mcp__gitlab__merge_merge_request",
+                     "mcp__slack__send_message", "mcp__github__add_issue_comment",
+                     "mcp__codex_apps__github_add_review_to_pr", "mcp__github__issue_write"):
+            with self.subTest(tool=tool):
+                self.assertTrue(any(codex_matches(m, tool) for m, _ in handlers("PreToolUse")))
+                self.challenge("hello", tool)
+        self.assert_refused(self.call("git push", agent_id="assistant"), "main chat")
+
+    def test_expiry_cancellation_and_writes_to_the_grant(self):
+        from vibecode_bestway import workspace
+
+        self.bind()
+        self.repo = self.outer
+        cmd = "glab mr approve 2"
+        word = self.challenge(cmd)
+        registry = workspace.registry()
+        pending, = (registry.parent / "publish").glob("*.json")
+        self.assert_refused(self.patch(f"*** Add File: {pending}", "+fake"), "workspace settings")
+        self.assert_refused(self.call(f'rm "{registry}"'), "workspace settings")
+        record = json.loads(pending.read_text())
+        record["at"] -= 601
+        pending.write_text(json.dumps(record))
+        self.confirm(word)
+        self.confirm(self.challenge(cmd))
+        self.confirm("stop")
+        self.challenge(cmd)
+
+    def test_outer_git_target_keeps_trunk_protection_and_binds_the_remote(self):
+        self.bind()
+        self.repo = self.outer
+        push = f'git -C "{self.other}" push origin HEAD'
+        git(["remote", "add", "origin", "old"], self.other)
+        git(["update-ref", "refs/remotes/origin/main", "HEAD"], self.other)
+        git(["symbolic-ref", "refs/remotes/origin/HEAD", "refs/remotes/origin/main"], self.other)
+        self.assert_refused(self.call(push + ":main"), "trunk")
+        self.confirm(self.challenge(push))
+        git(["remote", "set-url", "origin", "new"], self.other)
+        self.challenge(push)
+        self.assert_refused(self.call(push + " && glab mr create"), "one colleague-visible")
+        self.assert_refused(self.call("git commit -am changed && " + push), "separate")
+        self.rules.unlink()
+        self.assert_refused(self.call(push), "unavailable")
+
+    def test_explicit_parent_follows_the_clone_and_survives_compaction(self):
+        self.assertNotIn(str(self.rules), self.start_context(self.repo))
+        self.bind()
+        for root, source in ((self.outer, "startup"), (self.main_root, "resume"),
+                             (self.other, "compact"), (self.other, "startup")):
+            with self.subTest(root=root, source=source):
+                text = self.start_context(root, source)
+                self.assertIn(str(self.rules), text)
+                self.assertNotIn("DO-NOT-INLINE", text)
+                self.assertIn("Read the workspace", text)
+        self.assertNotIn(str(self.rules), self.start_context(make_repo(self.tmp, name="sibling")))
+
+    def test_missing_and_redirected_instructions_are_not_silently_trusted(self):
+        self.bind()
+        self.rules.unlink()
+        self.assertIn("Workspace instructions unavailable", self.start_context(self.other))
+        target = self.tmp / "elsewhere.md"
+        target.write_text("UNRELATED")
+        try:
+            self.rules.symlink_to(target)
+        except OSError:
+            self.skipTest("Links unavailable")
+        text = self.start_context(self.main_root)
+        self.assertIn("Workspace instructions unavailable", text)
+        self.assertNotIn("UNRELATED", text)
+
+    def test_a_workspace_must_contain_the_main_clone_and_have_real_rules(self):
+        bad = self.tmp / "unrelated"
+        bad.mkdir()
+        (bad / "AGENTS.md").write_text("unrelated")
+        self.bind(bad, ok=False)
+        self.rules.unlink()
+        self.bind(ok=False)
+        self.assertNotIn("Read the workspace", self.start_context(self.repo))

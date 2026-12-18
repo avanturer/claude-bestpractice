@@ -37,7 +37,7 @@ import json  # noqa: E402
 import re  # noqa: E402
 
 from vibecode_bestway import ci, config, defects, evidence, formerly, founder, freeze, gitpolicy, hookio, inbox, mergecheck, patch, plan, projectfiles, pullrequest, pwsh, redact, rulescope, search, servers, sessions, shellcmd, sqlscan, store, subagents, vouch, worktree  # noqa: E402
-from vibecode_bestway import gitctx  # noqa: E402
+from vibecode_bestway import gitctx, publication, workspace  # noqa: E402
 from vibecode_bestway.gitctx import GitError  # noqa: E402
 
 WRITE_TOOLS = {"Write", "Edit", "MultiEdit", "NotebookEdit"}
@@ -2236,6 +2236,8 @@ class Call:
 
 def main() -> None:
     heard = hookio.read_event()
+    if heard.event_name == "PreToolUse":
+        publication.guard(heard, promotes_to_production)
     # A server's tool that writes files is judged as the write it is (decision 0060).
     heard = hookio.HookEvent(servers.as_a_write(heard.raw) or heard.raw)
     # Codex's `apply_patch` is one call writing every file of its patch: each is judged as Claude
@@ -2255,8 +2257,27 @@ def main() -> None:
         raise
 
 
+def _workspace_settings(event: hookio.HookEvent) -> None:
+    if not hookio.codex() or event.event_name != "PreToolUse":
+        return
+    file = workspace.registry()
+    if not hostos.is_file(file):
+        return
+    protected = [file, file.parent / "publish"]
+    cwd = event.cwd or os.getcwd()
+    if event.tool_name == "Bash":
+        line = str(event.tool_input.get("command", ""))
+        guarded = [(hostos.realpath(p).casefold(), hostos.realpath(file.parent).casefold()) for p in protected]
+        if _named_in(line, (hostos.realpath(cwd),), guarded, 0, _sets_tar_options(line)):
+            hookio.deny_tool("Only the user may change Codex workspace settings and approvals.")
+    for target in _written(event, cwd):
+        if any(target.is_relative_to(p) or p.is_relative_to(target) for p in protected):
+            hookio.deny_tool("Only the user may change Codex workspace settings and approvals.")
+
+
 def judge(heard: hookio.HookEvent, rules, said: "Call | None" = None) -> "Call":
     """The call judged by `rules`, told what `said`, a write of the same patch before it, was."""
+    _workspace_settings(heard)
     event = hookio.placed(heard, functools.partial(_written, heard))
     ctx = hookio.repo(event.place)
     cfg = config.load(ctx)
@@ -3756,7 +3777,7 @@ def answer_the_escalation(call: Call) -> None:
         if refusal:
             hookio.answer_the_permission_request("deny", refusal)
         raise SystemExit(0) from None
-    if call.escalation:
+    if call.escalation and not publication.guard(call.event, promotes_to_production):
         hookio.answer_the_permission_request("allow")
     raise SystemExit(0)
 

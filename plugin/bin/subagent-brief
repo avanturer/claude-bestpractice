@@ -28,7 +28,7 @@ from vibecode_bestway import upgrade as _upgrade  # noqa: E402
 
 _upgrade.handover(Path(__file__))
 
-from vibecode_bestway import hookio, mergecheck  # noqa: E402
+from vibecode_bestway import hookio, mergecheck, workspace  # noqa: E402
 from vibecode_bestway.gitctx import resolve  # noqa: E402
 
 # Deliberately small. This is re-paid on every spawn, and at several parallel sessions it is the
@@ -271,10 +271,11 @@ def main() -> None:
     # first and the fence cuts last, so without its room it pushed out the founder's newest words
     # and the card. Any other agent's brief is the size it was; the sum stays within the 10,000
     # characters Claude Code keeps of one hook's context.
-    hookio.emit_context("SubagentStart", brief,
+    rules, where = workspace.context(event.cwd) if event.raw.get("agent_type") != "web-researcher" else ("", "")
+    hookio.emit_context("SubagentStart", where + brief,
                         limit=min(BRIEF_CHAR_BUDGET + WORDS_CHARS + 2_000 + len(scope),
                                   hookio.MAX_ADDITIONAL_CONTEXT_CHARS),
-                        lead=_lead(event))
+                        lead=rules + _lead(event))
 
 
 if __name__ == "__main__":

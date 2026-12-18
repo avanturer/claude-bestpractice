@@ -1,6 +1,11 @@
 # Changelog
 
-## v4.6.9
+## v4.7.0
+
+- Codex users can link an outer folder with `vbw profile full --workspace DIR`.
+  New chats, resumed chats and linked worktrees get the path to the live rules.
+  Recognised publication actions require a one-use `+publish` reply in that chat.
+  Existing profiles keep their current behaviour until a folder is linked.
 
 - When Git could not resolve a review base, `vbw diff-id` said nothing changed.
   It now distinguishes unavailable comparisons from a verified empty diff.

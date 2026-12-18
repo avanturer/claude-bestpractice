@@ -89,7 +89,10 @@ def extract_paths(text: str, root: Path) -> list[str]:
 def _prompt():
     # Placed as pre-tool places a call: the founder's `+merge`, typed while the shell stood
     # outside the repository, was dropped here and refused there.
+    from vibecode_bestway import publication
+
     event = hookio.placed(hookio.read_event())
+    publication.capture(event)
     try:
         return event, hookio.repo(event.place)
     except hookio.NotApplicable:
