@@ -269,6 +269,34 @@ class TestWorkspace(CodexCase):
             with self.subTest(line=line):
                 self.assert_let_through(self.call(line))
 
+    def test_failed_or_skipped_cd_does_not_change_the_next_independent_action(self):
+        self.bind()
+        self.repo = self.tmp
+        for line in ("if false; then cd private && echo ok; fi; git -C linked push origin feature",
+                     "cd missing && echo ok; git -C linked push origin feature",
+                     "cd private && (echo ok); git -C linked push origin feature",
+                     "cd missing && echo ok || git -C linked push origin feature"):
+            with self.subTest(line=line):
+                self.assert_refused(self.call(line), "separate")
+
+    def test_directory_options_follow_the_program_that_consumes_them(self):
+        self.bind()
+        self.repo = self.tmp
+        for line in ("uv run --project private git -C linked push origin feature",
+                     "make -sC linked deploy", "make -sClinked deploy",
+                     "npm --prefix linked publish", "npm publish --prefix=linked",
+                     "pnpm --dir linked publish", "yarn --cwd linked publish"):
+            with self.subTest(line=line):
+                self.challenge(line)
+        for line in ("uv --directory linked run git push origin feature",
+                     "env LC_ALL=C uv --directory linked run git push origin feature",
+                     "env -C private uv --directory ../linked run git push origin feature"):
+            self.assert_refused(self.call(line), "separate")
+        for line in ("npm run deploy -- --project linked", "npm run deploy -- --prefix linked",
+                     "npm run deploy --cwd linked", "uv run --project linked git push origin feature"):
+            with self.subTest(line=line):
+                self.assert_let_through(self.call(line))
+
     def test_explicit_target_is_guarded_across_cd_and_nested_shells(self):
         self.bind()
         self.repo = self.tmp

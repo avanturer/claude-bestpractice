@@ -75,7 +75,7 @@ def _remote(program: str, args: list[str]) -> bool:
         return bool({"push", "login", "--push", "deploy", "publish"} & set(args))
     if program in _REMOTE:
         return not args or args[0] not in _READS
-    if program in ("npm", "pnpm", "yarn", "uv", "cargo", "poetry", "make", "just"):
+    if program in ("npm", "pnpm", "yarn", "uv", "cargo", "poetry", "make", "gmake", "just"):
         return bool({"publish", "deploy", "release", "push", "ship"} & set(args))
     return program in _SEND
 
@@ -120,15 +120,39 @@ def binding(line: str) -> bool:
                for argv in _commands(line))
 
 
-def _wrapper_dirs(words: list[str]):
-    """The directories env and sudo select for the program they start."""
-    for i, word in enumerate(words):
-        if word in ("-C", "-D", "--chdir", "--directory", "--cwd", "--project") and i + 1 < len(words):
-            yield words[i + 1]
-        elif word.startswith(("--chdir=", "--directory=", "--cwd=", "--project=")):
-            yield word.split("=", 1)[1]
-        elif word.startswith("-C") and len(word) > 2:
+_DIRECTORY_FLAGS = {
+    "env": ("-C", "--chdir"), "sudo": ("-D", "--chdir"),
+    "make": ("-C", "--directory"), "gmake": ("-C", "--directory"),
+    "npm": ("--prefix",), "pnpm": ("-C", "--dir"), "yarn": ("--cwd",),
+    "uv": ("--directory",), "cargo": ("-C",), "just": ("-d", "--working-directory"),
+    "poetry": ("-C", "--directory"),
+}
+
+
+def _option_dirs(name: str, words: list[str]):
+    """Only flags consumed by this program move it. Stop at forwarded arguments."""
+    flags = _DIRECTORY_FLAGS.get(name, ())
+    args = iter(words)
+    for word in args:
+        if word == "--":
+            break
+        if name in ("make", "gmake"):
+            word = re.sub(r"^-[a-zA-Z]*?C", "-C", word)
+        key, sep, value = word.partition("=")
+        if key in flags:
+            yield value if sep else next(args, "")
+        elif len(word) > 2 and word[:2] in flags:
             yield word[2:]
+
+
+def _wrapper_dirs(words: list[str]):
+    start, name = 0, ""
+    for i, word in enumerate(words):
+        program = shellcmd.program_name(word)
+        if program in _DIRECTORY_FLAGS:
+            yield from _option_dirs(name, words[start:i])
+            start, name = i + 1, program
+    yield from _option_dirs(name, words[start:])
 
 
 def _normal(part: shellcmd.Command) -> shellcmd.Command:
@@ -154,9 +178,10 @@ def _invocation(part: shellcmd.Command) -> tuple[list[str], list[str]]:
 
 
 def _directories(argv: list[str]) -> list[str]:
-    if shellcmd.program_name(argv[0]) in ("make", "just", "npm", "pnpm", "yarn", "uv", "cargo", "poetry"):
-        return list(_wrapper_dirs(argv[1:]))
-    return gitpolicy.split_git(argv)[0]
+    name = shellcmd.program_name(argv[0])
+    if name == "git":
+        return gitpolicy.split_git(argv)[0]
+    return list(_option_dirs(name, argv[1:]))
 
 
 def _moved(bases: set[Path], folders: list[str]) -> set[Path]:
@@ -176,16 +201,25 @@ def _after_cd(here: set[Path], argv: list[str], definite: bool) -> set[Path]:
     return here | {p for p in moved if hostos.is_dir(p)}
 
 
+def _location(read: shellcmd.Line, index: int, locations: dict, skipped: dict) -> set[Path]:
+    """After an AND list, a skipped or failed cd leaves the original directory possible."""
+    scope = read.commands[index].scope
+    parent = scope
+    while parent not in locations:
+        parent = read.parents[parent]
+    if index and read.commands[index - 1].joint != "&&":
+        locations[parent] = locations[parent] | skipped.pop(parent, set())
+    return locations.setdefault(scope, locations[parent])
+
+
 def _steps(line: str, initial: set[Path], places: set[Path]):
     """Give each subshell its own directory, and substitutions the directory before env runs."""
     read = copy.copy(shellcmd.parse(line))
     read.commands = [_normal(part) for part in read.commands]
     locations = {0: initial}
+    skipped: dict[int, set[Path]] = {}
     for i, part in enumerate(read.commands):
-        scope = part.scope
-        while scope not in locations:
-            scope = read.parents[scope]
-        here = locations.setdefault(part.scope, locations[scope])
+        here = _location(read, i, locations, skipped)
         places.update(here)
         argv, folders = _invocation(part)
         bases = _moved(here, folders)
@@ -194,6 +228,7 @@ def _steps(line: str, initial: set[Path], places: set[Path]):
         yield argv, bases, children
         if argv[:1] in (["cd"], ["pushd"]):
             certain = part.joint == "&&" and (not i or read.commands[i - 1].joint != "||")
+            skipped.setdefault(part.scope, set()).update(here)
             locations[part.scope] = _after_cd(here, argv, certain)
 
 
