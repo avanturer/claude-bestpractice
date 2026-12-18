@@ -1290,6 +1290,15 @@ class TestAModuleTheRunnerCannotImportIsAMissingRunner(CICase):
         self.assertNotEqual(refused.returncode, 0)
         self.assertIn("real stdlib failure", refused.stderr)
 
+    def test_foreign_mixin_can_change_collection_even_on_a_test_case(self):
+        self.write("shared.py", "class Checks:\n    def setup_method(self): raise RuntimeError()\n")
+        self.assert_mixed_refused("from shared import Checks\nclass TestFeature(Checks, unittest.TestCase):\n"
+                                  "    def test_example(self): pass\n")
+
+    def test_an_import_named_TestCase_need_not_be_from_unittest(self):
+        self.write("shared.py", "class TestCase:\n    def test_failure(self): assert False\n")
+        self.assert_mixed_refused("from shared import TestCase\n")
+
     def test_inherited_tests_do_not_turn_a_mixed_suite_green(self):
         self.write("shared.py", "class Checks:\n    def test_red(self): assert False\n")
         self.assert_mixed_refused("from shared import Checks\nclass TestFeature(Checks): pass\n")

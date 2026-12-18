@@ -217,6 +217,10 @@ _ALL_SUFFIXES = {suffix for suffixes, _ in _PATTERNS for suffix in suffixes}
 _CASES = {"TestCase", "IsolatedAsyncioTestCase"}
 
 
+def _stdlib_import(node: ast.AST) -> bool:
+    return isinstance(node, ast.ImportFrom) and not node.level and node.module == "unittest"
+
+
 def _case_bases(module: ast.Module) -> set[str]:
     names = set()
     for node in module.body:
@@ -226,7 +230,7 @@ def _case_bases(module: ast.Module) -> set[str]:
                     prefix = alias.asname or "unittest"
                     names.add(f"{prefix}.TestCase")
                     names.add(f"{prefix}.IsolatedAsyncioTestCase")
-        elif isinstance(node, ast.ImportFrom) and node.module == "unittest":
+        elif _stdlib_import(node):
             names.update(alias.asname or alias.name for alias in node.names if alias.name in _CASES)
     return names
 
@@ -246,6 +250,14 @@ def _binding_name(node: ast.AST) -> str:
     return ""
 
 
+def _ordinary_data(node: ast.AST) -> bool:
+    if isinstance(node, (ast.Assign, ast.AnnAssign)):
+        return isinstance(node.value, (ast.Constant, ast.List, ast.Dict, ast.Set, ast.Tuple))
+    if _stdlib_import(node):
+        return all(alias.name != "*" and not alias.asname for alias in node.names)
+    return False
+
+
 def _plain_collection(module: ast.Module, cases: set[ast.ClassDef]) -> bool:
     # A test may be imported, assigned or inherited without a local def.
     pending = list(module.body)
@@ -255,10 +267,12 @@ def _plain_collection(module: ast.Module, cases: set[ast.ClassDef]) -> bool:
             if node.name in _COLLECTION_HOOKS:
                 return False
             continue
+        if _ordinary_data(node):
+            continue
         name = "" if node in cases else _binding_name(node)
         if name in _COLLECTION_HOOKS or name == "*":
             return False
-        if name.startswith(("test", "Test")) and name not in _CASES:
+        if name.startswith(("test", "Test")):
             return False
         pending.extend(ast.iter_child_nodes(node))
     return True
@@ -286,7 +300,7 @@ def _only_cases(source: str, count: int) -> bool:
     module = _test_module(source)
     bases = _case_bases(module)
     cases = {node for node in module.body if isinstance(node, ast.ClassDef)
-             and any(_base_name(base) in bases for base in node.bases)}
+             and len(node.bases) == 1 and _base_name(node.bases[0]) in bases}
     if not _plain_collection(module, cases):
         return False
     methods = sum(isinstance(item, (ast.FunctionDef, ast.AsyncFunctionDef))

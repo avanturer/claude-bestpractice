@@ -128,6 +128,8 @@ class TestTheDetectedCommand(RepoCase):
                            ("tests/test_other.py", "import pytest\n" + self.CASE),
                            ("test_root.py", self.CASE),
                            ("pyproject.toml", "[tool.pytest.ini_options]\n"),
+                           ("pyproject.toml", '[dependency-groups]\ndev = ["pytest>=8"]\n'),
+                           ("requirements-dev.txt", "pytest>=8\n"),
                            ("pyproject.toml", '[project]\ndependencies = ["pytest>=8"]\n')):
             with self.subTest(name=name, body=body):
                 path = self.write(name, body)
@@ -170,6 +172,12 @@ class TestTheDetectedCommand(RepoCase):
         self.assertEqual(ran.returncode, 0, ran.stderr)
         self.assertIn("Ran 295 tests", ran.stderr)
         self.assertIn("skipped=2", ran.stderr)
+
+    def test_literals_and_descriptions_are_not_test_frameworks(self):
+        self.write("tests/test_a.py", self.CASE + "test_data = [1, 2, 3]\n")
+        self.write("pyproject.toml", '[project]\ndescription = "Works without pytest"\n')
+        self.assertEqual(config.detect_test_command(self.repo),
+                         ["python3", "-m", "unittest", "discover", "-s", "tests"])
 
     def test_a_uv_project_is_given_uv_run(self):
         self.write("backend/pyproject.toml", "[tool.pytest.ini_options]\n")

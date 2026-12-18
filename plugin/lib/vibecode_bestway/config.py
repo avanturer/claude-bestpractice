@@ -181,6 +181,40 @@ def detect_test_command(root: Path) -> list[str]:
     return _python_tests(root) if _has_tests(root) else []
 
 
+def _names_pytest(name: str, data: bytes) -> bool:
+    from . import manifests
+
+    text = data.decode("utf-8", errors="replace")
+    if name.startswith("requirements"):
+        return any(dep.lower().split("-")[0] == "pytest" for dep in manifests.requirements(text))
+    if name != "pyproject.toml":
+        return bool(re.search(r"\bpytest\b", re.sub(r"#[^\n]*", "", text), re.I))
+    # Restrict the search to tool settings and dependency declarations.
+    # In particular, a mention in a project's description is not a dependency.
+    try:
+        doc = manifests.toml(text)
+    except RecursionError:
+        return True
+    project = doc.get("project")
+    relevant = [doc.get("tool"), doc.get("dependency-groups")]
+    if isinstance(project, dict):
+        relevant.extend((project.get("dependencies"), project.get("optional-dependencies")))
+    return _contains_pytest(relevant)
+
+
+def _contains_pytest(pending: list) -> bool:
+    while pending:
+        item = pending.pop()
+        if isinstance(item, dict):
+            pending.extend(item.keys())
+            pending.extend(item.values())
+        elif isinstance(item, list):
+            pending.extend(item)
+        elif isinstance(item, str) and re.match(r"pytest\b", item.strip(), re.I):
+            return True
+    return False
+
+
 def _pytest_project(root: Path) -> bool:
     # Do not switch a configured pytest suite to a narrower discovery rule,
     # even if all the cases we see today happen to subclass TestCase.
@@ -197,7 +231,7 @@ def _pytest_project(root: Path) -> bool:
                 data = stream.read(MAX_BYTES + 1)
         except OSError:
             return True
-        if len(data) > MAX_BYTES or re.search(rb"\bpytest\b", re.sub(rb"#[^\n]*", b"", data), re.I):
+        if len(data) > MAX_BYTES or _names_pytest(name, data):
             return True
     return False
 
