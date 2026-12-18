@@ -41,6 +41,7 @@ PARTS = {
 NOT_CAPTURED = {
     "Setup": "fires on `claude --init`, which a capture does not run",
     "WorktreeCreate": "replaces git's own worktree creation, so a probe on it breaks the session",
+    "PostToolUseFailure": "a failed Agent launch is exercised in the script ownership tests",
     "PermissionDenied": "fires only when auto mode's classifier refuses a call",
 }
 

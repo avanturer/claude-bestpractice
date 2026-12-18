@@ -269,7 +269,8 @@ class Stop(NamedTuple):
 
 
 def standing(transcript_path: str, since: float = 0.0,
-             stop: Stop | None = None, *, scopes: dict | None = None) -> dict[str, tuple[str, str, str]]:
+             stop: Stop | None = None, *, scopes: dict | None = None, reserved: dict | None = None,
+             common: Path | None = None) -> dict[str, tuple[str, str, str]]:
     """Each spawn the chat's transcript holds from `since` on, by its call's id: how it stands
     (`AT_WORK`, `NEVER_STARTED`, `BACK`), what it was sent to do, and the agent's id once it went
     to the background. Empty where the transcript cannot be read: its format is Claude Code's to
@@ -282,22 +283,25 @@ def standing(transcript_path: str, since: float = 0.0,
     not seen at all, neither at work nor back, and a notification there ends nothing. In a chat
     that long, an agent sent off before that stretch and still running is not counted; a Stop
     since then that listed nothing running has settled it anyway (`since`)."""
-    calls: dict[str, dict] = {}
+    calls: dict[str, dict] = {key: dict(row) for key, row in (reserved or {}).items()}
     # Whether each call's latest notification was final: an interim one after a final one is an
     # agent at work again, and one whose latest is interim no Stop's list releases.
     latest: dict[str, bool] = {}
     for raw in founder.lines(transcript_path):
-        _read_activity(raw, since, calls, latest, scopes)
+        _read_activity(raw, since, calls, latest, scopes, common)
     return {call: (BACK if _released(row, stop, latest.get(call)) else
                    _how(row, latest.get(call) is True), row["said"], row["agent"])
             for call, row in calls.items()}
 
 
-def _read_activity(raw: bytes, since: float, calls: dict, latest: dict, scopes: dict | None) -> None:
+def _read_activity(raw: bytes, since: float, calls: dict, latest: dict,
+                   scopes: dict | None, common: Path | None) -> None:
     if b'"tool_use"' in raw and (scopes is None or b"Own:" in raw) and _A_SPAWN.search(raw):
-        _note_spawns(_decoded(raw), since, calls, scopes)
+        _note_spawns(_decoded(raw), since, calls, scopes, common)
     elif calls and b'"tool_result"' in raw:
-        _note_results(_decoded(raw), calls)
+        entry = _decoded(raw)
+        _note_results(entry, calls)
+        _resume(entry, calls, latest)
     elif b'"queue-operation"' in raw and _A_REPORT in raw:
         latest.update(_notifications(_decoded(raw)))
 
@@ -333,7 +337,10 @@ def _one_line(text: str) -> str:
     return redact.scrub(" ".join(redact.strip_control(text).split()))[:DESCRIPTION_CHARS]
 
 
-def _note_spawns(entry: dict, since: float, calls: dict[str, dict], scopes: dict | None = None) -> None:
+def _note_spawns(entry: dict, since: float, calls: dict[str, dict],
+                 scopes: dict | None = None, common: Path | None = None) -> None:
+    if common and _another_clone(entry, common):
+        return
     at = founder.moment(entry.get("timestamp"))
     if entry.get("type") != "assistant" or at < since:
         return
@@ -343,13 +350,20 @@ def _note_spawns(entry: dict, since: float, calls: dict[str, dict], scopes: dict
             _add_spawn(str(block["id"]), sent, at, calls, scopes)
 
 
+def _another_clone(entry: dict, common: Path) -> bool:
+    from . import hookio
+
+    cwd = entry.get("cwd")
+    return bool(cwd and hookio.common_dir_of(str(cwd)) not in (None, common))
+
+
 def _add_spawn(key: str, sent: dict, at: float, calls: dict, scopes: dict | None) -> None:
     if scopes is not None:
         if sent.get("subagent_type") != IMPLEMENTER:
             return
         scopes[key] = assignment(sent)
     said = _one_line(str(sent.get("description") or sent.get("subagent_type") or "an agent"))
-    calls[key] = {"said": said, "result": "", "agent": "", "at": at}
+    calls.setdefault(key, {"said": said, "result": "", "agent": "", "at": at})
 
 
 IMPLEMENTER = "vibecode-bestway:implementer"
@@ -383,12 +397,17 @@ def _overlap(a: str, b: str) -> bool:
     return a == "." or b == "." or a == b or a.startswith(b + "/") or b.startswith(a + "/")
 
 
-def assigned_elsewhere(ctx: GitContext, event, requested: set[str], launching: bool) -> bool:
-    """Compare only this chat's live assignments. For simultaneous calls, first in the log wins."""
-    path = event.transcript_path
-    scopes: dict[str, set[str]] = {}
-    calls = standing(path, settled_at(ctx, event.session_id, path),
-                     last_stop(ctx, event.session_id, path), scopes=scopes)
+def _registry(ctx: GitContext, event) -> Path:
+    # One namespace across linked worktrees. A separate transcript may inherit the same chat id.
+    return _tagged_file(ctx, event.harness_id, transcript_tag(event.transcript_path) + "-owners")
+
+
+def _reserved(rows: dict, since: float) -> dict:
+    return {key: row for key, row in rows.items()
+            if isinstance(row, dict) and row.get("at", 0) >= since and row.get("paths")}
+
+
+def _overlaps(calls: dict, scopes: dict, event, requested: set[str], launching: bool) -> bool:
     for call, (state, _, agent) in calls.items():
         if launching and call == event.raw.get("tool_use_id"):
             break
@@ -398,6 +417,57 @@ def assigned_elsewhere(ctx: GitContext, event, requested: set[str], launching: b
         if any(_overlap(a, b) for a in requested for b in scopes[call]):
             return True
     return False
+
+
+def assigned_elsewhere(ctx: GitContext, event, requested: set[str], launching: bool) -> bool:
+    """Reserve before launch under one lock, even when Code Mode omits the Agent call."""
+    file = _registry(ctx, event)
+    key = str(event.raw.get("tool_use_id") or "")
+    since = settled_at(ctx, event.session_id, event.transcript_path)
+    stop = last_stop(ctx, event.session_id, event.transcript_path)
+    lock = store.file_lock(file.with_suffix(".lock")) if launching else contextlib.nullcontext()
+    with lock:
+        held = _reserved(store.read_json(file, default={}), since)
+        scopes = {k: set(row["paths"]) for k, row in held.items()}
+        calls = standing(event.transcript_path, since, stop, scopes=scopes, reserved=held, common=ctx.common_dir)
+        if _overlaps(calls, scopes, event, requested, launching):
+            return True
+        if launching and key:
+            held[key] = {"at": time.time(), "result": "", "said": "", "agent": "",
+                         "paths": sorted(requested)}
+            store.write_json(file, held)
+    return False
+
+
+def launch_result(ctx: GitContext, event) -> None:
+    """Link a reservation to its async writer. Errors and inline replies end the reservation."""
+    file = _registry(ctx, event)
+    key = str(event.raw.get("tool_use_id") or "")
+    reply = event.raw.get("tool_response")
+    if not key or not hostos.is_file(file):
+        return
+    with store.file_lock(file.with_suffix(".lock")):
+        held = store.read_json(file, default={})
+        if key not in held:
+            return
+        if isinstance(reply, dict) and reply.get("status") == "async_launched":
+            held[key].update(result=AT_WORK, agent=str(reply.get("agentId") or ""))
+        else:
+            del held[key]
+        store.write_json(file, held)
+
+
+def _resume(entry: dict, calls: dict, latest: dict) -> None:
+    result = entry.get("toolUseResult")
+    if not isinstance(result, dict):
+        return
+    agent = result.get("resumedAgentId") or result.get("revivedAgentId")
+    if not agent:
+        return
+    for key, row in calls.items():
+        if row["agent"] == agent:
+            row.update(result=AT_WORK, at=founder.moment(entry.get("timestamp")))
+            latest.pop(key, None)
 
 
 def _note_results(entry: dict, calls: dict[str, dict]) -> None:

@@ -362,7 +362,7 @@ def mode(ctx: GitContext | None) -> str:
     # A linked folder can contain non-Git work. Even a local capture there would
     # enter the machine queue, which an unrelated checkout can send later.
     try:
-        if workspace.find(str(ctx.worktree_root if ctx else Path.cwd())):
+        if workspace.find(os.getcwd()) or (ctx and workspace.find(str(ctx.worktree_root))):
             return OFF
     except (OSError, ValueError):
         return OFF

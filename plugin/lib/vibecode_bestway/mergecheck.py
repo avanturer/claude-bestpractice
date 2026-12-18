@@ -766,8 +766,8 @@ def note_a_review(ctx: GitContext, agent_type: str, agent_id: str = "") -> str:
     if not patch:
         return ""
     if not note_the_diff(ctx, patch, agent_id):
-        return ("Could not register this review. Run `vbw diff-id` in the assigned tree and use "
-                "only the id it prints. If registration fails, report the blocker without a verdict.")
+        return ("Could not register this reviewer. Report the blocker without a verdict. "
+                "After restoring access, verify `vbw diff-id` and start a fresh reviewer.")
     since = _since_the_last_review(ctx, record, ctx.branch, ctx.head, patch)
     brief = "\n\n".join(filter(None, (_named_line(patch, str(ctx.worktree_root)), _review_brief(
         since, _hand_over_findings(ctx, ctx.branch, since)))))

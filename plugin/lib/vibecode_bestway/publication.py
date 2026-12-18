@@ -69,6 +69,8 @@ def _claim(event: hookio.HookEvent, action: str) -> str:
 
 
 def _remote(program: str, args: list[str]) -> bool:
+    if program == "glab" and args in (["mr", "merge", "--help"], ["mr", "merge", "-h"]):
+        return False
     if program in ("gh", "glab"):
         return len(args) < 2 or args[0] == "api" or args[1] not in _READS
     if program == "docker":
@@ -462,6 +464,9 @@ def _check(event: hookio.HookEvent, commands: list, roots: set[Path]) -> None:
         hookio.deny_tool("Workspace instructions unavailable. Restore them before publication.")
     if event.tool_name == "Bash":
         _check_shell(event, *commands[0])
+    if _gitlab_merge(event.tool_name, commands[0][0]) and _explicit_project(event, commands[0][0]):
+        hookio.deny_tool("Use glab mr merge with a local MR number inside the target checkout, "
+                         "without an external project or host override.")
     if event.tool_name.endswith(("github_merge_pull_request", "github_enable_auto_merge")):
         hookio.deny_tool("Use gh pr merge inside the intended checkout for the merge checks.")
 
@@ -501,12 +506,18 @@ def _gitlab_merge(tool: str, argv: list[str]) -> bool:
     return commands in (["mr", "merge"], ["merge-request", "merge"])
 
 
+def _explicit_project(event: hookio.HookEvent, argv: list[str]) -> bool:
+    if event.tool_name != "Bash":
+        return bool({"project_id", "projectId", "project", "repo", "repository", "url"} & event.tool_input.keys())
+    return any(w.startswith(("-R", "--repo", "--hostname")) or "://" in w for w in argv[1:])
+
+
 def _merge_consent(event: hookio.HookEvent, target: Path) -> None:
     if not hookio.common_dir_of(str(target)):
-        hookio.deny_tool("Run a GitLab merge in the target checkout with +merge and +publish.")
+        hookio.deny_tool("Run a GitLab merge in the target checkout with `+merge` and `+publish`.")
     ctx = gitctx.resolve(target)
     if not founder.awaited(ctx, config.APPROVE_MERGE, event.session_id, event.transcript_path):
-        hookio.deny_tool("GitLab merge needs +merge in this chat before a fresh +publish approval.")
+        hookio.deny_tool("GitLab merge needs `+merge` in this chat before a fresh `+publish` approval.")
     config.spend_word(ctx, config.APPROVE_MERGE, founder.chat_of(ctx, event.session_id))
 
 

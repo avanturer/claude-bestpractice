@@ -714,7 +714,9 @@ For Claude Code's Bestway implementer, include one line such as
 `Own: ["src/ui", "tests/ui.py", "@game"]` in the task. Use literal repository-relative
 files or directories and the same @name for an exclusive resource. Within the same
 chat, the hook checks new assignments and recognised file writes against live
-assignments visible in the last 64 MiB of the transcript. Reuse the owner for follow-ups.
+assignments. The hook reserves the scope before launch, including in Code Mode.
+It uses launch results, completion notices in the last 64 MiB of the transcript
+and the host's list of running tasks at Stop. Reuse the owner for follow-ups.
 The check depends on the host recording the calls and their results. It cannot infer
 undeclared resources or read encrypted Codex briefs. In Codex the lead checks the split.
 
@@ -1116,7 +1118,9 @@ Another user turn cancels it. A changed tool input or detected Git revision requ
 new code. Run each action directly. Split `vbw-ship --pr` into a push and a separate
 PR request. Use `gh pr merge` from the target checkout for GitHub merges.
 In a linked workspace, a recognised GitLab merge needs a separate `+merge` in the
-same chat and checkout before the one-use publication approval. Bestway disables
+same chat and checkout before the one-use publication approval. Run `glab mr merge`
+in that project without a repository override. Both approvals cover one attempt.
+Bestway disables
 defect capture and sending in linked folders, including outside Git.
 Normal merge, release and host checks still apply. Give any required
 `+merge` or `+release` separately before approving the final action.
