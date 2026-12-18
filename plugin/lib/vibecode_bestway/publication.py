@@ -125,8 +125,19 @@ _NPX_SWITCHES = frozenset("""
 _NPX_REQUIRED = {"package", "p", "cache", "userconfig", "call", "c", "shell", "npm", "node-arg", "n"}
 
 
+def _npx_key(key: str) -> str:
+    """npm expands a group only if every letter is a shorthand. The last can take a value."""
+    if key in _NPX_SWITCHES or key in _NPX_REQUIRED or key == "ca":
+        return key
+    if re.fullmatch(r"[dqsnacfgLlmpCSBDEOP?Hhvwy]{2,}", key):
+        # Inside a group p and n expand to parseable and no-yes, unlike standalone npx options.
+        return {"p": "parseable", "n": "no-yes"}.get(key[-1], key[-1])
+    return key
+
+
 def _npx_option(argv: list[str], i: int) -> tuple[str, str, int]:
     key, sep, value = argv[i].lstrip("-").partition("=")
+    key = _npx_key(key)
     i += 1
     if sep or i == len(argv) or key.removeprefix("no-") in _NPX_SWITCHES or key == "no-install":
         return key, value, i

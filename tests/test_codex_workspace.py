@@ -391,6 +391,17 @@ class TestWorkspace(CodexCase):
         self.assert_let_through(self.call("npx --call 'git -C linked status'"))
         self.assert_let_through(self.call("npx echo --call 'git -C linked push'"))
 
+    def test_grouped_npx_switches_preserve_child_scripts_and_positionals(self):
+        self.bind()
+        self.repo = self.tmp
+        for opt in ("-yc ", "-qc ", "-yqc ", "-yc=", "-qc=", "-pyc ", "-yqc="):
+            with self.subTest(opt=opt):
+                self.assert_refused(self.call(f"npx {opt}'npm --prefix linked publish'"), "separate")
+                self.assert_let_through(self.call(f"npx {opt}'npm --prefix linked --version'"))
+                self.assert_let_through(self.call(f"npx {opt}'npm --prefix private publish'"))
+                self.assert_let_through(self.call(f"npx echo {opt}'npm --prefix linked publish'"))
+        self.challenge("npx -yq npm --prefix linked publish")
+
     def test_explicit_target_is_guarded_across_cd_and_nested_shells(self):
         self.bind()
         self.repo = self.tmp
