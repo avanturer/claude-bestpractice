@@ -568,10 +568,9 @@ def cmd_diff_id(ctx) -> int:
     records that tree's diff, so a verdict naming the id counts for that tree's branch (card 0168)."""
     from vibecode_bestway import mergecheck
 
-    patch = mergecheck.patch_of(ctx, mergecheck._record_here(ctx), "HEAD")
+    patch, reason = mergecheck.patch_result(ctx, mergecheck._record_here(ctx), "HEAD")
     if not patch:
-        print("no diff: this tree's HEAD changes nothing against the branch it merges into",
-              file=sys.stderr)
+        print(reason, file=sys.stderr)
         return 1
     # The id it prints is one a verdict may name, in whichever tree it was run (card 0168).
     mergecheck.note_the_diff(ctx, patch)

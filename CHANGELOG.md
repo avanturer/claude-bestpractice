@@ -2,6 +2,9 @@
 
 ## v4.6.9
 
+- When Git could not resolve a review base, `vbw diff-id` said nothing changed.
+  It now distinguishes unavailable comparisons from a verified empty diff.
+
 - A Python project using only unittest was assigned pytest, which was missing.
   Bestway now detects standard TestCase suites that one discovery run can cover,
   including a tests directory without an __init__.py. Mixed suites keep pytest.

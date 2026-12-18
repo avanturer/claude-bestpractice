@@ -10,7 +10,7 @@ from __future__ import annotations
 import subprocess
 import sys
 
-from helpers import BIN
+from helpers import BIN, git, make_repo
 from test_a_review_counts_by_the_diff_it_names import BIG, ReviewCase
 
 from vibecode_bestway import mergecheck
@@ -41,6 +41,23 @@ class TestTheDiffIdIsPrinted(ReviewCase):
         after = self.said().stdout.strip()
         self.assertNotEqual(before, after)
         self.assertEqual(self.diff_id(), after)
+
+    def test_missing_base_is_not_an_empty_diff(self):
+        self.repo = make_repo(self.tmp, name="local-only")
+        git(["branch", "-m", "local-base"], self.repo)
+        git(["config", "init.defaultBranch", "main"], self.repo)
+        git(["switch", "-qc", "feature"], self.repo)
+        self.write("feature.py", "changed = True\n")
+        self.commit("local work")
+        said = self.said()
+        self.assertEqual(1, said.returncode)
+        self.assertEqual("", said.stdout)
+        self.assertIn("base", said.stderr)
+        self.assertNotIn("changes nothing", said.stderr)
+        git(["branch", "--set-upstream-to=local-base"], self.repo)
+        verified = self.said()
+        self.assertEqual(0, verified.returncode, verified.stderr)
+        self.assertRegex(verified.stdout.strip(), r"^[0-9a-f]{8}$")
 
     def test_a_tree_with_no_diff_prints_no_id(self):
         self.start()
