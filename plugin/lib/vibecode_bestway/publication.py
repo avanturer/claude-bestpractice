@@ -135,12 +135,25 @@ def _npx_key(key: str) -> str:
     return key
 
 
+def _npx_literal(raw: str, key: str, word: str) -> bool:
+    """Only groups and negated settings reach npm with a separate Boolean value."""
+    if raw == key and not raw.startswith("no-"):
+        return False
+    if key in {"q", "s", "d", "no-install"}:
+        return False
+    if word == "null":
+        return key in {"y", "no-yes"}
+    return word in {"true", "false"}
+
+
 def _npx_option(argv: list[str], i: int) -> tuple[str, str, int]:
-    key, sep, value = argv[i].lstrip("-").partition("=")
-    key = _npx_key(key)
+    raw, sep, value = argv[i].lstrip("-").partition("=")
+    key = _npx_key(raw)
     i += 1
-    if sep or i == len(argv) or key.removeprefix("no-") in _NPX_SWITCHES or key == "no-install":
+    if sep or i == len(argv):
         return key, value, i
+    if key.removeprefix("no-") in _NPX_SWITCHES or key == "no-install":
+        return key, "", i + int(_npx_literal(raw, key, argv[i]))
     if key in _NPX_REQUIRED or not argv[i].startswith("-"):
         return key, argv[i], i + 1
     return key, "", i

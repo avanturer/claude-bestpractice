@@ -402,6 +402,21 @@ class TestWorkspace(CodexCase):
                 self.assert_let_through(self.call(f"npx echo {opt}'npm --prefix linked publish'"))
         self.challenge("npx -yq npm --prefix linked publish")
 
+    def test_grouped_npx_boolean_literals_belong_to_the_final_switch(self):
+        self.bind()
+        self.repo = self.tmp
+        for options in ("-qy true", "-qy false", "-qy null", "-qf false", "-qp true",
+                        "-yp", "-yn", "-yn null", "--no-yes false"):
+            with self.subTest(options=options):
+                self.challenge(f"npx {options} npm --prefix linked publish")
+                for call in ("-c", "-yc"):
+                    self.assert_refused(self.call(f"npx {options} {call} 'npm --prefix linked publish'"),
+                                        "separate")
+                self.assert_let_through(self.call(f"npx {options} -c 'npm --prefix linked --version'"))
+                self.assert_let_through(self.call(f"npx {options} echo npm --prefix linked publish"))
+        for options in ("-y true", "-yq true", "-qy=false true", "-qf null", "--offline false"):
+            self.assert_let_through(self.call(f"npx {options} npm --prefix linked publish"))
+
     def test_explicit_target_is_guarded_across_cd_and_nested_shells(self):
         self.bind()
         self.repo = self.tmp
