@@ -41,7 +41,7 @@
     ],
     "PreToolUse": [
       {
-        "matcher": "^(Bash|apply_patch|collaborationspawn_agent|spawn_agent|webrun|web_search)$|__((create|merge|update)_pull_request|enable_pr_auto_merge|pull_request_read|web_search(_advanced)?(_exa)?|web_fetch(_exa)?|web_decisions|write_file|edit_file|create_directory|move_file|create_text_file|replace_content|replace_in_files|insert_at_line|replace_symbol_body|insert_after_symbol|insert_before_symbol|rename_symbol|delete_lines|replace_lines|safe_delete_symbol)$",
+        "matcher": "^(Bash|apply_patch|collaborationspawn_agent|spawn_agent|webrun|web_search)$|__((github_|gitlab_|slack_|gmail_|jira_)?((add|create|update|edit|delete|send|post|publish|submit|merge|approve|close|reopen|assign|invite|upload|share|deploy|trigger|start|run|reply|comment|request|resolve|cancel|rerun|enable|disable|push|set|remove|mark|lock|unlock|label|dismiss|convert|unresolve|forward|schedule|archive|react|write)_.*|chat_post.*|.*_write)|pull_request_read|web_search(_advanced)?(_exa)?|web_fetch(_exa)?|web_decisions|write_file|edit_file|create_directory|move_file|create_text_file|replace_content|replace_in_files|insert_at_line|replace_symbol_body|insert_after_symbol|insert_before_symbol|rename_symbol|delete_lines|replace_lines|safe_delete_symbol)$",
         "hooks": [
           {
             "type": "command",

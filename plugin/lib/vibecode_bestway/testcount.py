@@ -32,6 +32,7 @@ executing a repository's code to count its tests would be a far worse trade.
 
 from __future__ import annotations
 
+import ast
 import configparser
 import fnmatch
 import os
@@ -122,16 +123,21 @@ def _test_files(root: Path, skipped: tuple[str, ...], suffixes: set[str] | None 
     wanted = suffixes or _ALL_SUFFIXES
     patterns = _python_files(root)
     seen = 0
+    for path in _project_files(root):
+        if not _counts(path, root, wanted, skipped, patterns):
+            continue
+        if seen >= MAX_FILES:
+            return
+        seen += 1
+        yield path
+
+
+def _project_files(root: Path):
     for current, dirs, files in os.walk(root):
         here = Path(current)
         dirs[:] = sorted(name for name in dirs if not _pruned(here, name))
-        for path in (here / name for name in sorted(files)):
-            if not _counts(path, root, wanted, skipped, patterns):
-                continue
-            if seen >= MAX_FILES:
-                return
-            seen += 1
-            yield path
+        for name in sorted(files):
+            yield here / name
 
 
 def _counts(path: Path, root: Path, wanted: set[str], skipped: tuple[str, ...],
@@ -211,6 +217,184 @@ def files(root: Path, suffix: str = "", skip: list[str] | None = None) -> list[P
 
 
 _ALL_SUFFIXES = {suffix for suffixes, _ in _PATTERNS for suffix in suffixes}
+
+
+_CASES = {"TestCase", "IsolatedAsyncioTestCase"}
+
+
+def _stdlib_import(node: ast.AST) -> bool:
+    return isinstance(node, ast.ImportFrom) and not node.level and node.module == "unittest"
+
+
+def _case_bases(module: ast.Module) -> set[str]:
+    names = set()
+    for node in module.body:
+        if isinstance(node, ast.Import):
+            for alias in node.names:
+                if alias.name == "unittest":
+                    prefix = alias.asname or "unittest"
+                    names.add(f"{prefix}.TestCase")
+                    names.add(f"{prefix}.IsolatedAsyncioTestCase")
+        elif _stdlib_import(node):
+            names.update(alias.asname or alias.name for alias in node.names if alias.name in _CASES)
+    return names
+
+
+_COLLECTION_HOOKS = {"load_tests", "pytest_plugins", "setup_module", "teardown_module", "setup_class",
+                     "teardown_class", "setup_method", "teardown_method", "setup_function",
+                     "teardown_function"}
+
+
+def _binding_name(node: ast.AST) -> str:
+    if isinstance(node, ast.alias):
+        return node.asname or node.name
+    if isinstance(node, ast.ClassDef):
+        # An unknown base can supply tests or setup hooks regardless of the
+        # subclass name and even when its own body is empty.
+        if node.bases or node.keywords:
+            raise ValueError("Unverified test class hierarchy")
+        return node.name
+    if isinstance(node, ast.Name) and isinstance(node.ctx, ast.Store):
+        return node.id
+    return ""
+
+
+def _ordinary_data(node: ast.AST) -> bool:
+    if _stdlib_import(node):
+        return all(alias.name != "*" and not alias.asname for alias in node.names)
+    if isinstance(node, ast.AnnAssign):
+        target = node.target
+    elif isinstance(node, ast.Assign) and len(node.targets) == 1:
+        target = node.targets[0]
+    else:
+        return False
+    if isinstance(target, ast.Name) and target.id not in _COLLECTION_HOOKS:
+        return isinstance(node.value, (ast.Constant, ast.List, ast.Dict, ast.Set, ast.Tuple))
+    return False
+
+
+def _plain_collection(module: ast.Module, cases: set[ast.ClassDef]) -> bool:
+    # A test may be imported, assigned or inherited without a local def.
+    pending = list(module.body)
+    while pending:
+        node = pending.pop()
+        if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)):
+            if node.name in _COLLECTION_HOOKS:
+                return False
+            continue
+        if _ordinary_data(node):
+            continue
+        name = "" if node in cases else _binding_name(node)
+        if name in _COLLECTION_HOOKS or name == "*":
+            return False
+        if name.startswith(("test", "Test")):
+            return False
+        pending.extend(ast.iter_child_nodes(node))
+    return True
+
+
+def _test_module(source: str) -> ast.Module:
+    from .discipline import parse_quietly
+
+    try:
+        module = parse_quietly(source)
+    except RecursionError as exc:
+        raise ValueError("Excessive nesting in test source") from exc
+    for node in ast.walk(module):
+        if isinstance(node, ast.ImportFrom) and (node.module or "").split(".")[0] == "pytest":
+            raise ValueError("Uses pytest")
+        if isinstance(node, ast.alias) and node.name.split(".")[0] == "pytest":
+            raise ValueError("Uses pytest")
+    return module
+
+
+def _only_cases(source: str, count: int) -> bool:
+    """Every declaration must be a method on a discoverable unittest class."""
+    if "unittest" not in source:
+        return False
+    module = _test_module(source)
+    bases = _case_bases(module)
+    cases = {node for node in module.body if isinstance(node, ast.ClassDef)
+             and len(node.bases) == 1 and not node.keywords and _base_name(node.bases[0]) in bases}
+    if not _plain_collection(module, cases):
+        return False
+    methods = sum(isinstance(item, (ast.FunctionDef, ast.AsyncFunctionDef))
+                  and item.name.startswith("test") for case in cases for item in case.body)
+    return methods == count
+
+
+def _base_name(base: ast.expr) -> str:
+    if isinstance(base, ast.Name):
+        return base.id
+    if isinstance(base, ast.Attribute) and isinstance(base.value, ast.Name):
+        return f"{base.value.id}.{base.attr}"
+    return ""
+
+
+def _discovery_root(root: Path, path: Path, checked: set[Path]) -> str | None:
+    if "unittest" not in runners_of(path.relative_to(root).as_posix(), root):
+        return None
+    directory = path.parent
+    while directory != root:
+        if not hostos.is_file(directory / "__init__.py"):
+            if directory.parent == root and directory.name in ("test", "tests"):
+                return directory.name
+            return None
+        if directory not in checked:
+            source = _case_file(directory / "__init__.py")
+            if source and not _plain_collection(_test_module(source), set()):
+                return None
+            checked.add(directory)
+        directory = directory.parent
+    return ""
+
+
+def _case_file(path: Path) -> str:
+    if path.name == "conftest.py" or hostos.is_symlink(path):
+        raise ValueError("Cannot assume unittest discovery")
+    with path.open("rb") as stream:
+        data = stream.read(MAX_BYTES + 1)
+    if len(data) > MAX_BYTES:
+        raise ValueError("Test source exceeds the scan limit")
+    return data.decode("utf-8-sig")
+
+
+def _case_sources(root: Path):
+    # Configuration is loaded by tool hooks too. Bound the total parsed text.
+    remaining = 4_000_000
+    sources = (path for path in _project_files(root) if path.suffix == ".py" and hostos.is_file(path))
+    for index, path in enumerate(sources, 1):
+        source = _case_file(path)
+        remaining -= len(source)
+        if index == MAX_FILES or remaining < 0:
+            raise ValueError("Incomplete test scan")
+        # A TestCase can import an autouse fixture from any local module.
+        # Inspect the import, without importing the module or counting its helpers.
+        rel = path.relative_to(root).as_posix()
+        count = count_in_text(source, ".py") if _a_test(rel, _PYTEST_DEFAULT, True) else 0
+        if count or _pytest(rel, path.name, _PYTEST_DEFAULT):
+            yield path, source, count
+        elif "pytest" in source:
+            _test_module(source)
+
+
+def unittest_discovery(root: Path) -> list[str] | None:
+    """Arguments for one stdlib run covering every Python test, or None if uncertain."""
+    starts = set()
+    checked: set[Path] = set()
+    try:
+        for path, source, count in _case_sources(root):
+            if not count or not _only_cases(source, count):
+                return None
+            starts.add(_discovery_root(root, path, checked))
+    except (OSError, ValueError, SyntaxError):
+        return None
+    if len(starts) != 1:
+        return None
+    start = starts.pop()
+    if start is None:
+        return None
+    return ["-s", start] if start else []
 
 
 def shortfall(declared: int, executed: int) -> float:

@@ -596,7 +596,10 @@ class TestTheSelfUpdateBringsTheNewVersionIntoCodexTrusted(CodexInstallCase):
         self.assertNotEqual(role.read_bytes(), (self.agents / "planner.toml").read_bytes())
         selfupdate.run([self.root], self.home)
         self.assertEqual(role.read_bytes(), (self.agents / "planner.toml").read_bytes())
-        self.assertEqual(launcher.read_bytes(), codexinstall.launcher(self.home).read_bytes())
+        expected = launcher.read_bytes()
+        if sys.platform == "darwin":
+            expected = b"#!" + os.fsencode(sys.executable) + b"\n" + expected.partition(b"\n")[2]
+        self.assertEqual(expected, codexinstall.launcher(self.home).read_bytes())
         self.assertEqual(original, self.config())
         self.assertFalse(any(args[:2] == ["plugin", "add"] for args in self.calls()[before:]))
         which = subprocess.check_output([sys.executable, str(codexinstall.launcher(self.home)), "--which"],

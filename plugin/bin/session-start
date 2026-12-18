@@ -28,7 +28,7 @@ from vibecode_bestway import hostos  # noqa: E402
 
 _upgrade.handover(Path(__file__))
 
-from vibecode_bestway import background, board, ci, codexinstall, config, evidence, globalsettings, hookio, knowledge, limits, migrate, movehere, moveinstall, onboard, plan, policy, preferences, pullrequest, rulescope, safetynet, selfupdate, sessions, spend, store, upgrade, worktree  # noqa: E402
+from vibecode_bestway import background, board, ci, codexinstall, config, evidence, globalsettings, hookio, knowledge, limits, migrate, movehere, moveinstall, onboard, plan, policy, preferences, pullrequest, rulescope, safetynet, selfupdate, sessions, spend, store, upgrade, workspace, worktree  # noqa: E402
 from vibecode_bestway.gitctx import GitContext, GitError, resolve, stash_baseline  # noqa: E402
 
 
@@ -497,8 +497,10 @@ def _start_repository(event: hookio.HookEvent) -> GitContext:
         return hookio.repo(event.cwd or os.getcwd())
     except (hookio.NotApplicable, FileNotFoundError):  # outside a repository or git absent
         selfupdate.activity()
-        if style := _the_style():
-            hookio.emit_context("SessionStart", "", lead=style)
+        rules, where = workspace.context(event.cwd or os.getcwd())
+        style = _the_style()
+        if style or rules:
+            hookio.emit_context("SessionStart", where, lead=rules + style)
         raise
 
 
@@ -659,10 +661,15 @@ def main() -> None:
     budget = board.SESSION_START_BYTES - board.size(hookio.fence("", hookio.MAX_ADDITIONAL_CONTEXT_CHARS))
     room = max(board.BOARD_FLOOR, min(board.BOARD_BYTES, budget - board.size(body)))
     body = board.render(ctx, me, others, len(reaped), leases, budget=room, lite=lite) + body
+    _send_board(ctx, event, body)
+
+
+def _send_board(ctx: GitContext, event: hookio.HookEvent, body: str) -> None:
     # After compaction only, with a ceiling of its own: it is the work in flight, not a notice.
     restored = _restored_line(ctx, event)
-    hookio.emit_context("SessionStart", body + restored,
-                        lead=_the_style() + (RESTORE_CHECK if restored else ""))
+    rules, where = workspace.context(event.cwd or os.getcwd())
+    hookio.emit_context("SessionStart", where + body + restored,
+                        lead=rules + _the_style() + (RESTORE_CHECK if restored else ""))
 
 
 if __name__ == "__main__":

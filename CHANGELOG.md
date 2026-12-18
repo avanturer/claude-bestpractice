@@ -1,5 +1,26 @@
 # Changelog
 
+## v4.7.0
+
+- Codex users can link an outer folder with `vbw profile full --workspace DIR`.
+  New chats, resumed chats and linked worktrees get the path to the live rules.
+  Recognised publication actions require a one-use `+publish` reply in that chat.
+  Existing profiles keep their current behaviour until a folder is linked.
+- On macOS, the Codex gate launcher uses the installer's Python interpreter
+  when launched by a desktop app with a different PATH.
+
+- When Git could not resolve a review base, `vbw diff-id` said nothing changed.
+  It now distinguishes unavailable comparisons from a verified empty diff.
+
+- A Python project using only unittest was assigned pytest, which was missing.
+  Bestway now detects standard TestCase suites that one discovery run can cover,
+  including a tests directory without an __init__.py. Mixed suites keep pytest.
+
+- A WSL checkout lost access to preferences when its device number changed.
+  On filesystems that provide a stable ID, Bestway now records it alongside
+  the verified main directory so a later device change preserves access.
+  An already mismatched legacy marker still requires manual verification.
+
 ## v4.6.8
 
 - Keep the original and reviewed versions available for comparison, including outside

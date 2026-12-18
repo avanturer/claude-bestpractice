@@ -31,8 +31,8 @@ CONFIG_NAME = "config.json"
 # Ordered by specificity: the first runner whose marker file exists wins.
 _TEST_RUNNERS: list[tuple[str, str, list[str]]] = [
     ("pytest.ini", "pytest", ["python3", "-m", "pytest", "-q"]),
-    ("pyproject.toml", "pytest", ["python3", "-m", "pytest", "-q"]),
-    ("tox.ini", "pytest", ["python3", "-m", "pytest", "-q"]),
+    ("pyproject.toml", "python", []),
+    ("tox.ini", "python", []),
     ("Cargo.toml", "cargo", ["cargo", "test", "--quiet"]),
     ("go.mod", "go", ["go", "test", "./..."]),
     ("package.json", "npm", ["npm", "test", "--silent"]),
@@ -171,14 +171,77 @@ def detect_test_command(root: Path) -> list[str]:
             continue
         if runner == "npm" and not _npm_has_test(root):
             continue
-        if runner == "pytest" and marker == "pyproject.toml" and not _has_tests(root):
-            continue
+        if runner == "python":
+            if marker == "pyproject.toml" and not _has_tests(root):
+                continue
+            return _python_tests(root)
         if runner == "make" and not _make_has_test(root):
             continue
         return _in_its_environment(root, list(command))
-    if _has_tests(root):
-        return _in_its_environment(root, ["python3", "-m", "pytest", "-q"])
-    return []
+    return _python_tests(root) if _has_tests(root) else []
+
+
+def _names_pytest(name: str, data: bytes) -> bool:
+    from . import manifests
+
+    text = data.decode("utf-8", errors="replace")
+    if name.startswith("requirements"):
+        return any(dep.lower().split("-")[0] == "pytest" for dep in manifests.requirements(text))
+    if name != "pyproject.toml":
+        return bool(re.search(r"\bpytest\b", re.sub(r"#[^\n]*", "", text), re.I))
+    # Restrict the search to tool settings and dependency declarations.
+    # In particular, a mention in a project's description is not a dependency.
+    try:
+        doc = manifests.toml(text)
+    except RecursionError:
+        return True
+    project = doc.get("project")
+    relevant = [doc.get("tool"), doc.get("dependency-groups")]
+    if isinstance(project, dict):
+        relevant.extend((project.get("dependencies"), project.get("optional-dependencies")))
+    return _contains_pytest(relevant)
+
+
+def _contains_pytest(pending: list) -> bool:
+    while pending:
+        item = pending.pop()
+        if isinstance(item, dict):
+            pending.extend(item.keys())
+            pending.extend(item.values())
+        elif isinstance(item, list):
+            pending.extend(item)
+        elif isinstance(item, str) and re.match(r"pytest\b", item.strip(), re.I):
+            return True
+    return False
+
+
+def _pytest_project(root: Path) -> bool:
+    # Do not switch a configured pytest suite to a narrower discovery rule,
+    # even if all the cases we see today happen to subclass TestCase.
+    from .testcount import MAX_BYTES
+
+    for name in ("pytest.ini", ".pytest.ini", "pytest.toml", ".pytest.toml", "conftest.py"):
+        if hostos.is_file(root / name):
+            return True
+    for name in ("pyproject.toml", "setup.cfg", "tox.ini", "requirements.txt", "requirements-dev.txt"):
+        if not hostos.is_file(root / name):
+            continue
+        try:
+            with (root / name).open("rb") as stream:
+                data = stream.read(MAX_BYTES + 1)
+        except OSError:
+            return True
+        if len(data) > MAX_BYTES or _names_pytest(name, data):
+            return True
+    return False
+
+
+def _python_tests(root: Path) -> list[str]:
+    from . import testcount
+
+    discovery = None if _pytest_project(root) else testcount.unittest_discovery(root)
+    args = ["pytest", "-q"] if discovery is None else ["unittest", "discover", *discovery]
+    return _in_its_environment(root, ["python3", "-m", *args])
 
 
 # A uv project's tests run in its own environment, which `python3` is not: `backend/` with a

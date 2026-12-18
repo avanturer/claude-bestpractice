@@ -1256,9 +1256,8 @@ class TestAStaleHookIsBroughtUpToDate(RepoCase):
 class TestAModuleTheRunnerCannotImportIsAMissingRunner(CICase):
     """A stdlib-unittest project and a python3 with no pytest in it.
 
-    Detection names `python3 -m pytest -q` for any `test_*.py`, and the hook checked only
-    that `python3` exists. So a green suite could not be pushed: every push was refused on
-    "No module named pytest", and recorded as a FAILED run of a suite that never started.
+    A pure unittest suite works here. A mixed suite still needs pytest, and an
+    unavailable runner must never be recorded as a failed test run.
     """
 
     def setUp(self) -> None:
@@ -1278,9 +1277,99 @@ class TestAModuleTheRunnerCannotImportIsAMissingRunner(CICase):
         return subprocess.run(["git", "push", "origin", "main"], cwd=str(self.repo),
                               capture_output=True, text=True, timeout=180, env=self.env)
 
+    def test_the_stdlib_suite_itself_decides_the_push(self):
+        from vibecode_bestway import ci
+
+        ci.install(self.ctx())
+        passed = self.push()
+        self.assertEqual(passed.returncode, 0, passed.stderr)
+        self.write("tests/test_red.py", "import unittest\nclass Red(unittest.TestCase):\n"
+                                        "    def test_red(self): self.fail('real stdlib failure')\n")
+        self.commit("make the suite fail")
+        refused = self.push()
+        self.assertNotEqual(refused.returncode, 0)
+        self.assertIn("real stdlib failure", refused.stderr)
+
+    def test_destructuring_can_export_pytest_tests(self):
+        self.write("shared.py", "def check(): assert False\n")
+        self.assert_mixed_refused("from shared import check\ntest_a, test_b = check, check\n")
+
+    def test_production_packages_do_not_control_test_collection(self):
+        from vibecode_bestway import ci
+
+        self.write("app/__init__.py", "class AppError(Exception): pass\n")
+        self.write("src/lib/__init__.py", "class OtherError(RuntimeError): pass\n")
+        self.commit("production modules with their own classes")
+        ci.install(self.ctx())
+        ran = subprocess.run([str(CLI), "run"], cwd=self.repo, capture_output=True,
+                             text=True, env=self.env, timeout=180)
+        self.assertEqual(0, ran.returncode, ran.stderr)
+        self.assertIn("Ran 1 test", ran.stdout + ran.stderr)
+        pushed = self.push()
+        self.assertEqual(0, pushed.returncode, pushed.stderr)
+
+    def test_fixture_in_a_test_helper_still_requires_pytest(self):
+        self.assert_fixture_refused("tests/fixtures.py", "fixtures")
+
+    def test_fixture_in_a_project_module_still_requires_pytest(self):
+        self.assert_fixture_refused("shared.py", "shared")
+
+    def assert_fixture_refused(self, path: str, module: str):
+        self.write(path, "import pytest\n@pytest.fixture(autouse=True)\n"
+                         "def check_db(): assert False\n")
+        self.assert_mixed_refused(f"from {module} import check_db\n")
+
+    def test_pytest_plugin_can_do_extra_work(self):
+        self.write("shared.py", "import pytest\n@pytest.fixture(autouse=True)\n"
+                                "def setup(): raise RuntimeError()\n")
+        self.assert_mixed_refused("pytest_plugins = ['shared']\n")
+
+    def test_mixin_without_local_test_methods_can_change_setup(self):
+        self.write("shared.py", "class Checks:\n    def setup_method(self): raise RuntimeError()\n"
+                                "    def test_feature(self): pass\n")
+        self.assert_mixed_refused("from shared import Checks\nclass FeatureTests(Checks, unittest.TestCase): pass\n")
+
+    def test_foreign_mixin_can_change_collection_even_on_a_test_case(self):
+        self.write("shared.py", "class Checks:\n    def setup_method(self): raise RuntimeError()\n")
+        self.assert_mixed_refused("from shared import Checks\nclass TestFeature(Checks, unittest.TestCase):\n"
+                                  "    def test_example(self): pass\n")
+
+    def test_an_import_named_TestCase_need_not_be_from_unittest(self):
+        self.write("shared.py", "class TestCase:\n    def test_failure(self): assert False\n")
+        self.assert_mixed_refused("from shared import TestCase\n")
+
+    def test_inherited_tests_do_not_turn_a_mixed_suite_green(self):
+        self.write("shared.py", "class Checks:\n    def test_red(self): assert False\n")
+        self.assert_mixed_refused("from shared import Checks\nclass TestFeature(Checks): pass\n")
+
+    def test_custom_setup_does_not_turn_a_mixed_suite_green(self):
+        self.assert_mixed_refused("    def setup_method(self, method): raise RuntimeError()\n")
+
+    def test_custom_teardown_does_not_turn_a_mixed_suite_green(self):
+        self.assert_mixed_refused("    @classmethod\n    def teardown_class(cls): raise RuntimeError()\n")
+
+    def test_imported_test_never_turns_a_mixed_suite_green(self):
+        self.write("shared.py", "def check(): raise AssertionError('not a TestCase')\n")
+        self.assert_mixed_refused("from shared import check as test_failure\n")
+
+    def assert_mixed_refused(self, extra: str):
+        from vibecode_bestway import ci, evidence
+
+        with (self.repo / "tests/test_x.py").open("a") as stream:
+            stream.write(extra)
+        self.commit("pytest has additional work")
+        ci.install(self.ctx())
+        for result in (subprocess.run([str(CLI), "run"], cwd=self.repo, capture_output=True,
+                                      text=True, env=self.env, timeout=180), self.push()):
+            self.assertNotEqual(0, result.returncode, result.stdout)
+            self.assertIn("cannot import pytest", result.stderr)
+        self.assertFalse(evidence._run_path(self.ctx()).exists())
+
     def test_it_is_refused_as_a_runner_that_is_missing(self):
         from vibecode_bestway import ci, evidence
 
+        self.write("tests/test_plain.py", "def test_plain(): pass\n")
+        self.commit("also needs pytest")
         ci.install(self.ctx())
         pushed = self.push()
         self.assertNotEqual(0, pushed.returncode)

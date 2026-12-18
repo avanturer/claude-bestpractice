@@ -81,6 +81,104 @@ class TestTheGateRunsInTheProjectsEnvironment(RepoCase):
 
 
 class TestTheDetectedCommand(RepoCase):
+    CASE = "from unittest import TestCase\nclass Example(TestCase):\n    def test_a(self): pass\n"
+
+    def test_unittest_discovery_uses_the_project_environment(self):
+        self.write("pyproject.toml", "[project]\nname = 'example'\n")
+        self.write("uv.lock", "version = 1\n")
+        self.write("tests/test_a.py", self.CASE)
+        for uv, prefix in ((None, ["python3"]), ("/bin/uv", ["uv", "run", "--frozen", "python"])):
+            with mock.patch.object(config.shutil, "which", return_value=uv):
+                self.assertEqual(config.detect_test_command(self.repo),
+                                 prefix + ["-m", "unittest", "discover", "-s", "tests"])
+        self.configure(test_command=["make", "custom"])
+        self.assertEqual(config.load(self.ctx()).test_command, ["make", "custom"])
+
+    def test_aliases_and_nested_packages_under_tests(self):
+        self.write("tests/unit/__init__.py", "")
+        self.write("tests/unit/test_cases.py", "import unittest as u\n"
+                   "class Example(u.TestCase):\n    def test_a(self): pass\n")
+        self.write("tests/test_async.py", "from unittest import IsolatedAsyncioTestCase as Case\n"
+                   "class Async(Case):\n    async def test_async(self): pass\n")
+        cmd = config.detect_test_command(self.repo)
+        self.assertEqual(cmd, ["python3", "-m", "unittest", "discover", "-s", "tests"])
+        ran = subprocess.run(cmd, cwd=self.repo, capture_output=True, text=True)
+        self.assertEqual(ran.returncode, 0, ran.stderr)
+        self.assertIn("Ran 2 tests", ran.stderr)
+
+    def test_package_discovery_preserves_relative_imports(self):
+        self.write("tests/__init__.py", "")
+        self.write("tests/test_a.py", "from .helper import number\n" + self.CASE)
+        self.write("tests/helper.py", "number = 1\n")
+        cmd = config.detect_test_command(self.repo)
+        self.assertEqual(cmd, ["python3", "-m", "unittest", "discover"])
+        ran = subprocess.run(cmd, cwd=self.repo, capture_output=True, text=True)
+        self.assertEqual(ran.returncode, 0, ran.stderr)
+        self.assertIn("Ran 1 test", ran.stderr)
+
+    def test_discovery_must_not_omit_other_tests(self):
+        self.write("tests/test_a.py", self.CASE)
+        for name, body in (("tests/test_other.py", "def test_other(): pass\n"),
+                           ("tests/test_other.py", "class TestOther:\n    def test_other(self): pass\n"),
+                           ("tests/test_other.py", self.CASE + "def test_extra(): pass\n"),
+                           ("tests/other_test.py", self.CASE),
+                           ("tests/sub/test_other.py", self.CASE),
+                           ("tests/conftest.py", "import pytest\n"),
+                           ("tests/test_bad.py", "def test_syntax(: pass\n"),
+                           ("tests/test_other.py", "import pytest\n" + self.CASE),
+                           ("test_root.py", self.CASE),
+                           ("pyproject.toml", "[tool.pytest.ini_options]\n"),
+                           ("pyproject.toml", '[dependency-groups]\ndev = ["pytest>=8"]\n'),
+                           ("requirements-dev.txt", "pytest>=8\n"),
+                           ("pyproject.toml", '[project]\ndependencies = ["pytest>=8"]\n')):
+            with self.subTest(name=name, body=body):
+                path = self.write(name, body)
+                self.assertEqual(config.detect_test_command(self.repo), ["python3", "-m", "pytest", "-q"])
+                path.unlink()
+
+    def test_custom_collection_or_imported_tests_are_not_silently_dropped(self):
+        main = self.write("tests/test_a.py", self.CASE)
+        for name, body in (("tests/test_imported.py", "from shared import check as test_failure\n"),
+                           ("tests/test_imported.py", self.CASE + "from shared import check as test_failure\n"),
+                           ("tests/other_test.py", "raise RuntimeError('collection')\n"),
+                           ("tests/test_hooks.py", self.CASE + "def setup_module(): raise RuntimeError()\n"),
+                           ("tests/test_hooks.py", self.CASE + "def load_tests(*args): return None\n"),
+                           ("tests/__init__.py", "def load_tests(*args): return None\n"),
+                           ("tests/test_mixed.py", self.CASE + "test_extra = lambda: False\n")):
+            with self.subTest(name=name, body=body):
+                path = self.write(name, body)
+                self.assertEqual(config.detect_test_command(self.repo), ["python3", "-m", "pytest", "-q"])
+                path.unlink()
+        main.write_text(self.CASE + "value = " + "1+" * 5000 + "1\n")
+        # Depending on CPython and its stack limit this parses or raises.
+        self.assertIn(config.detect_test_command(self.repo)[2], ("pytest", "unittest"))
+        with mock.patch("ast.parse", side_effect=RecursionError):
+            self.assertEqual(config.detect_test_command(self.repo), ["python3", "-m", "pytest", "-q"])
+
+    def test_flat_suite_discovers_every_case_and_ignores_framework_words_in_data(self):
+        self.write("pyproject.toml", "[project]\nname = 'flat'\nversion = '0.1'\n")
+        for file in range(44):
+            source = "# No pytest required\nimport unittest\nfrom unittest import TestCase\n"
+            base = "TestCase" if file < 35 else "unittest.TestCase"
+            source += f"class TestExample({base}):\n"
+            for index in range(file, 295, 44):
+                if index < 2:
+                    source += "    @unittest.skip('optional')\n"
+                source += f"    def test_{index}(self): self.assertEqual('pytest', 'pytest')\n"
+            self.write(f"tests/test_{file}.py", source)
+        cmd = config.detect_test_command(self.repo)
+        self.assertEqual(cmd, ["python3", "-m", "unittest", "discover", "-s", "tests"])
+        ran = subprocess.run(cmd, cwd=self.repo, capture_output=True, text=True)
+        self.assertEqual(ran.returncode, 0, ran.stderr)
+        self.assertIn("Ran 295 tests", ran.stderr)
+        self.assertIn("skipped=2", ran.stderr)
+
+    def test_literals_and_descriptions_are_not_test_frameworks(self):
+        self.write("tests/test_a.py", self.CASE + "test_data = [1, 2, 3]\n")
+        self.write("pyproject.toml", '[project]\ndescription = "Works without pytest"\n')
+        self.assertEqual(config.detect_test_command(self.repo),
+                         ["python3", "-m", "unittest", "discover", "-s", "tests"])
+
     def test_a_uv_project_is_given_uv_run(self):
         self.write("backend/pyproject.toml", "[tool.pytest.ini_options]\n")
         self.write("backend/uv.lock", "version = 1\n")

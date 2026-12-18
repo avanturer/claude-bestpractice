@@ -4,7 +4,7 @@
 
 **Memory, coordination and enforcement for building products with several Claude Code sessions at once.**
 
-[![version](https://img.shields.io/badge/version-4.6.8-black)](https://github.com/avanturer/vibecode-bestway/releases)
+[![version](https://img.shields.io/badge/version-4.7.0-black)](https://github.com/avanturer/vibecode-bestway/releases)
 [![python](https://img.shields.io/badge/python-3.10%2B-blue)](#requirements)
 [![dependencies](https://img.shields.io/badge/dependencies-none-blue)](#requirements)
 [![license](https://img.shields.io/badge/license-MIT-lightgrey)](LICENSE)
@@ -1069,6 +1069,52 @@ plugin there too. A Claude Code or Codex session start repeats the sync once per
 Sync registers and trusts the gates in `~/.codex/hooks.json` and copies the five agent roles to
 `~/.codex/agents`. The gates share a launcher that runs the version Codex loads.
 `vbw codex remove` removes the plugin, its hooks and its managed roles.
+
+### A private workspace in Codex
+
+From your own terminal in the main Git checkout, choose a trusted parent folder with
+your `AGENTS.md`. Substitute the installed version and absolute folder path.
+
+```sh
+vbw="$HOME/.codex/plugins/cache/vibecode-bestway/vibecode-bestway/<version>/bin/vbw"
+python3 "$vbw" profile full --workspace "/absolute/path/to/work"
+python3 "$vbw" profile
+```
+
+On macOS, install with a stable Python 3.10+ executable whose absolute path has no spaces.
+The Codex launcher uses that interpreter even if the app has a different PATH.
+Run the installer again if that interpreter moves.
+
+This enables Full for that clone. The folder registration covers **all** descendants
+and their linked Git worktrees. It survives a switch to lite. Explicitly disabled
+projects retain their opt-out. Check for an inactive warning. To unlink, remove its
+line in `$CODEX_HOME/plugins/data/vibecode-bestway-vibecode-bestway/workspaces.txt`
+(default Codex home `~/.codex`) from your terminal. Keep the parent rules outside
+the company repository. Only the path is registered. Durable instructions belong in
+that file or its linked documents. A chat conversation alone does not update the file.
+
+In a new chat, on resume and after compaction the hook tells Codex to read the current
+`AGENTS.override.md` or `AGENTS.md` and the target project's rules. Verify the file path
+and have the chat identify the applicable rules before working. A missing file or a
+symlink blocks recognised publication actions. Full's Git checks still need a Git
+working directory. Start development chats inside the checkout.
+
+With trusted, active Codex hooks, recognised pushes, GitHub and GitLab changes,
+messages, uploads, remote jobs and deployments stop for a preview. Check the recipient,
+visible text, files, branch, revision, tests and risks. Reply in the same main chat with
+only `+publish` and the displayed code within ten minutes. One attempt consumes it.
+Another user turn cancels it. A changed tool input or detected Git revision requires a
+new code. Run each action directly. Split `vbw-ship --pr` into a push and a separate
+PR request. Use `gh pr merge` from the target checkout for GitHub merges.
+Normal merge, release and host checks still apply. Give any required
+`+merge` or `+release` separately before approving the final action.
+
+The check covers intercepted tool inputs and visible commands. It cannot verify
+the contents of a mutable file, a remote merge request or an opaque script.
+Browsers, shared mounts, other clients and tools that omit hooks can act outside it.
+Preview and approve those actions individually. Keep server-side branch protection,
+required reviews and CI enabled. Test the setup with a simulated hook event, never
+a real push.
 
 **Access and approvals.** Choose your access level in Codex. A fresh install leaves your settings
 and Codex defaults alone. Codex may still ask for approval.

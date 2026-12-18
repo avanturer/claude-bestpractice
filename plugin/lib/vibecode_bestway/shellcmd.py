@@ -225,9 +225,10 @@ class Command:
     """A simple command: its words, its redirections, the operator after it ("" for none), and its
     tokens as `segments` hands them on, redirections in place."""
 
-    __slots__ = ("words", "redirections", "joint", "tokens")
+    __slots__ = ("words", "redirections", "joint", "tokens", "scope")
 
     def __init__(self) -> None:
+        self.scope = 0
         self.words: list[Word] = []
         self.redirections: list[Redirection] = []
         self.joint = ""
@@ -250,9 +251,12 @@ class Line:
     """A shell line read: its commands in order, the comments and documents where they stand, and
     whether bash would read it (`complete`) as this module models it (`modelled`)."""
 
-    __slots__ = ("commands", "comments", "documents", "complete", "modelled")
+    __slots__ = ("commands", "comments", "documents", "complete", "modelled", "parents")
 
     def __init__(self) -> None:
+        # A subshell is identified by its opening parenthesis. Siblings at the same
+        # depth have different working directories, each inherited from its parent.
+        self.parents: dict[int, int] = {}
         self.commands: list[Command] = []
         self.comments: list[tuple[int, int]] = []
         self.documents: list[Document] = []
@@ -415,6 +419,7 @@ class _Reader:
 
     def a_word(self, scan: _Scan, depth: int) -> None:
         """A word, counted into the `case` nesting where it is a command's first."""
+        scan.command.scope = scan.parens
         scan.at = self.word(scan.at, scan.command, depth)
         scan.owed = False
         words = scan.command.words
@@ -441,10 +446,13 @@ class _Reader:
         """A group, a subshell or a `case` branch: its commands are read, and `segments`
         declines the line."""
         self.into.modelled = False
-        scan.parens += {"(": 1, ")": -1}.get(operator, 0)
-        if scan.parens < 0 and not scan.cases:
-            self.broken()
-        scan.parens = max(scan.parens, 0)
+        if operator == "(":
+            self.into.parents[scan.at] = scan.parens
+            scan.parens = scan.at
+        elif operator == ")":
+            if not scan.parens and not scan.cases:
+                self.broken()
+            scan.parens = self.into.parents.get(scan.parens, 0)
         if scan.command.tokens:
             scan.command = self.end(scan.command, operator, top)
         scan.owed, scan.closed = False, operator == ")"
@@ -962,9 +970,11 @@ def _ansi_one(found: re.Match) -> str:
 
 
 
-def unwrapped(argv: list[str], through_cover: bool = True) -> list[str]:
+def unwrapped(argv: list[str], through_cover: bool = True, *,
+              wrappers: list[list[str]] | None = None) -> list[str]:
     """`argv` from the program that really runs: leading `FOO=bar` assignments, the wrappers of
-    `_WRAPPERS`, their options and the words they take, stripped.
+    `_WRAPPERS`, their options and the words they take, stripped. Collect each wrapper's
+    own words in `wrappers` when its options also affect where the program runs.
 
     Bounded rather than recursive: a line wrapping a wrapper `MOST_WRAPPERS` deep is not a
     shape any real command takes, and an unbounded walk over attacker-supplied argv is a loop.
@@ -978,7 +988,10 @@ def unwrapped(argv: list[str], through_cover: bool = True) -> list[str]:
         if _is_assignment(argv[0]):
             argv = argv[1:]
         elif name in _WRAPPERS and len(argv) > 1 and (through_cover or name not in _COVERS):
-            argv = _past_wrapper_arguments(argv[1:], *_WRAPPERS[name])
+            rest = _past_wrapper_arguments(argv[1:], *_WRAPPERS[name])
+            if wrappers is not None:
+                wrappers.append(argv[:len(argv) - len(rest)])
+            argv = rest
         else:
             return argv
     return argv

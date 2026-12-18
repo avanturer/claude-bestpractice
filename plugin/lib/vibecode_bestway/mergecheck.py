@@ -267,13 +267,24 @@ def patch_of(ctx: GitContext, record: dict[str, Any], head: str) -> str:
     no context lines: the same for the same change whatever it was rebased onto or merged
     with. With git's three lines of context a trunk change beside a hunk changed the id, and a
     clean rebase put the merge to the founder again. "" where git cannot say."""
+    return patch_result(ctx, record, head)[0]
+
+
+def patch_result(ctx: GitContext, record: dict[str, Any], head: str) -> tuple[str, str]:
+    """The review id or the reason this comparison produced none."""
     trunk = _trunk(ctx, record, str(record.get("base") or "main"))
-    text = _git(ctx, ["diff", "-U0", "--no-color", "--no-ext-diff", f"{trunk}...{head}"]) \
-        if trunk and head else None
+    if not trunk:
+        return "", "Review base unavailable. Verify the target branch and its local ref before reviewing."
+    if not head:
+        return "", "Review head unavailable."
+    text = _git(ctx, ["diff", "-U0", "--no-color", "--no-ext-diff", f"{trunk}...{head}"])
+    if text is None:
+        return "", "Git could not compare the review base and head. Check their shared history."
     if not text:
-        return ""
+        return "", "no diff: this tree's HEAD changes nothing against the branch it merges into"
     found = _git(ctx, ["patch-id", "--stable"], given=text)
-    return (found or "").split(" ", 1)[0].strip()
+    patch = (found or "").split(" ", 1)[0].strip()
+    return (patch, "") if patch else ("", "Git could not compute a review id for these changes.")
 
 
 # ---------------------------------------------------------------------------------------------

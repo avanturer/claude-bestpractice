@@ -86,24 +86,75 @@ def _main_identity(root: Path) -> bytes:
     return f"{info.st_dev}:{info.st_ino}".encode()
 
 
+def _binding(file: Path, limit: int) -> bytes | None:
+    try:
+        mode = file.lstat().st_mode
+    except FileNotFoundError:
+        return None
+    if not stat.S_ISREG(mode):
+        return b""
+    with file.open("rb") as stream:
+        data = stream.read(limit + 1)
+    return data if len(data) <= limit else b""
+
+
+def _claim_main(marker: Path, expected: bytes) -> bool:
+    # Older hosts use exclusive creation too. Never rename over a racing owner.
+    try:
+        fd = os.open(marker, os.O_CREAT | os.O_EXCL | os.O_WRONLY, 0o600)
+    except FileExistsError:
+        return False
+    with os.fdopen(fd, "wb") as stream:
+        stream.write(expected)
+    return True
+
+
+def _volume_prefix(root: Path) -> bytes:
+    inode = root.stat().st_ino
+    volume = getattr(os.statvfs(root), "f_fsid", 0) if hasattr(os, "statvfs") else 0
+    return f"{volume}:{inode}:".encode() if volume and inode else b""
+
+
+def _remember_volume(proof: Path, identity: bytes) -> bool:
+    # Only called after an exact legacy match. Publication is optional on
+    # read-only mounts, but an existing conflicting proof must still veto it.
+    try:
+        with store.file_lock(proof.with_suffix(".binding-lock")):
+            bound = _binding(proof, len(identity))
+            if bound is not None:
+                return bound == identity
+            store.atomic_write(proof, identity)
+            return True
+    except store.LockTimeout:
+        return False
+    except OSError as exc:
+        import errno
+
+        if exc.errno not in (errno.EROFS, errno.EACCES, errno.EPERM):
+            raise
+        return _binding(proof, len(identity)) in (None, identity)
+
+
 def _known_main(ctx: GitContext, root: Path) -> bool:
     marker = path(ctx).with_suffix(".main")
     expected = _main_identity(root)
-    try:
-        mode = marker.lstat().st_mode
-    except FileNotFoundError:
+    limit = max(64, len(expected))
+    saved = _binding(marker, limit)
+    # Device numbers can change after a WSL restart. Keep the original marker
+    # readable by older hosts and bind the volume and inode to its exact bytes.
+    proof = marker.with_suffix(".volume")
+    prefix = _volume_prefix(root)
+    existing = _binding(proof, len(prefix) + limit)
+    if existing is not None:
+        return bool(prefix and saved and existing == prefix + saved)
+    if saved is None:
         if ctx.is_worktree or not config.enforcing(ctx)[0]:
             return False
-        # Git can also call the parent of a separate .git directory "main".
-        # A second claimant must never replace the first, even on racing starts.
-        fd = os.open(marker, os.O_CREAT | os.O_EXCL | os.O_WRONLY, 0o600)
-        with os.fdopen(fd, "wb") as stream:
-            stream.write(expected)
-        return True
-    if not stat.S_ISREG(mode):
+        if not _claim_main(marker, expected):
+            return False
+    elif saved != expected:
         return False
-    with marker.open("rb") as stream:
-        return stream.read(len(expected) + 1) == expected
+    return not prefix or _remember_volume(proof, prefix + expected)
 
 
 def _main_protocol(ctx: GitContext) -> bytes | None:
