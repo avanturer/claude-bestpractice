@@ -18,6 +18,9 @@ Before splitting, identify each writer's files and checks, including your own.
 Keep the same files or exclusive run with one owner across trees and rounds.
 If boundaries are unclear, keep the work together. Never edit an assigned file
 until handoff. Reuse the owner for follow-ups. Wait if busy, resume if idle.
+In Claude Code, give each implementer one line like Own: ["src/ui", "@game"]
+listing literal repo-relative files or folders and shared exclusive resources.
+Use SendMessage for follow-ups.
 One active outcome in a dedicated chat? Implement it yourself in an isolated tree.
 To coordinate other outcomes, preserve unrelated work or use a
 separate owner by user or project request, delegate so one `vibecode-bestway:implementer`

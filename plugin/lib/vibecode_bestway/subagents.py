@@ -2,7 +2,7 @@
 
 Which model a spawn runs on and how many a turn starts are Claude Code's to decide: the call's
 `model`, the agent's definition, `CLAUDE_CODE_SUBAGENT_MODEL` and the founder's global
-defaults (decision 0117), in that order. This plugin refuses no spawn (decision 0145); it reads
+defaults (decision 0117), in that order. No generic fan-out limit (decision 0145). The plugin reads
 what an agent is (a fork, a searcher, one that reads no tree) for the brief it is given, and
 what each spawn came back with for the Stop gate and the merge.
 """
@@ -269,7 +269,7 @@ class Stop(NamedTuple):
 
 
 def standing(transcript_path: str, since: float = 0.0,
-             stop: Stop | None = None) -> dict[str, tuple[str, str, str]]:
+             stop: Stop | None = None, *, scopes: dict | None = None) -> dict[str, tuple[str, str, str]]:
     """Each spawn the chat's transcript holds from `since` on, by its call's id: how it stands
     (`AT_WORK`, `NEVER_STARTED`, `BACK`), what it was sent to do, and the agent's id once it went
     to the background. Empty where the transcript cannot be read: its format is Claude Code's to
@@ -287,15 +287,19 @@ def standing(transcript_path: str, since: float = 0.0,
     # agent at work again, and one whose latest is interim no Stop's list releases.
     latest: dict[str, bool] = {}
     for raw in founder.lines(transcript_path):
-        if b'"tool_use"' in raw and _A_SPAWN.search(raw):
-            _note_spawns(_decoded(raw), since, calls)
-        elif calls and b'"tool_result"' in raw:
-            _note_results(_decoded(raw), calls)
-        elif b'"queue-operation"' in raw and _A_REPORT in raw:
-            latest.update(_notifications(_decoded(raw)))
+        _read_activity(raw, since, calls, latest, scopes)
     return {call: (BACK if _released(row, stop, latest.get(call)) else
                    _how(row, latest.get(call) is True), row["said"], row["agent"])
             for call, row in calls.items()}
+
+
+def _read_activity(raw: bytes, since: float, calls: dict, latest: dict, scopes: dict | None) -> None:
+    if b'"tool_use"' in raw and (scopes is None or b"Own:" in raw) and _A_SPAWN.search(raw):
+        _note_spawns(_decoded(raw), since, calls, scopes)
+    elif calls and b'"tool_result"' in raw:
+        _note_results(_decoded(raw), calls)
+    elif b'"queue-operation"' in raw and _A_REPORT in raw:
+        latest.update(_notifications(_decoded(raw)))
 
 
 def _released(row: dict, stop: Stop | None, final: bool | None = None) -> bool:
@@ -329,15 +333,71 @@ def _one_line(text: str) -> str:
     return redact.scrub(" ".join(redact.strip_control(text).split()))[:DESCRIPTION_CHARS]
 
 
-def _note_spawns(entry: dict, since: float, calls: dict[str, dict]) -> None:
+def _note_spawns(entry: dict, since: float, calls: dict[str, dict], scopes: dict | None = None) -> None:
     at = founder.moment(entry.get("timestamp"))
     if entry.get("type") != "assistant" or at < since:
         return
     for block in _blocks(entry):
         if block.get("type") == "tool_use" and block.get("name") in SPAWN_TOOLS and block.get("id"):
             sent = block.get("input") if isinstance(block.get("input"), dict) else {}
-            said = _one_line(str(sent.get("description") or sent.get("subagent_type") or "an agent"))
-            calls[str(block["id"])] = {"said": said, "result": "", "agent": "", "at": at}
+            _add_spawn(str(block["id"]), sent, at, calls, scopes)
+
+
+def _add_spawn(key: str, sent: dict, at: float, calls: dict, scopes: dict | None) -> None:
+    if scopes is not None:
+        if sent.get("subagent_type") != IMPLEMENTER:
+            return
+        scopes[key] = assignment(sent)
+    said = _one_line(str(sent.get("description") or sent.get("subagent_type") or "an agent"))
+    calls[key] = {"said": said, "result": "", "agent": "", "at": at}
+
+
+IMPLEMENTER = "vibecode-bestway:implementer"
+
+
+def _scope_key(name: str) -> str:
+    name = name.strip().replace("\\", "/")
+    if not name or not name.isprintable() or re.search(r"^/|[:*?]|\.\.(?:/|$)", name):
+        return ""
+    return os.path.normcase(Path(name).as_posix()).replace("\\", "/")
+
+
+def assignment(sent: dict) -> set[str]:
+    """Only an explicit list in a Bestway brief declares paths or exclusive @resources."""
+    lines = re.findall(r"^Own:[ \t]*(.*)$", str(sent.get("prompt") or ""), re.M)
+    if len(lines) != 1:
+        return set()
+    try:
+        names = json.loads(lines[0])
+    except ValueError:
+        return set()
+    if not isinstance(names, list) or not all(isinstance(s, str) for s in names):
+        return set()
+    keys = {_scope_key(s) for s in names}
+    return set() if "" in keys else keys
+
+
+def _overlap(a: str, b: str) -> bool:
+    if a.startswith("@") or b.startswith("@"):
+        return a == b
+    return a == "." or b == "." or a == b or a.startswith(b + "/") or b.startswith(a + "/")
+
+
+def assigned_elsewhere(ctx: GitContext, event, requested: set[str], launching: bool) -> bool:
+    """Compare only this chat's live assignments. For simultaneous calls, first in the log wins."""
+    path = event.transcript_path
+    scopes: dict[str, set[str]] = {}
+    calls = standing(path, settled_at(ctx, event.session_id, path),
+                     last_stop(ctx, event.session_id, path), scopes=scopes)
+    for call, (state, _, agent) in calls.items():
+        if launching and call == event.raw.get("tool_use_id"):
+            break
+        # A foreground worker can write before its launch has a result naming it.
+        if state != AT_WORK or (event.agent_id and agent in ("", event.agent_id)):
+            continue
+        if any(_overlap(a, b) for a in requested for b in scopes[call]):
+            return True
+    return False
 
 
 def _note_results(entry: dict, calls: dict[str, dict]) -> None:
