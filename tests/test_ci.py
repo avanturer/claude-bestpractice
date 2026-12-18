@@ -1294,6 +1294,20 @@ class TestAModuleTheRunnerCannotImportIsAMissingRunner(CICase):
         self.write("shared.py", "def check(): assert False\n")
         self.assert_mixed_refused("from shared import check\ntest_a, test_b = check, check\n")
 
+    def test_production_packages_do_not_control_test_collection(self):
+        from vibecode_bestway import ci
+
+        self.write("app/__init__.py", "class AppError(Exception): pass\n")
+        self.write("src/lib/__init__.py", "class OtherError(RuntimeError): pass\n")
+        self.commit("production modules with their own classes")
+        ci.install(self.ctx())
+        ran = subprocess.run([str(CLI), "run"], cwd=self.repo, capture_output=True,
+                             text=True, env=self.env, timeout=180)
+        self.assertEqual(0, ran.returncode, ran.stderr)
+        self.assertIn("Ran 1 test", ran.stdout + ran.stderr)
+        pushed = self.push()
+        self.assertEqual(0, pushed.returncode, pushed.stderr)
+
     def test_fixture_in_a_test_helper_still_requires_pytest(self):
         self.assert_fixture_refused("tests/fixtures.py", "fixtures")
 

@@ -341,7 +341,9 @@ def _discovery_root(root: Path, path: Path, checked: set[Path]) -> str | None:
                 return directory.name
             return None
         if directory not in checked:
-            _case_file(directory / "__init__.py")
+            source = _case_file(directory / "__init__.py")
+            if source and not _plain_collection(_test_module(source), set()):
+                return None
             checked.add(directory)
         directory = directory.parent
     return ""
@@ -354,10 +356,7 @@ def _case_file(path: Path) -> str:
         data = stream.read(MAX_BYTES + 1)
     if len(data) > MAX_BYTES:
         raise ValueError("Test source exceeds the scan limit")
-    source = data.decode("utf-8-sig")
-    if path.name == "__init__.py" and source and not _plain_collection(_test_module(source), set()):
-        raise ValueError("Custom package collection")
-    return source
+    return data.decode("utf-8-sig")
 
 
 def _case_sources(root: Path):
