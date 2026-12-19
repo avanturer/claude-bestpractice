@@ -40,6 +40,18 @@ def assignment_file(chat: str, transcript: str) -> str:
     return os.path.join(folder, "assignments", tag + ".json")
 
 
+def needs_assignment_stop(path: str, tasks: list) -> bool:
+    """Retained history alone does not require the library on another idle Lite turn."""
+    held = _read(path)
+    if not isinstance(held, dict) or not held:
+        return False
+    last = _read(os.path.splitext(path)[0] + ".stop.json")
+    if tasks or not isinstance(last, dict) or last.get("running") != []:
+        return True
+    return any(max(row.get("at", 0), row.get("contact", 0)) > last.get("at", 0)
+               for row in held.values() if isinstance(row, dict))
+
+
 def payload() -> dict[str, Any]:
     """The event on stdin, put back for `hookio.read_event` to read as it was. {} for anything but an
     object, which the library then refuses or reads as it always did."""

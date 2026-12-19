@@ -40,7 +40,7 @@ def _record_assignments() -> None:
     if not (_raw.get("transcript_path") and isinstance(_raw.get("background_tasks"), list)):
         return
     path = quick.assignment_file(str(_raw.get("session_id") or ""), str(_raw["transcript_path"]))
-    if not os.path.isfile(path):
+    if not quick.needs_assignment_stop(path, _raw["background_tasks"]):
         return
     from vibecode_bestway import config, hookio, subagents
 

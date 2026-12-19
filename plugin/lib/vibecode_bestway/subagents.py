@@ -417,10 +417,17 @@ def _share_stop(ctx: GitContext, session_id: str, transcript_path: str, **update
     chat = founder.chat_of(ctx, session_id)
     file = _registry(chat, transcript_path)
     if hostos.is_file(file):
-        with store.guarded_json(file.with_suffix(".stop.json"), default={}) as box:
-            key = "settled" if "settled" in update else "at"
-            if update[key] >= box[0].get(key, 0):
-                box[0].update(update)
+        _update_stop(file.with_suffix(".stop.json"), **update)
+
+
+def _update_stop(file: Path, **update) -> None:
+    """Merge each snapshot and settlement in observation order, even when gates finish out of order."""
+    key = "settled" if "settled" in update else "at"
+    with store.guarded_json(file, default={}) as box:
+        kept = box[0] if isinstance(box[0], dict) else {}
+        prior = kept.get(key)
+        if not isinstance(prior, (int, float)) or update[key] >= prior:
+            box[0] = {**kept, **update}
 
 
 def _owner_activity(ctx: GitContext, event, file: Path) -> tuple[float, Stop | None]:
@@ -473,6 +480,20 @@ def assigned_elsewhere(ctx: GitContext, event, requested: set[str], launching: b
                          "clone": clone, "paths": sorted(requested)}
             store.write_json(file, held)
     return False
+
+
+def contacted(event) -> None:
+    """A message can revive a finished worker. Check the next Stop even if no new Agent ran."""
+    file = _registry(event.harness_id, event.transcript_path)
+    if not hostos.is_file(file):
+        return
+    with store.file_lock(file.with_suffix(".lock")):
+        held = store.read_json(file, default={})
+        for row in held.values():
+            if row.get("agent") and row["agent"] == event.tool_input.get("to"):
+                row["contact"] = time.time()
+                store.write_json(file, held)
+                break
 
 
 def launch_result(event) -> None:
@@ -625,11 +646,9 @@ def note_the_stop(ctx: GitContext, session_id: str, tasks: object, at: float | N
         return
     under_way = [task for task in tasks if _is_under_way(task)]
     running = _named_by(under_way, lambda task: str(task.get("id") or "").strip())
-    store.write_json(_stop_file(ctx, session_id, transcript_path), {
-        **_kept(ctx, session_id, transcript_path), "at": moment, "transcript": transcript_path,
-        "running": running,
-        "said": _named_by(under_way, lambda task: _one_line(str(task.get("description") or ""))),
-    })
+    said = _named_by(under_way, lambda task: _one_line(str(task.get("description") or "")))
+    _update_stop(_stop_file(ctx, session_id, transcript_path), at=moment, transcript=transcript_path,
+                 running=running, said=said)
     _share_stop(ctx, session_id, transcript_path, at=moment, running=running)
 
 
@@ -665,10 +684,8 @@ def note_settled(ctx: GitContext, session_id: str, transcript_path: str, at: flo
     agents at work (`sessions.SETTLED_AT`): a `claude -p` child inherits the chat's session id,
     and its settle on the session record made a merge take the chat's agents for back (#318)."""
     if session_id and transcript_path:
-        snapshot = _kept(ctx, session_id, transcript_path)
-        store.write_json(_stop_file(ctx, session_id, transcript_path), {
-            **snapshot, "transcript": transcript_path, "settled": at})
-        cutoff = observed_at if observed_at is not None else snapshot.get("at", at)
+        cutoff = observed_at if observed_at is not None else _kept(ctx, session_id, transcript_path).get("at", at)
+        _update_stop(_stop_file(ctx, session_id, transcript_path), transcript=transcript_path, settled=cutoff)
         _share_stop(ctx, session_id, transcript_path, settled=cutoff)
 
 
