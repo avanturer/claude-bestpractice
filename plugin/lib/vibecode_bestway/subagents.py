@@ -406,10 +406,32 @@ def _owners_dir() -> Path:
     return selfupdate.data_dir() / "assignments"
 
 
-def _registry(event) -> Path:
+def _registry(chat: str, transcript_path: str) -> Path:
     # The host runs nested calls beside their parent. A chat may span several clones.
-    tag = transcript_tag(event.harness_id + "\0" + event.transcript_path)
+    tag = transcript_tag(chat + "\0" + transcript_path)
     return _owners_dir() / f"{tag}.json"
+
+
+def _share_stop(ctx: GitContext, session_id: str, transcript_path: str, **update) -> None:
+    """Share only task IDs and timestamps for chats with reservations. Keep text in its clone."""
+    from . import hookio
+
+    chat = hookio.harness_of(session_id, str(ctx.worktree_root)) or session_id
+    file = _registry(chat, transcript_path)
+    if hostos.is_file(file):
+        with store.guarded_json(file.with_suffix(".stop.json"), default={}) as box:
+            key = "settled" if "settled" in update else "at"
+            if update[key] >= box[0].get(key, 0):
+                box[0].update(update)
+
+
+def _owner_activity(ctx: GitContext, event, file: Path) -> tuple[float, Stop | None]:
+    since = settled_at(ctx, event.session_id, event.transcript_path)
+    stop = last_stop(ctx, event.session_id, event.transcript_path)
+    shared = store.read_json(file.with_suffix(".stop.json"), default={})
+    if shared.get("at", 0) > (stop.at if stop else 0):
+        stop = Stop(shared["at"], _strings(shared.get("running")), frozenset())
+    return max(since, shared.get("settled", 0)), stop
 
 
 def _reserved(rows: dict) -> dict:
@@ -433,11 +455,10 @@ def _overlaps(calls: dict, scopes: dict, event, requested: set[str], launching: 
 
 def assigned_elsewhere(ctx: GitContext, event, requested: set[str], launching: bool) -> bool:
     """Reserve before launch under one lock, even when Code Mode omits the Agent call."""
-    file = _registry(event)
+    file = _registry(event.harness_id, event.transcript_path)
     clone = transcript_tag(os.path.normcase(str(ctx.common_dir)))
     key = str(event.raw.get("tool_use_id") or "")
-    since = settled_at(ctx, event.session_id, event.transcript_path)
-    stop = last_stop(ctx, event.session_id, event.transcript_path)
+    since, stop = _owner_activity(ctx, event, file)
     lock = store.file_lock(file.with_suffix(".lock")) if launching else contextlib.nullcontext()
     with lock:
         held = _reserved(store.read_json(file, default={}))
@@ -454,7 +475,7 @@ def assigned_elsewhere(ctx: GitContext, event, requested: set[str], launching: b
 
 def launch_result(event) -> None:
     """Link a reservation to its async writer. Errors and inline replies end the reservation."""
-    file = _registry(event)
+    file = _registry(event.harness_id, event.transcript_path)
     key = str(event.raw.get("tool_use_id") or "")
     reply = event.raw.get("tool_response")
     if not key or not hostos.is_file(file):
@@ -601,11 +622,13 @@ def note_the_stop(ctx: GitContext, session_id: str, tasks: object, at: float | N
     if not session_id or not transcript_path or not isinstance(tasks, list):
         return
     under_way = [task for task in tasks if _is_under_way(task)]
+    running = _named_by(under_way, lambda task: str(task.get("id") or "").strip())
     store.write_json(_stop_file(ctx, session_id, transcript_path), {
         **_kept(ctx, session_id, transcript_path), "at": moment, "transcript": transcript_path,
-        "running": _named_by(under_way, lambda task: str(task.get("id") or "").strip()),
+        "running": running,
         "said": _named_by(under_way, lambda task: _one_line(str(task.get("description") or ""))),
     })
+    _share_stop(ctx, session_id, transcript_path, at=moment, running=running)
 
 
 def _forget_over(ctx: GitContext, now: float) -> None:
@@ -641,6 +664,7 @@ def note_settled(ctx: GitContext, session_id: str, transcript_path: str, at: flo
     if session_id and transcript_path:
         store.write_json(_stop_file(ctx, session_id, transcript_path), {
             **_kept(ctx, session_id, transcript_path), "transcript": transcript_path, "settled": at})
+        _share_stop(ctx, session_id, transcript_path, settled=at)
 
 
 def settled_at(ctx: GitContext, session_id: str, transcript_path: str) -> float:
