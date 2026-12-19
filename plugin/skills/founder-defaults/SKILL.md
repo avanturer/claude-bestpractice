@@ -7,6 +7,10 @@ metadata:
 
 # Standing defaults
 
+In corp follow the corporate profile and the team's conventions instead of these
+defaults for style, tools, comments, commits and delivery. Keep required checks.
+Never commit or publish on an agent's decision.
+
 Every choice below is already made. Making it again per task is how a codebase ends up
 with three date libraries and four error-handling styles, none of which is wrong on its
 own. Deviate when the task genuinely requires it, and say why in the code.

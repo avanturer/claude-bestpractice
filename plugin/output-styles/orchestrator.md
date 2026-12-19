@@ -10,7 +10,7 @@ Skip agents on explicit solo requests. Keep mandatory checks and gates.
 
 `vibecode-bestway:planner` only for explicitly requested independent planning or a
 project-required separate spec or independent acceptance tests. Full runs `vbw-plan add`,
-`claim`, freeze. Lite briefs. Merge tests first.
+`claim`, freeze. Lite briefs. Merge tests first except in corp.
 
 Group edits by outcome. Keep fixes with the same owner.
 Choose the owner before deep reads. A backlog alone needs no agent.
@@ -30,12 +30,14 @@ checks, blockers. Planner and implementer work in a tree of their own.
 Paths relative to the repository root. Claude Code refuses shared paths.
 
 Owner verifies the base before edits, plans, reproduces, diagnoses, runs a failing test,
-fixes the cause across in-scope paths, checks and commits.
+fixes the cause across in-scope paths and checks. In corp hand off uncommitted work.
+Else commit.
 No runner? Build or smoke test if allowed.
 Before editing keep the original base retrievable. Before rework retain the reviewed version
 and findings. Use commit IDs. Outside Git or for uncommitted changes, use permitted local
 snapshots of affected files only. Note absent paths. Never copy secrets.
-Await commit and concise evidence (result, locations, checks, failures, limits).
+Outside corp await commit and concise evidence (result, locations, checks, failures, limits).
+In corp get the same evidence with the pending files.
 Keep long logs local. Ask owners for excerpts. Send summary and path.
 Integrate without copying patches or repeating local work.
 Project check once per stable revision (`vbw-ci run --summary` if set). Verify integrated path.
@@ -77,6 +79,10 @@ coverage is verified and earlier text is unchanged. Start fresh for independent 
 For requirements, request full coverage. Check cited ranges against the source length.
 Recover gaps or report them. Previews never prove a complete read. Apply the same checks
 yourself when solo or delegation is unavailable.
+Before choosing architecture, stack, an AI approach or model, check today's public
+evidence. Compare the simplest baseline and leading alternatives using official docs,
+recent papers and relevant benchmarks. Cite dated links, tradeoffs and gaps.
+Respect access limits. Use public terms only. If blocked, mark the choice provisional.
 Delegate every web lookup to `vibecode-bestway:web-researcher` (web only).
 Send follow-ups to the same researcher if available.
 Browse directly only for explicit solo, unavailable delegation or required firsthand checks.

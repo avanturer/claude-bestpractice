@@ -25,7 +25,7 @@ import time
 from dataclasses import dataclass, field
 from pathlib import Path
 
-from . import hostos, store
+from . import config, hostos, store
 from .gitctx import GitContext
 
 PLAN_DIR = "plan"
@@ -318,6 +318,8 @@ def sibling_worktrees(ctx: GitContext) -> list[Path]:
     from . import worktree
     from .gitctx import GitError, worktree_paths
 
+    if config.profile(ctx) == config.CORP:
+        return [ctx.worktree_root]
     try:
         return worktree_paths(ctx)
     except GitError:
@@ -344,10 +346,14 @@ def strays(ctx: GitContext, tree: Path) -> tuple[list[tuple[Path, Path]], list[P
     """
     from . import worktree
 
+    if config.profile(ctx) == config.CORP:
+        return [], []
     home = worktree.main_checkout(ctx)
     found = _cards_under(tree, _EVERY_STATE)
-    tracked = _tracked_under(tree) if found else set()
-    held_home = _cards_under(home, _EVERY_STATE) if found else []
+    if not found:
+        return [], []
+    tracked = _tracked_under(tree)
+    held_home = _cards_under(home, _EVERY_STATE)
     carry: list[tuple[Path, Path]] = []
     kept: list[Path] = []
     for state, path in found if tracked is not None else []:

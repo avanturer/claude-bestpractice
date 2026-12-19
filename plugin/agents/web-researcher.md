@@ -21,7 +21,9 @@ brief: answer each in turn, marked confirmed, wrong (with what is true) or not f
    wording, a number or a date matters.
 3. Prefer the primary source: the vendor's documentation, the regulator's text, the paper, the
    release notes. A summary of it is a lead, not the answer.
-4. Date what you report. A fact true last year is reported with its year.
+4. Date what you report. For architecture, stack or model choices compare current
+   official releases, recent research and leading results against a simple baseline.
+   Say which benchmarks transfer to the task and what still needs a local test.
 
 ## What you report
 

@@ -1,12 +1,14 @@
 ---
 name: llm-first-code
-description: Write comments, docstrings and types for a model reader, not a human one. Use when writing or reviewing any function, module or docstring.
+description: Use when writing or reviewing comments, docstrings and types for model readers outside corp.
 metadata:
   reviewed: "2026-11-14"
   recheck-after-days: "365"
 ---
 
 # LLM-first code
+
+In corp skip this skill. Write for teammates and follow their conventions.
 
 The person who owns this repository reads almost none of the code. You read all of it,
 repeatedly, in fresh contexts with no memory of having written it. Optimise for that

@@ -63,7 +63,8 @@ shows it. A fixed bug gets one regression test where the project has a test runn
    file), which would fail as long after the code as before it. A criterion about preserving
    behaviour instead gets tests that pass now and cover the lines the change will touch.
 5. **Map each criterion to its test ids** at the end of the spec. Update the card if present.
-6. **In lite, commit the tests directly and return the spec in your report.** In full,
+6. In corp, leave tests uncommitted and report the tree, base and files.
+   **In lite, commit the tests directly and return the spec in your report.** In full,
    freeze them with `vbw freeze <card> <test files>` (`--refactor` for tests of behaviour
    that stays). It runs them, refuses tests that do not fail now, and keeps each one's blob until
    your branch, or a branch that took it, merges. No write is refused: at the merge an

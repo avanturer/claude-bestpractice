@@ -4,7 +4,7 @@
 
 **Memory, coordination and enforcement for building products with several Claude Code sessions at once.**
 
-[![version](https://img.shields.io/badge/version-4.7.1-black)](https://github.com/avanturer/vibecode-bestway/releases)
+[![version](https://img.shields.io/badge/version-4.8.0-black)](https://github.com/avanturer/vibecode-bestway/releases)
 [![python](https://img.shields.io/badge/python-3.10%2B-blue)](#requirements)
 [![dependencies](https://img.shields.io/badge/dependencies-none-blue)](#requirements)
 [![license](https://img.shields.io/badge/license-MIT-lightgrey)](LICENSE)
@@ -677,7 +677,7 @@ The skill packs and `curated`, which brought them to every session, left with 2.
 | `vbw database` | Create this worktree's own database, if the server has not got it (needs `psql`; otherwise `worktree_setup`) |
 | `vbw database --orphans` | List the databases on the server this clone recorded for trees that are gone, each with its `drop database` statement, and apart, with none, those only named the way this clone's trees are (a clone of the same name on the same server names its own so); drops none. With no `psql`, `--python <interpreter>` lists through that interpreter's `psycopg` or `psycopg2`, and the command naming the virtualenv that has one is given |
 | `vbw set` | Change a gate switch you asked for in your own words |
-| `vbw profile [lite\|full]` | Show the clone's profile, or switch it (below) |
+| `vbw profile [lite\|full\|corp]` | Show the clone's profile, or switch it (below) |
 | `vbw policy` | Tell auto mode what this repository is; name rules that no longer fire |
 | `vbw statusline` | The bridge that lets a session see the account's own limits |
 | `vbw doctor` | Prove each gate by attempting a known-bad action |
@@ -1047,11 +1047,11 @@ counterfactual and invisible, which is a trade a founder should get to audit.
 
 ---
 
-## Lite and full
+## Lite, full and corp
 
-One profile a clone, every tree of it, kept in `.git/vibecode-bestway/profile.json`. Since 3.6.0
-a clone runs lite unless that file pins `full` (`vbw profile full`), which is everything above;
-no file, an unreadable one or any other name is lite. When a planner supplies acceptance
+All worktrees share the clone's selection in `.git/vibecode-bestway/profile.json`.
+Without a valid selection, the default is lite except inside a linked corp folder.
+Full runs the complete personal workflow. When a planner supplies acceptance
 tests, **lite** passes the spec in a brief and the planner commits the tests directly.
 In **full** the spec goes on a card and the
 planner freezes the tests with `vbw freeze`. Both keep the board, delegated writers' separate
@@ -1073,6 +1073,45 @@ There it needs no word, and where the plugin is off for the project none is aske
 project can be switched to lite before the plugin is turned on there.
 
 ---
+
+### Corp for team repositories
+
+From a terminal inside the clone, run `vbw profile corp` for this clone alone.
+For private instructions shared by Claude Code and Codex, put an `AGENTS.md` in
+a dedicated parent folder outside Git. Run this from the checkout and reopen chats.
+
+```sh
+vbw profile corp --workspace "/absolute/path/to/work"
+vbw profile
+```
+
+The folder link uses the same local registry as Codex below. Both hosts need
+the same Codex home. New, unpinned clones under it inherit corp. Check existing
+clones individually. An explicit clone selection wins. Remove the folder's
+`corp` line from the registry to unlink. The clone's own pin remains.
+Check the rules path and actual hook responses in a disposable clone on each host.
+
+Corp keeps trunk protection, independent review and Stop checks. It leaves team
+hooks in place, skips automatic onboarding, PR demands and defect reporting, and
+keeps plugin cards, checkpoints and evidence under the common Git directory.
+It does not migrate or erase previous files. Review existing artifacts separately.
+Keep experiments private. Compare against the actual team base, run the team's
+checks and inspect the complete staged diff before requesting a commit. Aim for
+one coherent change with tests and a short explanation of the reason. Get independent
+review of the approved local commit before requesting a push. Verify the registered
+diff against the team base. A check of pending files cannot certify a commit.
+
+Only the lead may commit. Stage the reviewed paths and use `git commit -m "…"`.
+Check the exact message and staged diff. Approve with the displayed `+commit CODE`.
+The index tree is part of the approval. A push, PR, message, shared job or other
+recognised external action needs its own `+publish CODE` as described below.
+These are hook checks, subject to the same coverage limits as linked workspaces.
+For tools without hooks require a separate explicit plus reply after preview.
+Use company access controls, protected branches and CI independently.
+
+For architecture, stack and model choices every profile asks the web researcher
+to check current primary sources and compare leading approaches with a simple
+baseline. Use public search terms only. Keep internal research in approved tools.
 
 ## Codex
 

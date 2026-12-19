@@ -23,7 +23,7 @@ from dataclasses import dataclass, field, fields
 from pathlib import Path
 from typing import Any, Callable, Iterator
 
-from . import MARKETPLACE, PLUGIN, formerly, hostos, store
+from . import MARKETPLACE, PLUGIN, formerly, hostos, quick, store
 from .gitctx import GitContext
 
 CONFIG_NAME = "config.json"
@@ -342,7 +342,8 @@ PROFILE_FILE = "profile.json"
 PROFILE = "profile"
 LITE = "lite"
 FULL = "full"
-PROFILES = (LITE, FULL)
+CORP = quick.CORP
+PROFILES = (LITE, FULL, CORP)
 
 # `leases_enabled off`, `require_worktree: false`, `task_idle_hours = 4`. Deliberately
 # narrow: the key is a literal this plugin printed for them to repeat, so there is no
@@ -886,7 +887,13 @@ def founders_tree(ctx: GitContext) -> Path:
 
 def config_path(ctx: GitContext) -> Path:
     """The `config.json` every tree reads — and the one `vbw set` writes."""
-    return store.tier_a_at(founders_tree(ctx), CONFIG_NAME)
+    root = founders_tree(ctx)
+    local = store.tier_a_at(root, CONFIG_NAME)
+    if not hostos.is_file(local) and profile(ctx) == CORP:
+        existing = root / store.tier_a_dirname(root) / CONFIG_NAME
+        if hostos.is_file(existing):
+            return existing
+    return local
 
 
 def _shown(ctx: GitContext, path: Path) -> str:
@@ -976,7 +983,14 @@ def load_checked(ctx: GitContext) -> tuple[Config, list[str]]:
 
     if not cfg.test_command:
         cfg.test_command = detect_test_command(ctx.worktree_root)
-    if profile(ctx) == LITE:
+    selected = profile(ctx)
+    if selected == CORP:
+        cfg.report_defects = "off"
+        cfg.notes_after_calls = 0
+        cfg.require_task = False
+        cfg.protect_trunk = True
+        cfg.manage_pull_requests = True
+    if selected == LITE:
         for key, value in _LITE_TAKES_OFF.items():
             setattr(cfg, key, value)
     return cfg, complaints
@@ -1023,18 +1037,12 @@ def disabled_for_project(ctx: GitContext) -> str:
 
 
 def profile(ctx: GitContext) -> str:
-    """The clone's profile, `lite` or `full`, read from its file at every call so a running
-    session follows a switch at its next one. Full only where the file holds `{"profile": "full"}`,
-    which `vbw profile full` writes; no file, one that does not parse, or any other name is
-    lite, the default, as the founder asked: a clone never pinned runs lite at its next call."""
-    kept = store.read_json(store.tier_b(ctx, PROFILE_FILE), default={})
-    named = kept.get(PROFILE) if isinstance(kept, dict) else None
-    return FULL if named == FULL else LITE
+    return quick.profile(str(ctx.common_dir))
 
 
 # The built-in agents the hooks module runs on Sonnet when the call names no model, by profile
 # (`vbw-mod settings`). The same in both: the model is cost, not the overhead lite drops.
-ON_SONNET = {FULL: ["Explore", "general-purpose"], LITE: ["Explore", "general-purpose"]}
+ON_SONNET = {name: ["Explore", "general-purpose"] for name in PROFILES}
 
 
 # What lite takes off, whatever config.json pins: fuddy's file, written by an older `vbw set`
@@ -1061,7 +1069,7 @@ def enforcing(ctx: GitContext) -> tuple[bool, str]:
 
 
 def save(ctx: GitContext, cfg: Config) -> Path:
-    path = config_path(ctx)
+    path = store.tier_a_at(founders_tree(ctx), CONFIG_NAME)
     store.write_json(path, cfg.to_dict(), mode=0o644)
     return path
 
@@ -1074,8 +1082,8 @@ def set_key(ctx: GitContext, key: str, value: Any) -> Path:
     ValueError, saying what is wrong, rather than overwrite an unparseable file. Key order is
     kept and a new key goes last.
     """
-    path = config_path(ctx)
-    raw, broken = _read_config(path)
+    path = store.tier_a_at(founders_tree(ctx), CONFIG_NAME)
+    raw, broken = _read_config(config_path(ctx))
     if broken:
         raise ValueError(broken)
     if not isinstance(raw, dict):
