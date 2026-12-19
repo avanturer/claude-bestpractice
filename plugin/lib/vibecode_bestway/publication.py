@@ -240,15 +240,29 @@ def _local_read(argv: list[str]) -> bool:
     return bool(re.fullmatch(r"https?://(?:localhost|127\.0\.0\.1|\[::1\])(?::\d+)?(?:/[^\s]*)?", argv[-1]))
 
 
+# Only recognise preparation when every option is a known switch without a value.
+# In particular, what follows -m can look exactly like a switch.
+_PREPARE = {
+    "merge": {"--squash", "--no-commit", "--ff-only"},
+    "pull": {"--squash", "--no-commit", "--ff-only"},
+    "cherry-pick": {"-n", "--no-commit"},
+    "revert": {"-n", "--no-commit"},
+}
+
+
 def _history(argv: list[str]) -> bool:
     _, verb, args = gitpolicy.split_git(argv)
     if verb == "commit":
-        return args[:1] != ["--dry-run"]
-    if verb == "merge" and "--squash" in args and "--no-squash" not in args:
+        return _commit_mode(args) != "preview"
+    if verb not in _PREPARE:
+        return verb in ("rebase", "am", "commit-tree") and args not in (["--abort"], ["--quit"])
+    if args in (["--abort"], ["--quit"]):
         return False
-    if verb in ("merge", "pull", "cherry-pick", "rebase", "am", "revert", "commit-tree"):
-        return not set(args).intersection({"--abort", "--quit", "--ff-only", "--no-commit"})
-    return False
+    flags = {arg for arg in args if arg.startswith("-")}
+    prepare = _PREPARE[verb]
+    if "--no-ff" in flags:
+        flags.discard("--ff-only")
+    return not (flags & prepare and flags <= prepare | {"--no-ff", "--quiet", "-q"})
 
 
 def _visible(argv: list[str]) -> bool:
@@ -476,18 +490,22 @@ def _check_shell(event: hookio.HookEvent, argv: list[str], target: Path) -> None
             hookio.deny_tool("Direct push to the trunk is blocked. Use a reviewed branch.")
 
 
-def _staged_commit(args: list[str]) -> bool:
-    """Only approve a fixed index and a message the user can see in the call."""
+def _commit_mode(args: list[str]) -> str:
+    """Accept an unambiguous preview or a commit of the index with a visible message."""
     words = iter(args)
-    message = False
+    preview = message = False
     for word in words:
         if word in ("-m", "--message"):
             message = bool(next(words, ""))
-        elif word.startswith("--message=") or (word.startswith("-m") and len(word) > 2):
+        elif word.startswith(("--message=", "-m")):
             message = True
+        elif word in ("--dry-run", "--no-dry-run"):
+            preview = word == "--dry-run"
         elif word not in ("--amend", "--signoff", "-s", "-S", "--gpg-sign", "-q", "--quiet"):
-            return False
-    return message
+            return "unsupported"
+    if preview:
+        return "preview"
+    return "staged" if message else "unsupported"
 
 
 def _check(event: hookio.HookEvent, commands: list, roots: set[Path], linked: bool) -> None:
@@ -599,7 +617,7 @@ def _confirm(event: hookio.HookEvent, root: Path, argv: list[str], target: Path)
     word = "+publish"
     if _history(argv):
         _, verb, args = gitpolicy.split_git(argv)
-        if verb == "commit" and not _staged_commit(args):
+        if verb == "commit" and _commit_mode(args) != "staged":
             hookio.deny_tool("Stage the reviewed paths, then use git commit -m with the exact message.")
         if not hookio.common_dir_of(str(target)):
             hookio.deny_tool("Run the commit inside the verified checkout.")

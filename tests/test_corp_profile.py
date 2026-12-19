@@ -149,6 +149,25 @@ class TestCorp(CodexCase):
                 for mark in ("CARD-MARK", "MESSAGE-MARK"):
                     self.assertEqual(mark in text, role == "independent-reviewer", (host, role, mark))
 
+    def test_git_messages_are_values_and_later_flags_can_enable_a_commit(self):
+        tree = self.tmp / "branch"
+        git(["worktree", "add", "-qb", "feature", str(tree)], self.repo)
+        self.repo = tree
+        (tree / "code").write_text("staged")
+        git(["add", "code"], tree)
+        for host in ("claude", "codex"):
+            for command in ("git commit -m --dry-run", "git commit --dry-run --no-dry-run -m Title",
+                            "git merge --no-ff --no-commit --commit -m Title main",
+                            "git merge --ff-only --no-ff main",
+                            "git merge --no-ff -m --squash main"):
+                with self.subTest(host=host, command=command):
+                    self.challenge(host, command, word="commit")
+            for command in ("git commit -m Title --dry-run", "git commit --no-dry-run --dry-run -m Title",
+                            "git cherry-pick -n main", "git merge --no-ff --no-commit main"):
+                with self.subTest(host=host, command=command):
+                    result = self.call(host, command)
+                    self.assertNotEqual(result.get("permissionDecision"), "deny", result)
+
     def test_local_previews_do_not_need_a_publication_code(self):
         for line in ("curl -sS http://127.0.0.1:8080/health", "curl http://localhost:8000/",
                      "git commit --dry-run -m Title", "git merge --squash feature"):
