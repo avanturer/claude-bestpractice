@@ -762,18 +762,17 @@ def cmd_set(ctx, key: str, value: str) -> int:
     return 0
 
 
-def _link_workspace(ctx, folder: str) -> bool:
+def _link_workspace(ctx, folder: str, name: str) -> bool:
     from vibecode_bestway import claude_process, workspace
 
     if hookio.under_codex() or claude_process.under_claude_code():
         print("Link a Codex workspace only in your own terminal.", file=sys.stderr)
         return False
     try:
-        workspace.bind(ctx.common_dir, folder)
+        workspace.bind(ctx.common_dir, folder, corporate=name == config.CORP)
     except (OSError, ValueError, store.LockTimeout) as exc:
         print(f"workspace: {exc}", file=sys.stderr)
         return False
-    print(workspace.status(str(ctx.worktree_root)), end="")
     return True
 
 
@@ -792,8 +791,8 @@ def cmd_profile(ctx, name: str, folder: str | None = None) -> int:
     """
     from vibecode_bestway import claude_process, workspace
 
-    if folder is not None and name != config.FULL:
-        print("--workspace requires profile full", file=sys.stderr)
+    if folder is not None and name not in (config.FULL, config.CORP):
+        print("--workspace requires profile full or corp", file=sys.stderr)
         return 1
     if not name:
         print(f"profile: {config.profile(ctx)}")
@@ -806,11 +805,15 @@ def cmd_profile(ctx, name: str, folder: str | None = None) -> int:
         print("  The profile decides which gates run, so it is the founder's to switch, not this "
               "session's.", file=sys.stderr)
         return 1
-    if folder is not None and not _link_workspace(ctx, folder):
+    if folder is not None and not _link_workspace(ctx, folder, name):
         return 1
     store.write_json(store.tier_b(ctx, config.PROFILE_FILE), {config.PROFILE: name})
     config.clear_switch(ctx, config.PROFILE)
     print(f"profile: {name}")
+    if folder is not None:
+        print(workspace.status(str(ctx.worktree_root)), end="")
+    if name == config.CORP:
+        print("corp: reopen chats to refresh instructions. Active hooks require +commit or +publish per action.")
     if name == config.LITE:
         left = sorted((row for row in pullrequest._records(ctx).values()
                        if row.get("state") == pullrequest.OPEN),
@@ -1095,6 +1098,9 @@ def cmd_move_here(ctx) -> int:
 
 def _in_the_repository(args, ctx) -> int:
     """The commands that act on the repository they run in, `status` when none is named."""
+    if args.command in ("init", "adopt", "move-here") and config.profile(ctx) == config.CORP:
+        print("corp keeps plugin records private. Use the linked workspace rules.", file=sys.stderr)
+        return 1
     if args.command == "memory":
         return preferences.run(ctx, args)
     if args.command == "move-here":
@@ -1201,8 +1207,8 @@ def _freeze_parser(sub: argparse._SubParsersAction) -> None:
 
 def _profile_parser(sub: argparse._SubParsersAction) -> None:
     profiled = sub.add_parser("profile", allow_abbrev=False, help="show or switch the clone's profile")
-    profiled.add_argument("--workspace", help="link Codex rules and publication confirmations to a folder")
-    profiled.add_argument("name", nargs="?", default="", choices=("", "lite", "full"))
+    profiled.add_argument("--workspace", help="link workspace rules and publication confirmations to a folder")
+    profiled.add_argument("name", nargs="?", default="", choices=("", *config.PROFILES))
 
 
 def main() -> int:

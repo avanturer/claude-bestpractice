@@ -391,7 +391,9 @@ def _keep(ctx: GitContext, root: Path, scratch: Path, seen: Witnessed | None) ->
     except OSError:
         return seen
     named = home / reports[0].name if len(reports) == 1 else home
-    return replace(seen, kept=named.relative_to(ctx.worktree_root).as_posix())
+    if named.is_relative_to(ctx.worktree_root):
+        named = named.relative_to(ctx.worktree_root)
+    return replace(seen, kept=named.as_posix())
 
 
 def _budget(seconds: float | None) -> float:

@@ -1,4 +1,4 @@
-"""One user confirmation for one visible Codex action in a registered workspace."""
+"""One user confirmation per visible workspace action or corporate commit."""
 
 from __future__ import annotations
 
@@ -27,7 +27,8 @@ _PUBLIC = re.compile(
 
 
 def _path(event: hookio.HookEvent) -> Path:
-    key = hashlib.sha256(event.harness_id.encode()).hexdigest()
+    host = "codex" if hookio.codex() else "claude"
+    key = hashlib.sha256(f"{host}:{event.harness_id}".encode()).hexdigest()
     return workspace.registry().parent / "publish" / f"{key}.json"
 
 
@@ -38,7 +39,7 @@ def _fresh(record) -> bool:
 
 def capture(event: hookio.HookEvent) -> None:
     """Only a standalone user reply can arm the pending action. Another turn cancels it."""
-    if not hookio.codex() or event.agent_id or not event.harness_id:
+    if event.agent_id or not event.harness_id:
         return
     path = _path(event)
     if not hostos.is_file(path):
@@ -47,7 +48,7 @@ def capture(event: hookio.HookEvent) -> None:
         record = store.read_json(path)
         prompt = event.prompt.strip()
         if (_fresh(record) and record.get("code") and prompt == founder.founders_word(prompt).strip()
-                and prompt == "+publish " + record["code"]):
+                and prompt == record.get("word", "+publish") + " " + record["code"]):
             del record["code"]
             record["approved"] = True
             store.write_json(path, record)
@@ -55,7 +56,7 @@ def capture(event: hookio.HookEvent) -> None:
             hostos.unlink(path)
 
 
-def _claim(event: hookio.HookEvent, action: str) -> str:
+def _claim(event: hookio.HookEvent, action: str, word: str) -> str:
     """Issue a challenge or consume its grant under the same lock, storing no command or text."""
     path = _path(event)
     with store.file_lock(path.with_suffix(".lock")):
@@ -64,7 +65,7 @@ def _claim(event: hookio.HookEvent, action: str) -> str:
             hostos.unlink(path)
             return ""
         code = secrets.token_hex(6)
-        store.write_json(path, {"at": int(time.time()), "code": code, "action": action})
+        store.write_json(path, {"at": int(time.time()), "word": word, "code": code, "action": action})
         return code
 
 
@@ -230,6 +231,41 @@ def _program(argv: list[str]) -> list[str]:
     return argv
 
 
+def _local_read(argv: list[str]) -> bool:
+    """Plain loopback reads only. Redirects, uploads and extra URLs still need approval."""
+    if len(argv) < 2 or shellcmd.program_name(argv[0]) != "curl":
+        return False
+    if not all(re.fullmatch(r"-[fsSIi]+|--silent|--show-error|--fail|--head", arg) for arg in argv[1:-1]):
+        return False
+    return bool(re.fullmatch(r"https?://(?:localhost|127\.0\.0\.1|\[::1\])(?::\d+)?(?:/[^\s]*)?", argv[-1]))
+
+
+# Only recognise preparation when every option is a known switch without a value.
+# In particular, what follows -m can look exactly like a switch.
+_PREPARE = {
+    "merge": ({"--squash", "--no-commit", "--ff-only"}, {"--no-ff", "--no-edit"}),
+    # pull.rebase can replay commits even with --no-commit.
+    "pull": ({"--ff-only"}, set()),
+    "cherry-pick": ({"-n", "--no-commit"}, {"-x", "--no-edit"}),
+    "revert": ({"-n", "--no-commit"}, {"--no-edit"}),
+}
+
+
+def _history(argv: list[str]) -> bool:
+    _, verb, args = gitpolicy.split_git(argv)
+    if verb == "commit":
+        return _commit_mode(args) != "preview"
+    if verb not in _PREPARE:
+        return verb in ("rebase", "am", "commit-tree") and args not in (["--abort"], ["--quit"])
+    if args in (["--abort"], ["--quit"]):
+        return False
+    flags = {arg for arg in args if arg.startswith("-")}
+    prepare, modifiers = _PREPARE[verb]
+    if "--no-ff" in flags:
+        flags.discard("--ff-only")
+    return not (flags & prepare and flags <= prepare | modifiers | {"--quiet", "-q"})
+
+
 def _visible(argv: list[str]) -> bool:
     if gitpolicy.split_git(argv)[1] in ("push", "send-email", "send-pack", "request-pull"):
         return True
@@ -393,16 +429,18 @@ def _targets(line: str, cwd: Path, promotes, places: set[Path]):
             for argv, bases, children in _steps(script, initial, places):
                 pending.extend(children)
                 places.update(bases)
-                if argv and (_visible(argv) or promotes(argv)):
+                if argv and (_visible(argv) or _history(argv) or promotes(argv)):
                     targets = _moved(bases, _directories(argv))
                     places.update(targets)
                     # Multiple possible locations only arise on indirect lines, refused before consent.
                     yield argv, next(iter(targets))
 
 
-def _action(event: hookio.HookEvent, root: Path, target: Path) -> str:
+def _action(event: hookio.HookEvent, root: Path, target: Path, word: str) -> str:
     # Hash Git state too: the same spelling can publish a different branch, commit or remote.
-    parts = [str(root), event.cwd, str(target), event.tool_name, event.tool_input]
+    parts = [word, str(root), event.cwd, str(target), event.tool_name, event.tool_input]
+    if word == "+commit":
+        parts.append(gitctx._run(["write-tree"], target))
     if hookio.common_dir_of(str(target)):
         ctx = gitctx.resolve(target)
         parts.extend((ctx.repo_key, ctx.branch, ctx.head, gitctx._run(["show-ref"], target, check=False),
@@ -453,38 +491,89 @@ def _check_shell(event: hookio.HookEvent, argv: list[str], target: Path) -> None
             hookio.deny_tool("Direct push to the trunk is blocked. Use a reviewed branch.")
 
 
-def _check(event: hookio.HookEvent, commands: list, roots: set[Path]) -> None:
-    if event.agent_id or not event.harness_id:
+_STAGED = {"--amend", "--signoff", "-s", "-S", "--gpg-sign", "-q", "--quiet"}
+_PREVIEW = _STAGED | {"--", "-a", "--all", "--short", "--long", "--porcelain", "--branch", "-z"}
+
+
+def _commit_mode(args: list[str]) -> str:
+    """Read message values before interpreting switches. Only previews may include paths."""
+    words = iter(args)
+    flags = set()
+    preview = message = False
+    for word in words:
+        if word in ("-m", "--message"):
+            message = bool(next(words, ""))
+        elif word.startswith(("--message=", "-m")):
+            message = True
+        elif word in ("--dry-run", "--no-dry-run"):
+            preview = word == "--dry-run"
+        else:
+            flags.add(word)
+            if word == "--":
+                break
+    if preview and flags <= _PREVIEW:
+        return "preview"
+    return "staged" if message and flags <= _STAGED else "unsupported"
+
+
+def _check(event: hookio.HookEvent, commands: list, roots: set[Path], linked: bool) -> None:
+    if event.agent_id or event.agent_type in ("implementer", "planner", "independent-reviewer") or not event.harness_id:
         hookio.deny_tool("Only the main chat can request workspace publication.")
     if len(commands) != 1:
         hookio.deny_tool("Request one colleague-visible action at a time.")
     if len(roots) != 1:
         hookio.deny_tool("Work in one workspace at a time. Open the target folder first.")
-    if not workspace.rules(next(iter(roots))):
+    if linked and not workspace.rules(next(iter(roots))):
         hookio.deny_tool("Workspace instructions unavailable. Restore them before publication.")
     if event.tool_name == "Bash":
         _check_shell(event, *commands[0])
-    if _gitlab_merge(event.tool_name, commands[0][0]) and _explicit_project(event, commands[0][0]):
+    _check_merge(event, commands[0][0])
+
+
+def _check_merge(event: hookio.HookEvent, argv: list[str]) -> None:
+    if _gitlab_merge(event.tool_name, argv) and _explicit_project(event, argv):
         hookio.deny_tool("Use glab mr merge with a local MR number inside the target checkout, "
                          "without an external project or host override.")
     if event.tool_name.endswith(("github_merge_pull_request", "github_enable_auto_merge")):
         hookio.deny_tool("Use gh pr merge inside the intended checkout for the merge checks.")
 
 
+def _scopes(places: set[Path]) -> tuple[set[Path], bool, bool]:
+    roots = set()
+    linked = corporate = False
+    for place in places:
+        here = str(place)
+        corp = workspace.corporate(here)
+        root = workspace.active(here) if corp or hookio.codex() else None
+        if root:
+            linked = True
+        elif corp and hookio.common_dir_of(here):
+            ctx = gitctx.resolve(place)
+            if not config.enforcing(ctx)[0]:
+                continue
+            root = ctx.common_dir
+        if root:
+            roots.add(root)
+            corporate |= corp
+    return roots, linked, corporate
+
+
 def guard(event: hookio.HookEvent, promotes) -> bool:
     """Also run outside Git. PermissionRequest may defer to Codex, never spend or vouch."""
-    if not hookio.codex() or not hostos.is_file(workspace.registry()):
-        return False
-    places = {Path(event.cwd)}
+    places = {Path(event.cwd or ".")}
     commands = _external(event, promotes, places)
     if not commands:
         return False
-    roots = {root for place in places if (root := workspace.active(str(place)))}
+    roots, linked, corporate = _scopes(places)
     if not roots:
+        return False
+    skip = _local_read if corporate else _history
+    commands = [(argv, target) for argv, target in commands if not skip(argv)]
+    if not commands:
         return False
     if event.event_name == "PermissionRequest":
         return True
-    _check(event, commands, roots)
+    _check(event, commands, roots, linked)
     _confirm(event, roots.pop(), *commands[0])
     return True
 
@@ -533,11 +622,19 @@ def _merge_consent(event: hookio.HookEvent, target: Path) -> None:
 
 
 def _confirm(event: hookio.HookEvent, root: Path, argv: list[str], target: Path) -> None:
-    code = _claim(event, _action(event, root, target))
+    word = "+publish"
+    if _history(argv):
+        _, verb, args = gitpolicy.split_git(argv)
+        if verb == "commit" and _commit_mode(args) != "staged":
+            hookio.deny_tool("Stage the reviewed paths, then use git commit -m with the exact message.")
+        if not hookio.common_dir_of(str(target)):
+            hookio.deny_tool("Run the commit inside the verified checkout.")
+        word = "+commit"
+    code = _claim(event, _action(event, root, target, word), word)
     if code:
         hookio.deny_tool("Stop. Show the user the exact action, target, visible content, revision, "
                          "checks and risks. Only their separate reply approves this call once "
-                         f"within ten minutes: +publish {code}")
+                         f"within ten minutes: {word} {code}")
     if _gitlab_merge(event.tool_name, argv):
         _merge_consent(event, target)
     if gitpolicy.split_git(argv)[1] == "push" and not hookio.common_dir_of(str(target)):

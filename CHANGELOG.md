@@ -1,5 +1,12 @@
 # Changelog
 
+## v4.8.0
+
+- Added `corp` for Claude Code and Codex. It keeps team changes focused,
+  separates private work from delivery and asks for one approval per recognised
+  commit or visible action. An optional parent folder supplies shared rules.
+- All profiles check current public evidence before architecture, stack and model decisions.
+
 ## v4.7.1
 
 - Claude Code checks overlapping Bestway implementer assignments and writes in

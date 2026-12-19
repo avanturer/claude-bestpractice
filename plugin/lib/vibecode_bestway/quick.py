@@ -28,6 +28,7 @@ PROFILE_FILE = "profile.json"
 PROFILE = "profile"
 LITE = "lite"
 FULL = "full"
+CORP = "corp"
 
 
 def assignment_file(chat: str, transcript: str) -> str:
@@ -213,13 +214,47 @@ def tier_b(common: str) -> str:
     return before if os.path.isdir(before) and not os.path.isdir(now) else now
 
 
-def lite(common: str) -> bool:
-    """Whether the clone of `common` runs lite, as `config.profile` reads it: all but a file naming
-    full is lite. False outside a repository (`common` empty), where there is no clone to run."""
-    if not common:
-        return False
+def profile(common: str) -> str:
+    """The same clone pin for the cheap Stop, normal hooks and private storage."""
     kept = _read(os.path.join(tier_b(common), PROFILE_FILE))
-    return not (isinstance(kept, dict) and kept.get(PROFILE) == FULL)
+    if isinstance(kept, dict) and kept.get(PROFILE) in (LITE, FULL, CORP):
+        return kept[PROFILE]
+    return CORP if corp_folder(common) else LITE
+
+
+def workspace_file() -> str:
+    home = os.environ.get("CODEX_HOME") or os.path.expanduser("~/.codex")
+    return os.path.join(home, "plugins", "data", f"{PLUGIN}-{MARKETPLACE}", "workspaces.txt")
+
+
+def registrations() -> dict[str, bool]:
+    """Legacy rows are paths. Only a marked row supplies a corporate default."""
+    try:
+        with open(workspace_file(), encoding="utf-8") as file:
+            lines = file.read().splitlines()
+    except FileNotFoundError:
+        return {}
+    roots = {}
+    for line in lines:
+        path = line.removeprefix("corp\t")
+        if os.path.isabs(path):
+            roots[path] = path != line
+    return roots
+
+
+def corp_folder(place: str) -> bool:
+    """An explicitly linked folder supplies the default for new clones."""
+    roots = [root for root, corporate in registrations().items() if corporate]
+    if not roots:
+        return False
+    from . import hostos
+
+    path = os.path.normcase(hostos.realpath(place))
+    return any(path == root or path.startswith(root + os.sep) for root in map(os.path.normcase, roots))
+
+
+def lite(common: str) -> bool:
+    return bool(common) and profile(common) == LITE
 
 
 def _agents_trees(common: str, chat: str) -> bool:

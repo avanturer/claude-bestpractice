@@ -91,6 +91,11 @@ def tier_a_dirname(root: Path) -> str:
 
 
 def tier_a_at(root: Path, *parts: str) -> Path:
+    from . import hookio, quick
+
+    common = hookio.common_dir_of(str(root))
+    if common and quick.profile(str(common)) == quick.CORP:
+        return tier_b_at(common, "corp", *parts)
     return root.joinpath(tier_a_dirname(root), *parts)
 
 
@@ -749,6 +754,7 @@ def carried_files(ctx: GitContext) -> list[str]:
 # reconstruct — and it is a directory only because a file per recipient is what keeps eight
 # sessions off one lock.
 CARRIED_DIRS = (
+    "corp",                   # private ledger, checkpoints and evidence
     "inbox",                  # inbox.DIRNAME — facts queued for a session, not yet read
     "verbatim",               # verbatim.DIRNAME — the founder's words, said once (decision 0119)
 )

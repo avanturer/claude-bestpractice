@@ -357,14 +357,9 @@ def mode(ctx: GitContext | None) -> str:
     not name the code that ran, and a dev tree's gate, run by a reviewer probing it, filed a
     public issue under one (#437). Held there, the founder can still `send` by hand.
     """
-    from . import config, workspace
+    from . import config
 
-    # A linked folder can contain non-Git work. Even a local capture there would
-    # enter the machine queue, which an unrelated checkout can send later.
-    try:
-        if workspace.find(os.getcwd()) or (ctx and workspace.find(str(ctx.worktree_root))):
-            return OFF
-    except (OSError, ValueError):
+    if _private(ctx):
         return OFF
     if ctx is not None and config.is_set(ctx, "report_defects"):
         chosen = config.load(ctx).report_defects
@@ -372,6 +367,20 @@ def mode(ctx: GitContext | None) -> str:
         owner = REPORT_REPO.split("/", 1)[0].lower()
         chosen = AUTO if gh_account().lower() == owner else LOCAL
     return LOCAL if chosen == AUTO and not from_a_release() else chosen
+
+
+def _private(ctx: GitContext | None) -> bool:
+    from . import workspace
+
+    # A linked folder can contain non-Git work. Even a local capture there would
+    # enter the machine queue, which an unrelated checkout can send later.
+    try:
+        places = {os.getcwd()}
+        if ctx:
+            places.add(str(ctx.worktree_root))
+        return any(workspace.find(place) or workspace.corporate(place) for place in places)
+    except (OSError, ValueError):
+        return True
 
 
 # What a report's version says where the copy that made it is not a release: a git checkout,

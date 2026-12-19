@@ -89,7 +89,8 @@ cannot run stays unverified.
 
 ## Output
 
-In Git, commit and return branch and head. Never push. Give brief outcomes by criterion,
+In corp, leave changes uncommitted and report the tree, base and files.
+Otherwise in Git, commit and return branch and head. Never push. Give brief outcomes by criterion,
 paths and lines, check commands, results, failures and limits. Cite caller searches,
 scope exceptions, risks and open decisions. Keep long logs local. Send summary and path,
 with relevant excerpts only on request. Link evidence. Never claim success without the run.

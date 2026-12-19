@@ -29,10 +29,17 @@ from vibecode_bestway import ci, config, hookio, migrate, onboard, plan, policy,
 from vibecode_bestway.gitctx import resolve  # noqa: E402
 
 
-def main() -> None:
+def _setup_repository():
     event = hookio.read_event()
     ctx = hookio.repo(event.cwd or os.getcwd())
 
+    if config.profile(ctx) == config.CORP:
+        hookio.emit_silent()
+    return ctx
+
+
+def main() -> None:
+    ctx = _setup_repository()
     store.ensure_dir(store.tier_b(ctx))
     for state in plan.STATES:
         store.ensure_dir(plan.plan_dir(ctx, state))

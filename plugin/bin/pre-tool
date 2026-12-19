@@ -60,6 +60,7 @@ GUARDED_TIER_A = {
 PROTECTED_STATE = tuple(GUARDED_TIER_A)
 # And in Tier B, by name under it, under either name of its folder:
 GUARDED_TIER_B = {
+    "corp": "private records and settings",
     config.SWITCH_REQUESTS: "the founder's grants: gate switches and the merge, release, migration "
                             "and nopr words",
     founder.WORDS: "the founder's recorded words",
@@ -2271,7 +2272,7 @@ def _workspace_shell(line: str, cwd: str, protected: set[Path]) -> None:
 
 
 def _workspace_settings(event: hookio.HookEvent) -> None:
-    if not hookio.codex() or event.event_name != "PreToolUse":
+    if event.event_name != "PreToolUse":
         return
     file = workspace.registry()
     protected = {file, file.parent / "publish"}

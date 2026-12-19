@@ -869,7 +869,7 @@ def pull_request_obligations(stop: Stop) -> None:
     # crashing or hitting the ceiling never meets it twice; then the board carries it. Not while
     # its agents work: the work it carries is unfinished. A hand-off Stop runs the whole suite,
     # since the merge waits on its answer.
-    if not cfg.manage_pull_requests or stop.at_work:
+    if not cfg.manage_pull_requests or stop.at_work or config.profile(ctx) == config.CORP:
         return
     # Before the record is read: a merge this gate did not perform (website, another clone, an
     # undeclined shell line) leaves the obligation OPEN (#205). The trunk settles first; then the

@@ -34,7 +34,7 @@ from dataclasses import replace
 from pathlib import Path
 from typing import NamedTuple
 
-from . import claude_process, formerly, hostos, store
+from . import claude_process, config, formerly, hostos, store
 from .gitctx import GitContext, GitError, Trunk, quiet_env, resolve
 from .gitctx import trunk as the_trunk
 
@@ -205,6 +205,8 @@ def dsn_for(ctx: GitContext, database: str) -> str:
     into an untracked `.env` in every tree, which then stood in `git status` and in the
     paths the Stop gate asked a session to claim.
     """
+    if config.profile(ctx) == config.CORP:
+        return ""
     _key, existing = _shared_database(main_checkout(ctx))
     if "/" not in existing:
         return ""
@@ -439,7 +441,7 @@ def record(ctx: GitContext, slug: str, absolute: str, branch: str, trusted: bool
         "path": absolute,
         "branch": branch,
         "port": derive_port(absolute),
-        "database": derive_db_name(ctx.worktree_root.name, slug),
+        "database": "" if config.profile(ctx) == config.CORP else derive_db_name(ctx.worktree_root.name, slug),
         "trusted": trusted,
         # Who it was made for, and the fact that WE made it. Both are read by the reaper:
         # it may only remove trees this plugin provisioned, for sessions that are gone.
@@ -861,6 +863,8 @@ def home_of(ctx: GitContext) -> Path:
     layout keeps every other working tree it has.
     """
     root = main_checkout(ctx)
+    if config.profile(ctx) == config.CORP:
+        return root.parent / f".{root.name}-worktrees"
     bare = hostos.resolve(root) == hostos.resolve(ctx.common_dir)
     return (root.parent if bare else root) / HOME
 
@@ -914,6 +918,8 @@ _EXCLUDED = (
 
 def _excluded(ctx: GitContext) -> list[tuple[str, str]]:
     """`_EXCLUDED` for the Tier A folder in use: 3.x's, in a clone its session has not moved yet."""
+    if config.profile(ctx) == config.CORP:
+        return []
     folder = f"/{store.tier_a_dirname(main_checkout(ctx))}/"
     return [(rule.replace(f"/{store.TIER_A_DIRNAME}/", folder, 1), why) for rule, why in _EXCLUDED]
 
@@ -3366,8 +3372,8 @@ def furnish(ctx: GitContext, tree: Path, database: str, later: bool = False) -> 
     the gate calls this in a PreToolUse hook with fifteen seconds, and a hook that times out
     lets the refused write through.
     """
-    from . import config
-
+    if config.profile(ctx) == config.CORP:
+        return
     cfg = config.load(ctx)
     url = dsn_for(ctx, database) if cfg.isolate_databases else ""
     if cfg.isolate_databases and isolate_database(tree, url, seed_from=main_checkout(ctx)):

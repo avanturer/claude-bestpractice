@@ -6,11 +6,11 @@ import json
 import re
 from pathlib import Path
 
-from . import codexinstall, hookio, hostos, store
+from . import codexinstall, hookio, hostos, quick, store
 
 
 def registry() -> Path:
-    return codexinstall.data_dir() / "workspaces.txt"
+    return Path(quick.workspace_file())
 
 
 def expanded(line: str) -> str:
@@ -20,12 +20,8 @@ def expanded(line: str) -> str:
                   lambda m: homes[m[1] or m[2] or "HOME"], line)
 
 
-def _roots() -> set[Path]:
-    try:
-        lines = registry().read_text(encoding="utf-8").splitlines()
-    except FileNotFoundError:
-        return set()
-    return {Path(line) for line in lines if line and Path(line).is_absolute()}
+def _registrations() -> dict[Path, bool]:
+    return {Path(path): corporate for path, corporate in quick.registrations().items()}
 
 
 def rules(root: Path) -> Path | None:
@@ -42,7 +38,7 @@ def rules(root: Path) -> Path | None:
     return None
 
 
-def bind(common: Path, folder: str) -> Path:
+def bind(common: Path, folder: str, *, corporate: bool = False) -> Path:
     root = hostos.resolve(Path(folder).expanduser())
     if not common.is_relative_to(root) or root in (Path.home(), root.parent):
         raise ValueError("Choose a workspace containing the main clone, below the filesystem root.")
@@ -50,14 +46,15 @@ def bind(common: Path, folder: str) -> Path:
         raise ValueError("Choose a workspace with a readable, nonempty AGENTS.md or AGENTS.override.md.")
     file = registry()
     with store.file_lock(file.with_suffix(".lock")):
-        roots = _roots() | {root}
-        store.atomic_write(file, "".join(f"{p}\n" for p in sorted(roots)))
+        roots = _registrations()
+        roots[root] = corporate or roots.get(root, False)
+        store.atomic_write(file, "".join(("corp\t" if roots[p] else "") + f"{p}\n" for p in sorted(roots)))
     return root
 
 
 def find(cwd: str) -> Path | None:
     """Follow a linked checkout back to its clone even outside the selected folder."""
-    roots = _roots()
+    roots = _registrations()
     if not roots:
         return None
     here = hostos.resolve(cwd)
@@ -79,19 +76,31 @@ def active(cwd: str) -> Path | None:
     return root
 
 
+def corporate(cwd: str) -> bool:
+    common = hookio.common_dir_of(cwd)
+    if common:
+        return quick.profile(str(common)) == quick.CORP
+    return quick.corp_folder(cwd)
+
+
 def status(cwd: str) -> str:
     root = find(cwd)
     if root is None:
+        if corporate(cwd):
+            return "corp: clone only, +commit and +publish require active hooks. No outer rules linked.\n"
         return ""
     if not active(cwd):
         return f"Codex workspace: {root}\npublication: INACTIVE (project disabled)\n"
+    if corporate(cwd):
+        return (f"corp workspace: {root}\nrules: {rules(root) or 'UNAVAILABLE'}\n"
+                "commit: +commit, publication: +publish per action (requires active hooks)\n")
     return (f"Codex workspace: {root}\nrules: {rules(root) or 'UNAVAILABLE'}\n"
             "publication: +publish per action (requires active Codex hooks)\n")
 
 
 def context(cwd: str) -> tuple[str, str]:
     """Only constant instructions may go before the data fence."""
-    if not hookio.codex():
+    if not hookio.codex() and not corporate(cwd):
         return "", ""
     try:
         root = active(cwd)
@@ -110,4 +119,7 @@ def context(cwd: str) -> tuple[str, str]:
             "one-action approval from the user. Use +publish with the hook's code when prompted. "
             "For unguarded tools require the user's separate +publish for the specific preview. "
             "Never delegate publication or bypass a refusal.\n")
+    if corporate(cwd):
+        lead = ("Read the complete workspace rules at the path below and linked instructions before work, "
+                "also on resume or compaction. Check project rules too. Stop affected work on gaps or conflicts.\n")
     return lead, "Workspace rules file (JSON path) " + json.dumps(str(path), ensure_ascii=False) + "\n"

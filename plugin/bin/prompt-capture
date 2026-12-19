@@ -96,7 +96,10 @@ def _prompt():
     try:
         return event, hookio.repo(event.place)
     except hookio.NotApplicable:
-        selfupdate.activity()
+        from vibecode_bestway import workspace
+
+        if not workspace.corporate(event.cwd):
+            selfupdate.activity()
         raise
 
 
@@ -221,7 +224,7 @@ def main() -> None:
             strip_envelopes(event.prompt or "").strip())))
     limits.record_under_codex(ctx, event.transcript_path)
     # Record the user's words before starting any background work.
-    if event.prompt:
+    if event.prompt and config.profile(ctx) != config.CORP:
         selfupdate.activity(ctx)
     hookio.emit_silent()
 
