@@ -243,10 +243,11 @@ def _local_read(argv: list[str]) -> bool:
 # Only recognise preparation when every option is a known switch without a value.
 # In particular, what follows -m can look exactly like a switch.
 _PREPARE = {
-    "merge": {"--squash", "--no-commit", "--ff-only"},
-    "pull": {"--squash", "--no-commit", "--ff-only"},
-    "cherry-pick": {"-n", "--no-commit"},
-    "revert": {"-n", "--no-commit"},
+    "merge": ({"--squash", "--no-commit", "--ff-only"}, {"--no-ff", "--no-edit"}),
+    # pull.rebase can replay commits even with --no-commit.
+    "pull": ({"--ff-only"}, set()),
+    "cherry-pick": ({"-n", "--no-commit"}, {"-x", "--no-edit"}),
+    "revert": ({"-n", "--no-commit"}, {"--no-edit"}),
 }
 
 
@@ -259,10 +260,10 @@ def _history(argv: list[str]) -> bool:
     if args in (["--abort"], ["--quit"]):
         return False
     flags = {arg for arg in args if arg.startswith("-")}
-    prepare = _PREPARE[verb]
+    prepare, modifiers = _PREPARE[verb]
     if "--no-ff" in flags:
         flags.discard("--ff-only")
-    return not (flags & prepare and flags <= prepare | {"--no-ff", "--quiet", "-q"})
+    return not (flags & prepare and flags <= prepare | modifiers | {"--quiet", "-q"})
 
 
 def _visible(argv: list[str]) -> bool:
@@ -490,9 +491,14 @@ def _check_shell(event: hookio.HookEvent, argv: list[str], target: Path) -> None
             hookio.deny_tool("Direct push to the trunk is blocked. Use a reviewed branch.")
 
 
+_STAGED = {"--amend", "--signoff", "-s", "-S", "--gpg-sign", "-q", "--quiet"}
+_PREVIEW = _STAGED | {"--", "-a", "--all", "--short", "--long", "--porcelain", "--branch", "-z"}
+
+
 def _commit_mode(args: list[str]) -> str:
-    """Accept an unambiguous preview or a commit of the index with a visible message."""
+    """Read message values before interpreting switches. Only previews may include paths."""
     words = iter(args)
+    flags = set()
     preview = message = False
     for word in words:
         if word in ("-m", "--message"):
@@ -501,11 +507,13 @@ def _commit_mode(args: list[str]) -> str:
             message = True
         elif word in ("--dry-run", "--no-dry-run"):
             preview = word == "--dry-run"
-        elif word not in ("--amend", "--signoff", "-s", "-S", "--gpg-sign", "-q", "--quiet"):
-            return "unsupported"
-    if preview:
+        else:
+            flags.add(word)
+            if word == "--":
+                break
+    if preview and flags <= _PREVIEW:
         return "preview"
-    return "staged" if message else "unsupported"
+    return "staged" if message and flags <= _STAGED else "unsupported"
 
 
 def _check(event: hookio.HookEvent, commands: list, roots: set[Path], linked: bool) -> None:
