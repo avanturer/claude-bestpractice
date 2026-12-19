@@ -414,9 +414,7 @@ def _registry(chat: str, transcript_path: str) -> Path:
 
 def _share_stop(ctx: GitContext, session_id: str, transcript_path: str, **update) -> None:
     """Share only task IDs and timestamps for chats with reservations. Keep text in its clone."""
-    from . import hookio
-
-    chat = hookio.harness_of(session_id, str(ctx.worktree_root)) or session_id
+    chat = founder.chat_of(ctx, session_id)
     file = _registry(chat, transcript_path)
     if hostos.is_file(file):
         with store.guarded_json(file.with_suffix(".stop.json"), default={}) as box:
@@ -425,13 +423,21 @@ def _share_stop(ctx: GitContext, session_id: str, transcript_path: str, **update
                 box[0].update(update)
 
 
+def has_assignments(event) -> bool:
+    return hostos.is_file(_registry(event.harness_id, event.transcript_path))
+
+
 def _owner_activity(ctx: GitContext, event, file: Path) -> tuple[float, Stop | None]:
     since = settled_at(ctx, event.session_id, event.transcript_path)
     stop = last_stop(ctx, event.session_id, event.transcript_path)
     shared = store.read_json(file.with_suffix(".stop.json"), default={})
     if shared.get("at", 0) > (stop.at if stop else 0):
         stop = Stop(shared["at"], _strings(shared.get("running")), frozenset())
-    return max(since, shared.get("settled", 0)), stop
+    # The asynchronous gate can finish after the next turn has launched an owner.
+    # A running-tasks snapshot speaks only for the instant it was taken.
+    if stop is not None:
+        return 0.0, stop
+    return max(since, shared.get("settled", 0)), None
 
 
 def _reserved(rows: dict) -> dict:
@@ -662,9 +668,10 @@ def note_settled(ctx: GitContext, session_id: str, transcript_path: str, at: flo
     agents at work (`sessions.SETTLED_AT`): a `claude -p` child inherits the chat's session id,
     and its settle on the session record made a merge take the chat's agents for back (#318)."""
     if session_id and transcript_path:
+        snapshot = _kept(ctx, session_id, transcript_path)
         store.write_json(_stop_file(ctx, session_id, transcript_path), {
-            **_kept(ctx, session_id, transcript_path), "transcript": transcript_path, "settled": at})
-        _share_stop(ctx, session_id, transcript_path, settled=at)
+            **snapshot, "transcript": transcript_path, "settled": at})
+        _share_stop(ctx, session_id, transcript_path, settled=snapshot.get("at", at))
 
 
 def settled_at(ctx: GitContext, session_id: str, transcript_path: str) -> float:

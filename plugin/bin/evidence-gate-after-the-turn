@@ -35,6 +35,24 @@ except (OSError, ValueError):
     _offset = 0
 
 
+def _record_assignments() -> None:
+    """A Lite shortcut or a language reminder can finish before the regular Stop gate."""
+    if not (_raw.get("transcript_path") and isinstance(_raw.get("background_tasks"), list)):
+        return
+    from vibecode_bestway import config, hookio, subagents
+
+    event = hookio.HookEvent(_raw)
+    if not subagents.has_assignments(event):
+        return
+    try:
+        ctx = hookio.repo(event.cwd or os.getcwd())
+        if config.enforcing(ctx)[0]:
+            subagents.note_the_stop(ctx, event.session_id, _raw["background_tasks"], _began,
+                                    event.transcript_path)
+    except (hookio.NotApplicable, OSError):
+        return
+
+
 def _the_gate() -> None:
     # The reply the founder reads is in their language (Claude Code's `language`), however much English the
     # turn read: one mostly in English goes back once to be said again in it, under either profile, unless
@@ -48,6 +66,7 @@ def _the_gate() -> None:
         except Exception:  # noqa: BLE001 - out of a repository the gate below decides as always
             enforcing = False
         if enforcing:
+            _record_assignments()
             quick.restated(_raw)
             hookio.after_the_turn()
             hookio.ask(f"Your reply above is in English, but the founder's Claude Code language is "
@@ -57,10 +76,12 @@ def _the_gate() -> None:
     # A lite turn judges nothing and owes only its spent agents' trees: with none of this chat's on disk it
     # ends here, before the gate and the library load (decision 0197).
     if quick.a_lite_turn_with_no_tree_to_put_away(_raw):
+        _record_assignments()
         quick.silent()
 
     sys.argv[1:] = ["--after-the-turn"]
-    runpy.run_path(str(Path(__file__).resolve().with_name("evidence-gate")), run_name="__main__")
+    runpy.run_path(str(Path(__file__).resolve().with_name("evidence-gate")), run_name="__main__",
+                   init_globals={"_STOP_BEGAN": _began})
 
 
 try:
