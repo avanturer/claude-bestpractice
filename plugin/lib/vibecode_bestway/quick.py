@@ -48,8 +48,9 @@ def needs_assignment_stop(path: str, tasks: list) -> bool:
     last = _read(os.path.splitext(path)[0] + ".stop.json")
     if tasks or not isinstance(last, dict) or last.get("running") != []:
         return True
-    return any(max(row.get("at", 0), row.get("contact", 0)) > last.get("at", 0)
-               for row in held.values() if isinstance(row, dict))
+    at = last.get("at", 0)
+    return last.get("contact", 0) > at or any(
+        row.get("at", 0) > at for row in held.values() if isinstance(row, dict))
 
 
 def payload() -> dict[str, Any]:

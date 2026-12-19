@@ -288,6 +288,8 @@ def standing(transcript_path: str, since: float = 0.0,
     # agent at work again, and one whose latest is interim no Stop's list releases.
     latest: dict[str, bool] = {}
     for raw in founder.lines(transcript_path):
+        if scopes is not None and not calls and b"Own:" not in raw:
+            continue
         _read_activity(raw, calls, latest, scopes, common)
     return {call: (BACK if _released(row, stop, latest.get(call)) else
                    _how(row, latest.get(call) is True), row["said"], row["agent"])
@@ -422,7 +424,7 @@ def _share_stop(ctx: GitContext, session_id: str, transcript_path: str, **update
 
 def _update_stop(file: Path, **update) -> None:
     """Merge each snapshot and settlement in observation order, even when gates finish out of order."""
-    key = "settled" if "settled" in update else "at"
+    key = next(k for k in ("at", "settled", "contact") if k in update)
     with store.guarded_json(file, default={}) as box:
         kept = box[0] if isinstance(box[0], dict) else {}
         prior = kept.get(key)
@@ -483,17 +485,10 @@ def assigned_elsewhere(ctx: GitContext, event, requested: set[str], launching: b
 
 
 def contacted(event) -> None:
-    """A message can revive a finished worker. Check the next Stop even if no new Agent ran."""
+    """A message can revive a worker. Recheck the next Stop without guessing who resumed."""
     file = _registry(event.harness_id, event.transcript_path)
-    if not hostos.is_file(file):
-        return
-    with store.file_lock(file.with_suffix(".lock")):
-        held = store.read_json(file, default={})
-        for row in held.values():
-            if row.get("agent") and row["agent"] == event.tool_input.get("to"):
-                row["contact"] = time.time()
-                store.write_json(file, held)
-                break
+    if hostos.is_file(file):
+        _update_stop(file.with_suffix(".stop.json"), contact=time.time())
 
 
 def launch_result(event) -> None:

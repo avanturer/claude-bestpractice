@@ -2393,9 +2393,6 @@ def a_role_spawned_with_the_chats_history(call: Call) -> None:
 
 def one_writer(call: Call) -> None:
     event = call.event
-    if event.tool_name == "SendMessage" and not hookio.codex():
-        subagents.contacted(event)
-        return
     launching = event.tool_name in subagents.SPAWN_TOOLS
     if launching:
         role = event.tool_input.get("subagent_type")
@@ -2427,6 +2424,8 @@ def text_for_a_turn(call: Call) -> None:
         if carried:
             hookio.deny_tool(founder.written_for_a_turn_refusal(event.tool_name, carried)
                              + REFUSAL_IS_YOURS)
+        if event.tool_name == "SendMessage" and not hookio.codex():
+            subagents.contacted(event)
         hookio.emit_silent()
 
 
