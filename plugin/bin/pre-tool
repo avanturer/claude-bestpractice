@@ -2391,6 +2391,28 @@ def a_role_spawned_with_the_chats_history(call: Call) -> None:
                          f"its message." + REFUSAL_IS_YOURS)
 
 
+def one_writer(call: Call) -> None:
+    event = call.event
+    launching = event.tool_name in subagents.SPAWN_TOOLS
+    if launching:
+        role = event.tool_input.get("subagent_type")
+        if role != ("implementer" if hookio.codex() else subagents.IMPLEMENTER):
+            return
+        if event.agent_id:
+            hookio.deny_tool("Only the lead assigns implementers. Return the work to the lead.")
+    # Codex encrypts the brief. Its transcript cannot establish Claude assignments.
+    if hookio.codex() or not (launching or call.writing_now):
+        return
+    paths = (subagents.assignment(event.tool_input) if launching
+             else {os.path.normcase(p).replace("\\", "/") for p in call.writing_now})
+    if not paths:
+        hookio.deny_tool('Keep this work together or include a line such as Own: ["src/app", "@game"] '
+                         'with literal repo-relative files, folders and exclusive resources in the brief.')
+    if event.transcript_path and subagents.assigned_elsewhere(call.ctx, event, paths, launching):
+        hookio.deny_tool("This chat already assigned that file or exclusive resource. "
+                         "Use SendMessage with its owner or wait for handoff.")
+
+
 def text_for_a_turn(call: Call) -> None:
     event = call.event
     # A prompt this session schedules, or a message it sends another session, comes back as a
@@ -2402,6 +2424,8 @@ def text_for_a_turn(call: Call) -> None:
         if carried:
             hookio.deny_tool(founder.written_for_a_turn_refusal(event.tool_name, carried)
                              + REFUSAL_IS_YOURS)
+        if event.tool_name == "SendMessage" and not hookio.codex():
+            subagents.contacted(event)
         hookio.emit_silent()
 
 
@@ -3688,6 +3712,7 @@ RULES = (
     the_session,
     what_it_writes,
     an_agents_writes,
+    one_writer,
     touch_the_record,
     ceiling,
     pull_requests,

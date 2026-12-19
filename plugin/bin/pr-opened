@@ -114,6 +114,11 @@ def _an_agent_came_back(event: hookio.HookEvent) -> None:
     if event.tool_name in _WAITS:
         _agents_came_back_to_a_wait(event)
     kind = str(event.tool_input.get("subagent_type") or "")
+    if not hookio.codex() and kind == subagents.IMPLEMENTER:
+        ctx = hookio.repo(hookio.placed(event).place)
+        if config.enforcing(ctx)[0]:
+            subagents.launch_result(event)
+        hookio.emit_silent()
     if kind.rsplit(":", 1)[-1] != mergecheck.REVIEWER:
         hookio.emit_silent()
     response = event.raw.get("tool_response")

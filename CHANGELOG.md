@@ -1,5 +1,16 @@
 # Changelog
 
+## v4.7.1
+
+- Claude Code checks overlapping Bestway implementer assignments and writes in
+  the same chat. Both hosts keep follow-ups with the owner and reserve new
+  implementer assignments for the lead.
+- Reviewers get a warning when a diff cannot be registered. `vbw diff-id` fails
+  if no matching registration can be verified. Codex role commands on macOS use
+  the hook's interpreter. `vbw codex status` shows the current folder's settings.
+- Linked workspaces disable defect reporting and require separate merge consent
+  for recognised GitLab merges. Unlinked projects keep their publication settings.
+
 ## v4.7.0
 
 - Codex users can link an outer folder with `vbw profile full --workspace DIR`.

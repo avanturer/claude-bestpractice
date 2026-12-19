@@ -67,7 +67,8 @@ def the_driver(result: Path, window: float, step: float, gate: str = "evidence-g
             f"sys.argv = [{str(BIN / gate)!r}, *{list(args)!r}]\n"
             f"try:\n    runpy.run_path(sys.argv[0], run_name='__main__')\n"
             f"except SystemExit as done:\n"
-            f"    open({str(result)!r}, 'w').write(str(done.code or 0))\n    raise\n")
+            f"    from pathlib import Path\n    from vibecode_bestway import store\n"
+            f"    store.atomic_write(Path({str(result)!r}), str(done.code or 0))\n    raise\n")
     return [sys.executable, "-c", code]
 
 

@@ -2,7 +2,7 @@
 
 Which model a spawn runs on and how many a turn starts are Claude Code's to decide: the call's
 `model`, the agent's definition, `CLAUDE_CODE_SUBAGENT_MODEL` and the founder's global
-defaults (decision 0117), in that order. This plugin refuses no spawn (decision 0145); it reads
+defaults (decision 0117), in that order. No generic fan-out limit (decision 0145). The plugin reads
 what an agent is (a fork, a searcher, one that reads no tree) for the brief it is given, and
 what each spawn came back with for the Stop gate and the merge.
 """
@@ -269,7 +269,8 @@ class Stop(NamedTuple):
 
 
 def standing(transcript_path: str, since: float = 0.0,
-             stop: Stop | None = None) -> dict[str, tuple[str, str, str]]:
+             stop: Stop | None = None, *, scopes: dict | None = None, reserved: dict | None = None,
+             common: Path | None = None) -> dict[str, tuple[str, str, str]]:
     """Each spawn the chat's transcript holds from `since` on, by its call's id: how it stands
     (`AT_WORK`, `NEVER_STARTED`, `BACK`), what it was sent to do, and the agent's id once it went
     to the background. Empty where the transcript cannot be read: its format is Claude Code's to
@@ -282,20 +283,29 @@ def standing(transcript_path: str, since: float = 0.0,
     not seen at all, neither at work nor back, and a notification there ends nothing. In a chat
     that long, an agent sent off before that stretch and still running is not counted; a Stop
     since then that listed nothing running has settled it anyway (`since`)."""
-    calls: dict[str, dict] = {}
+    calls: dict[str, dict] = {key: dict(row) for key, row in (reserved or {}).items()}
     # Whether each call's latest notification was final: an interim one after a final one is an
     # agent at work again, and one whose latest is interim no Stop's list releases.
     latest: dict[str, bool] = {}
     for raw in founder.lines(transcript_path):
-        if b'"tool_use"' in raw and _A_SPAWN.search(raw):
-            _note_spawns(_decoded(raw), since, calls)
-        elif calls and b'"tool_result"' in raw:
-            _note_results(_decoded(raw), calls)
-        elif b'"queue-operation"' in raw and _A_REPORT in raw:
-            latest.update(_notifications(_decoded(raw)))
+        if scopes is not None and not calls and b"Own:" not in raw:
+            continue
+        _read_activity(raw, calls, latest, scopes, common)
     return {call: (BACK if _released(row, stop, latest.get(call)) else
                    _how(row, latest.get(call) is True), row["said"], row["agent"])
-            for call, row in calls.items()}
+            for call, row in calls.items() if row["at"] >= since}
+
+
+def _read_activity(raw: bytes, calls: dict, latest: dict,
+                   scopes: dict | None, common: Path | None) -> None:
+    if b'"tool_use"' in raw and (scopes is None or b"Own:" in raw) and _A_SPAWN.search(raw):
+        _note_spawns(_decoded(raw), calls, scopes, common)
+    elif calls and b'"tool_result"' in raw:
+        entry = _decoded(raw)
+        _note_results(entry, calls)
+        _resume(entry, calls, latest)
+    elif b'"queue-operation"' in raw and _A_REPORT in raw:
+        latest.update(_notifications(_decoded(raw), calls))
 
 
 def _released(row: dict, stop: Stop | None, final: bool | None = None) -> bool:
@@ -329,15 +339,187 @@ def _one_line(text: str) -> str:
     return redact.scrub(" ".join(redact.strip_control(text).split()))[:DESCRIPTION_CHARS]
 
 
-def _note_spawns(entry: dict, since: float, calls: dict[str, dict]) -> None:
+def _note_spawns(entry: dict, calls: dict[str, dict],
+                 scopes: dict | None = None, common: Path | None = None) -> None:
+    other = bool(common and _another_clone(entry, common))
     at = founder.moment(entry.get("timestamp"))
-    if entry.get("type") != "assistant" or at < since:
+    if entry.get("type") != "assistant":
         return
     for block in _blocks(entry):
         if block.get("type") == "tool_use" and block.get("name") in SPAWN_TOOLS and block.get("id"):
             sent = block.get("input") if isinstance(block.get("input"), dict) else {}
-            said = _one_line(str(sent.get("description") or sent.get("subagent_type") or "an agent"))
-            calls[str(block["id"])] = {"said": said, "result": "", "agent": "", "at": at}
+            _add_spawn(str(block["id"]), sent, at, calls, scopes, other)
+
+
+def _another_clone(entry: dict, common: Path) -> bool:
+    from . import hookio
+
+    cwd = entry.get("cwd")
+    return bool(cwd and hookio.common_dir_of(str(cwd)) not in (None, common))
+
+
+def _add_spawn(key: str, sent: dict, at: float, calls: dict, scopes: dict | None, other: bool) -> None:
+    if scopes is not None:
+        if sent.get("subagent_type") != IMPLEMENTER:
+            return
+        scopes.setdefault(key, _visible_scope(assignment(sent), other))
+    said = _one_line(str(sent.get("description") or sent.get("subagent_type") or "an agent"))
+    calls.setdefault(key, {"said": said, "result": "", "agent": "", "at": at})
+
+
+IMPLEMENTER = "vibecode-bestway:implementer"
+
+
+def _scope_key(name: str) -> str:
+    name = name.strip().replace("\\", "/")
+    if not name or not name.isprintable() or re.search(r"^/|[:*?]|\.\.(?:/|$)", name):
+        return ""
+    return os.path.normcase(Path(name).as_posix()).replace("\\", "/")
+
+
+def assignment(sent: dict) -> set[str]:
+    """Only an explicit list in a Bestway brief declares paths or exclusive @resources."""
+    lines = re.findall(r"^Own:[ \t]*(.*)$", str(sent.get("prompt") or ""), re.M)
+    if len(lines) != 1:
+        return set()
+    try:
+        names = json.loads(lines[0])
+    except ValueError:
+        return set()
+    if not isinstance(names, list) or not all(isinstance(s, str) for s in names):
+        return set()
+    keys = {_scope_key(s) for s in names}
+    return set() if "" in keys else keys
+
+
+def _overlap(a: str, b: str) -> bool:
+    if a.startswith("@") or b.startswith("@"):
+        return a == b
+    return a == "." or b == "." or a == b or a.startswith(b + "/") or b.startswith(a + "/")
+
+
+def _visible_scope(paths: set[str], other: bool) -> set[str]:
+    return {p for p in paths if p.startswith("@")} if other else paths
+
+
+def _owners_dir() -> Path:
+    from . import selfupdate
+
+    return selfupdate.data_dir() / "assignments"
+
+
+def _registry(chat: str, transcript_path: str) -> Path:
+    from . import quick
+
+    return Path(quick.assignment_file(chat, transcript_path))
+
+
+def _share_stop(ctx: GitContext, session_id: str, transcript_path: str, **update) -> None:
+    """Share only task IDs and timestamps for chats with reservations. Keep text in its clone."""
+    chat = founder.chat_of(ctx, session_id)
+    file = _registry(chat, transcript_path)
+    if hostos.is_file(file):
+        _update_stop(file.with_suffix(".stop.json"), **update)
+
+
+def _update_stop(file: Path, **update) -> None:
+    """Merge each snapshot and settlement in observation order, even when gates finish out of order."""
+    key = next(k for k in ("at", "settled", "contact") if k in update)
+    with store.guarded_json(file, default={}) as box:
+        kept = box[0] if isinstance(box[0], dict) else {}
+        prior = kept.get(key)
+        if not isinstance(prior, (int, float)) or update[key] >= prior:
+            box[0] = {**kept, **update}
+
+
+def _owner_activity(ctx: GitContext, event, file: Path) -> tuple[float, Stop | None]:
+    since = settled_at(ctx, event.session_id, event.transcript_path)
+    stop = last_stop(ctx, event.session_id, event.transcript_path)
+    shared = store.read_json(file.with_suffix(".stop.json"), default={})
+    if shared.get("at", 0) > (stop.at if stop else 0):
+        stop = Stop(shared["at"], _strings(shared.get("running")), frozenset())
+    # The asynchronous gate can finish after the next turn has launched an owner.
+    # A running-tasks snapshot speaks only for the instant it was taken.
+    if stop is not None and stop.at >= shared.get("settled", 0):
+        return 0.0, stop
+    return shared.get("settled", since), None
+
+
+def _reserved(rows: dict) -> dict:
+    # A worker may be revived after a settled turn. Apply the cutoff to its latest activity.
+    cutoff = time.time() - KEPT_DAYS * 86_400
+    return {key: row for key, row in rows.items()
+            if isinstance(row, dict) and row.get("at", 0) >= cutoff and row.get("paths")}
+
+
+def _overlaps(calls: dict, scopes: dict, event, requested: set[str], launching: bool) -> bool:
+    for call, (state, _, agent) in calls.items():
+        if launching and call == event.raw.get("tool_use_id"):
+            break
+        # A foreground worker can write before its launch has a result naming it.
+        if state != AT_WORK or (event.agent_id and agent in ("", event.agent_id)):
+            continue
+        if any(_overlap(a, b) for a in requested for b in scopes[call]):
+            return True
+    return False
+
+
+def assigned_elsewhere(ctx: GitContext, event, requested: set[str], launching: bool) -> bool:
+    """Reserve before launch under one lock, even when Code Mode omits the Agent call."""
+    file = _registry(event.harness_id, event.transcript_path)
+    clone = transcript_tag(os.path.normcase(str(ctx.common_dir)))
+    key = str(event.raw.get("tool_use_id") or "")
+    since, stop = _owner_activity(ctx, event, file)
+    lock = store.file_lock(file.with_suffix(".lock")) if launching else contextlib.nullcontext()
+    with lock:
+        held = _reserved(store.read_json(file, default={}))
+        scopes = {k: _visible_scope(set(row["paths"]), row.get("clone") != clone) for k, row in held.items()}
+        calls = standing(event.transcript_path, since, stop, scopes=scopes, reserved=held, common=ctx.common_dir)
+        if _overlaps(calls, scopes, event, requested, launching):
+            return True
+        if launching and key:
+            held[key] = {"at": time.time(), "result": "", "said": "", "agent": "",
+                         "clone": clone, "paths": sorted(requested)}
+            store.write_json(file, held)
+    return False
+
+
+def contacted(event) -> None:
+    """A message can revive a worker. Recheck the next Stop without guessing who resumed."""
+    file = _registry(event.harness_id, event.transcript_path)
+    if hostos.is_file(file):
+        _update_stop(file.with_suffix(".stop.json"), contact=time.time())
+
+
+def launch_result(event) -> None:
+    """Link a reservation to its async writer. Errors and inline replies end the reservation."""
+    file = _registry(event.harness_id, event.transcript_path)
+    key = str(event.raw.get("tool_use_id") or "")
+    reply = event.raw.get("tool_response")
+    if not key or not hostos.is_file(file):
+        return
+    with store.file_lock(file.with_suffix(".lock")):
+        held = store.read_json(file, default={})
+        if key not in held:
+            return
+        if isinstance(reply, dict) and reply.get("status") == "async_launched":
+            held[key].update(result=AT_WORK, agent=str(reply.get("agentId") or ""))
+        else:
+            del held[key]
+        store.write_json(file, held)
+
+
+def _resume(entry: dict, calls: dict, latest: dict) -> None:
+    result = entry.get("toolUseResult")
+    if not isinstance(result, dict):
+        return
+    agent = result.get("resumedAgentId") or result.get("revivedAgentId")
+    if not agent:
+        return
+    for key, row in calls.items():
+        if row["agent"] == agent:
+            row.update(result=AT_WORK, at=founder.moment(entry.get("timestamp")))
+            latest.pop(key, None)
 
 
 def _note_results(entry: dict, calls: dict[str, dict]) -> None:
@@ -363,14 +545,20 @@ def _final_notification(entry: dict) -> str:
     return said if _final(said) else ""
 
 
-def _notifications(entry: dict) -> dict[str, bool]:
+def _notifications(entry: dict, calls: dict) -> dict[str, bool]:
     """The calls a queued task notification names, each with whether it says its agent ended
     (`_final`) or only paused, interim or with a status that cannot be read."""
     said = str(entry.get("content") or "")
     if entry.get("operation") != "enqueue" or not said.lstrip().startswith(_NOTIFICATION):
         return {}
     final = _final(said)
-    return {call: final for call in _REPORTED.findall(_ITS_RESULT.sub("", said))}
+    harness = _ITS_RESULT.sub("", said)
+    named = set(_REPORTED.findall(harness))
+    # SendMessage's own call id replaces the launch id, while the task stays the same.
+    agent = _NOTIFIED_AGENT.search(harness)
+    if agent:
+        named.update(key for key, row in calls.items() if row["agent"] == agent.group(1))
+    return dict.fromkeys(named, final)
 
 
 def _how(row: dict, reported: bool) -> str:
@@ -452,17 +640,17 @@ def note_the_stop(ctx: GitContext, session_id: str, tasks: object, at: float | N
     if not session_id or not transcript_path or not isinstance(tasks, list):
         return
     under_way = [task for task in tasks if _is_under_way(task)]
-    store.write_json(_stop_file(ctx, session_id, transcript_path), {
-        **_kept(ctx, session_id, transcript_path), "at": moment, "transcript": transcript_path,
-        "running": _named_by(under_way, lambda task: str(task.get("id") or "").strip()),
-        "said": _named_by(under_way, lambda task: _one_line(str(task.get("description") or ""))),
-    })
+    running = _named_by(under_way, lambda task: str(task.get("id") or "").strip())
+    said = _named_by(under_way, lambda task: _one_line(str(task.get("description") or "")))
+    _update_stop(_stop_file(ctx, session_id, transcript_path), at=moment, transcript=transcript_path,
+                 running=running, said=said)
+    _share_stop(ctx, session_id, transcript_path, at=moment, running=running)
 
 
 def _forget_over(ctx: GitContext, now: float) -> None:
     """Drop the kept Stops and rosters nothing wrote for `KEPT_DAYS`."""
-    for directory in (STOPS_DIR, ROSTER_DIR):
-        for path in store.tier_b(ctx, directory).glob("*.json"):
+    for directory in (store.tier_b(ctx, STOPS_DIR), store.tier_b(ctx, ROSTER_DIR), _owners_dir()):
+        for path in directory.glob("*.json"):
             with contextlib.suppress(OSError):
                 if now - path.stat().st_mtime > KEPT_DAYS * 86_400:
                     path.unlink()
@@ -485,13 +673,15 @@ def last_stop(ctx: GitContext, session_id: str, transcript_path: str) -> Stop | 
     return max(noted, key=lambda stop: stop.at) if noted else None
 
 
-def note_settled(ctx: GitContext, session_id: str, transcript_path: str, at: float) -> None:
+def note_settled(ctx: GitContext, session_id: str, transcript_path: str, at: float, *,
+                 observed_at: float | None = None) -> None:
     """Keep, beside this transcript's Stop, that the Stop gate let its turn end with none of its
     agents at work (`sessions.SETTLED_AT`): a `claude -p` child inherits the chat's session id,
     and its settle on the session record made a merge take the chat's agents for back (#318)."""
     if session_id and transcript_path:
-        store.write_json(_stop_file(ctx, session_id, transcript_path), {
-            **_kept(ctx, session_id, transcript_path), "transcript": transcript_path, "settled": at})
+        cutoff = observed_at if observed_at is not None else _kept(ctx, session_id, transcript_path).get("at", at)
+        _update_stop(_stop_file(ctx, session_id, transcript_path), transcript=transcript_path, settled=cutoff)
+        _share_stop(ctx, session_id, transcript_path, settled=cutoff)
 
 
 def settled_at(ctx: GitContext, session_id: str, transcript_path: str) -> float:

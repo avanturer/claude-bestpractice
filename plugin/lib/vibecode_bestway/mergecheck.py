@@ -765,6 +765,9 @@ def note_a_review(ctx: GitContext, agent_type: str, agent_id: str = "") -> str:
     patch = patch_of(ctx, record, "HEAD")
     if not patch:
         return ""
+    if not note_the_diff(ctx, patch, agent_id):
+        return ("Could not register this reviewer. Report the blocker without a verdict. "
+                "After restoring access, verify `vbw diff-id` and start a fresh reviewer.")
     since = _since_the_last_review(ctx, record, ctx.branch, ctx.head, patch)
     brief = "\n\n".join(filter(None, (_named_line(patch, str(ctx.worktree_root)), _review_brief(
         since, _hand_over_findings(ctx, ctx.branch, since)))))
@@ -772,9 +775,6 @@ def note_a_review(ctx: GitContext, agent_type: str, agent_id: str = "") -> str:
     brief = "\n\n".join(filter(None, (brief, tests)))
     decided = _decisions_on(ctx, record, REVIEW_BRIEF_CHARS - len(brief) - 2)
     brief = "\n\n".join(filter(None, (brief, decided)))
-    # Unrecorded, the agent starts all the same (`subagent-brief` fails open); its verdict then
-    # names a diff no brief recorded and counts for nothing, which is one more round and nothing worse.
-    note_the_diff(ctx, patch, agent_id)
     return brief
 
 
@@ -797,8 +797,17 @@ def note_the_diff(ctx: GitContext, patch: str, agent_id: str = "") -> bool:
             box[0] = {**held, "branch": ctx.branch, "at": time.time(),
                       STARTED: _last({**started, patch: began})}
     except (store.LockTimeout, OSError):
-        return False
+        return _registered(ctx, patch, agent_id)
     return True
+
+
+def _registered(ctx: GitContext, patch: str, agent_id: str) -> bool:
+    """A read-only reviewer may already have the exact registration made at startup."""
+    data = store.read_json(_reviews_file(ctx, ctx.branch))
+    row = _kept(data, STARTED).get(patch, {}) if isinstance(data, dict) else {}
+    agents = row.get("agents")
+    return (row.get("branch") == ctx.branch and row.get("head") == ctx.head
+            and isinstance(agents, list) and (not agent_id or agent_id in agents))
 
 
 def _named_line(patch: str, tree: str) -> str:

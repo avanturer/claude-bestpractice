@@ -17,7 +17,7 @@ import re
 import sys
 from typing import Any, NoReturn
 
-from . import formerly
+from . import MARKETPLACE, PLUGIN, formerly
 
 # `editcheck.EDIT_TOOLS` is this set, so the linter reads the batches this lets through.
 EDIT_TOOLS = frozenset({"Edit", "Write", "MultiEdit"})
@@ -28,6 +28,29 @@ PROFILE_FILE = "profile.json"
 PROFILE = "profile"
 LITE = "lite"
 FULL = "full"
+
+
+def assignment_file(chat: str, transcript: str) -> str:
+    """The per-chat reservation path, also checked before loading the Stop gate in Lite."""
+    import hashlib
+
+    folder = os.environ.get("CLAUDE_PLUGIN_DATA") or os.path.join(
+        os.path.expanduser("~"), ".claude", "plugins", "data", f"{PLUGIN}-{MARKETPLACE}")
+    tag = hashlib.sha256((chat + "\0" + transcript).encode("utf-8", "replace")).hexdigest()[:12]
+    return os.path.join(folder, "assignments", tag + ".json")
+
+
+def needs_assignment_stop(path: str, tasks: list) -> bool:
+    """Retained history alone does not require the library on another idle Lite turn."""
+    held = _read(path)
+    if not isinstance(held, dict) or not held:
+        return False
+    last = _read(os.path.splitext(path)[0] + ".stop.json")
+    if tasks or not isinstance(last, dict) or last.get("running") != []:
+        return True
+    at = last.get("at", 0)
+    return last.get("contact", 0) > at or any(
+        row.get("at", 0) > at for row in held.values() if isinstance(row, dict))
 
 
 def payload() -> dict[str, Any]:

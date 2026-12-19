@@ -538,6 +538,22 @@ def cmd_settings(action: str) -> int:
     return 0
 
 
+def _codex_scope() -> list[str]:
+    """The CLI and this folder's settings cannot attest to a hook firing in a chat."""
+    from vibecode_bestway import workspace
+
+    try:
+        profile = config.profile(resolve())
+    except GitError:
+        profile = "outside Git"
+    try:
+        scope = workspace.status(os.getcwd()).rstrip() or "Codex workspace: not linked"
+    except (OSError, ValueError, GitError):
+        scope = "Codex workspace: unavailable"
+    return [f"Bestway CLI {__version__}, Python {sys.version.split()[0]} at {sys.executable}",
+            f"profile: {profile}", scope, "hook execution: unverified by this command"]
+
+
 def cmd_codex(action: str, origin: str) -> int:
     """Install or remove the plugin, its hooks and agent roles, or show their status.
     Installing inside a repository also trusts it as a Codex project. Choose access
@@ -545,7 +561,7 @@ def cmd_codex(action: str, origin: str) -> int:
     from vibecode_bestway import codexinstall, worktree
 
     if action == "status":
-        print("\n".join(codexinstall.status()))
+        print("\n".join(codexinstall.status() + _codex_scope()))
         return 0
     if action == "remove":
         done = codexinstall.remove()
@@ -573,7 +589,10 @@ def cmd_diff_id(ctx) -> int:
         print(reason, file=sys.stderr)
         return 1
     # The id it prints is one a verdict may name, in whichever tree it was run (card 0168).
-    mergecheck.note_the_diff(ctx, patch)
+    if not mergecheck.note_the_diff(ctx, patch):
+        print("Could not register the diff. Check the branch and write access to the shared Git "
+              "directory, then rerun vbw diff-id in the review tree.", file=sys.stderr)
+        return 1
     print(patch[:8])
     return 0
 

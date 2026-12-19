@@ -14,6 +14,13 @@ project-required separate spec or independent acceptance tests. Full runs `vbw-p
 
 Group edits by outcome. Keep fixes with the same owner.
 Choose the owner before deep reads. A backlog alone needs no agent.
+Before splitting, identify each writer's files and checks, including your own.
+Keep the same files or exclusive run with one owner across trees and rounds.
+If boundaries are unclear, keep the work together. Never edit an assigned file
+until handoff. Reuse the owner for follow-ups. Wait if busy, resume if idle.
+In Claude Code, give each implementer one line like Own: ["src/ui", "@game"]
+listing literal repo-relative files or folders and shared exclusive resources.
+Use SendMessage for follow-ups.
 One active outcome in a dedicated chat? Implement it yourself in an isolated tree.
 To coordinate other outcomes, preserve unrelated work or use a
 separate owner by user or project request, delegate so one `vibecode-bestway:implementer`
@@ -41,6 +48,7 @@ After fixes one fresh reviewer checks delta, callers, tests and findings. Review
 or baseline unverified. Give the reviewer the retained references and findings after fixes.
 For a recurring blocker, reproduce the shared cause with a failing regression across affected
 entry points. Verify fixes and valid cases together before re-review.
+After a clean review, any further edits, including tests, need a fresh delta review.
 Stop at the first clean verdict for the current diff with all required comparisons verified. Plans on request.
 
 Use Code Mode if available. Batch independent reads per decision, only as needed.
