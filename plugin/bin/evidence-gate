@@ -34,6 +34,8 @@ _upgrade.handover(Path(__file__))
 from vibecode_bestway import __version__, attempts, board, config, discipline, evidence, founder, hookio, inbox, mergecheck, options, plan, pullrequest, redact, safetynet, sessions, subagents, suites, witness, worktree  # noqa: E402
 from vibecode_bestway.gitctx import authored_floor, brought_in, changed_files  # noqa: E402
 
+_OBSERVED_AT = globals().get("_STOP_BEGAN", time.time())
+
 BLOCK_COUNTER = "_consecutive_blocks"
 
 BLOCK_REASON = "_last_block_reason"
@@ -104,7 +106,8 @@ def _bump_blocks(ctx, rec: sessions.SessionRecord, value: int,
     if not value and settled:
         payload[SETTLED_AT] = payload[BLOCK_AT]
         with contextlib.suppress(Exception):
-            subagents.note_settled(ctx, rec.session_id, transcript_path, payload[BLOCK_AT])
+            subagents.note_settled(ctx, rec.session_id, transcript_path, payload[BLOCK_AT],
+                                   observed_at=_OBSERVED_AT)
     if reason:
         payload[BLOCK_REASON] = _as_remembered(reason)
         payload[BLOCK_TREE] = tree
@@ -743,7 +746,7 @@ def main() -> None:
     event = hookio.read_event()
     # The moment of this Stop, before anything slow: what `background_tasks` lists is what ran
     # then, and a spawn of a turn the founder starts while this runs is after it.
-    stopped_at = globals().get("_STOP_BEGAN", time.time())
+    stopped_at = _OBSERVED_AT
     # Claude Code runs this gate once the turn is over (`asyncRewake` in hooks.json), so the
     # founder can write while it checks: a client that takes no message while a hook holds the
     # turn kept them out for the whole suite. A refusal or a question then wakes the session.

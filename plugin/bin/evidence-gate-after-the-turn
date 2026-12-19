@@ -39,11 +39,12 @@ def _record_assignments() -> None:
     """A Lite shortcut or a language reminder can finish before the regular Stop gate."""
     if not (_raw.get("transcript_path") and isinstance(_raw.get("background_tasks"), list)):
         return
+    path = quick.assignment_file(str(_raw.get("session_id") or ""), str(_raw["transcript_path"]))
+    if not os.path.isfile(path):
+        return
     from vibecode_bestway import config, hookio, subagents
 
     event = hookio.HookEvent(_raw)
-    if not subagents.has_assignments(event):
-        return
     try:
         ctx = hookio.repo(event.cwd or os.getcwd())
         if config.enforcing(ctx)[0]:

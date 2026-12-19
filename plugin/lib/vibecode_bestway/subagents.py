@@ -407,9 +407,9 @@ def _owners_dir() -> Path:
 
 
 def _registry(chat: str, transcript_path: str) -> Path:
-    # The host runs nested calls beside their parent. A chat may span several clones.
-    tag = transcript_tag(chat + "\0" + transcript_path)
-    return _owners_dir() / f"{tag}.json"
+    from . import quick
+
+    return Path(quick.assignment_file(chat, transcript_path))
 
 
 def _share_stop(ctx: GitContext, session_id: str, transcript_path: str, **update) -> None:
@@ -423,10 +423,6 @@ def _share_stop(ctx: GitContext, session_id: str, transcript_path: str, **update
                 box[0].update(update)
 
 
-def has_assignments(event) -> bool:
-    return hostos.is_file(_registry(event.harness_id, event.transcript_path))
-
-
 def _owner_activity(ctx: GitContext, event, file: Path) -> tuple[float, Stop | None]:
     since = settled_at(ctx, event.session_id, event.transcript_path)
     stop = last_stop(ctx, event.session_id, event.transcript_path)
@@ -435,9 +431,9 @@ def _owner_activity(ctx: GitContext, event, file: Path) -> tuple[float, Stop | N
         stop = Stop(shared["at"], _strings(shared.get("running")), frozenset())
     # The asynchronous gate can finish after the next turn has launched an owner.
     # A running-tasks snapshot speaks only for the instant it was taken.
-    if stop is not None:
+    if stop is not None and stop.at >= shared.get("settled", 0):
         return 0.0, stop
-    return max(since, shared.get("settled", 0)), None
+    return shared.get("settled", since), None
 
 
 def _reserved(rows: dict) -> dict:
@@ -663,7 +659,8 @@ def last_stop(ctx: GitContext, session_id: str, transcript_path: str) -> Stop | 
     return max(noted, key=lambda stop: stop.at) if noted else None
 
 
-def note_settled(ctx: GitContext, session_id: str, transcript_path: str, at: float) -> None:
+def note_settled(ctx: GitContext, session_id: str, transcript_path: str, at: float, *,
+                 observed_at: float | None = None) -> None:
     """Keep, beside this transcript's Stop, that the Stop gate let its turn end with none of its
     agents at work (`sessions.SETTLED_AT`): a `claude -p` child inherits the chat's session id,
     and its settle on the session record made a merge take the chat's agents for back (#318)."""
@@ -671,7 +668,8 @@ def note_settled(ctx: GitContext, session_id: str, transcript_path: str, at: flo
         snapshot = _kept(ctx, session_id, transcript_path)
         store.write_json(_stop_file(ctx, session_id, transcript_path), {
             **snapshot, "transcript": transcript_path, "settled": at})
-        _share_stop(ctx, session_id, transcript_path, settled=snapshot.get("at", at))
+        cutoff = observed_at if observed_at is not None else snapshot.get("at", at)
+        _share_stop(ctx, session_id, transcript_path, settled=cutoff)
 
 
 def settled_at(ctx: GitContext, session_id: str, transcript_path: str) -> float:
