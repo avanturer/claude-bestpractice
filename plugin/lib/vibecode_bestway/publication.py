@@ -69,9 +69,9 @@ def _claim(event: hookio.HookEvent, action: str) -> str:
 
 
 def _remote(program: str, args: list[str]) -> bool:
-    if program == "glab" and args in (["mr", "merge", "--help"], ["mr", "merge", "-h"]):
-        return False
-    if program in ("gh", "glab"):
+    if program == "glab":
+        return _glab_action(args) not in _READS
+    if program == "gh":
         return len(args) < 2 or args[0] == "api" or args[1] not in _READS
     if program == "docker":
         return bool({"push", "login", "--push", "deploy", "publish"} & set(args))
@@ -494,16 +494,27 @@ def _gitlab_merge(tool: str, argv: list[str]) -> bool:
         return tool.endswith(("__merge_merge_request", "__gitlab_merge_merge_request"))
     if not argv or shellcmd.program_name(argv[0]) != "glab":
         return False
-    words = iter(argv[1:])
+    return _glab_action(argv[1:]) == "mr merge"
+
+
+def _glab_action(args: list[str]) -> str:
+    """Parse global options before classifying a read, a merge or another visible action."""
     commands = []
+    words = iter(args)
     for word in words:
-        if word in ("-R", "--repo", "--hostname"):
+        if word == "--":
+            break
+        if word in ("-R", "--repo", "--hostname", "-m", "--message", "--squash-message", "--sha"):
             next(words, None)
-        elif not word.startswith("-"):
+        elif word in ("-h", "--help"):
+            return "view"
+        elif not word.startswith("-") and len(commands) < 2:
             commands.append(word)
-            if len(commands) == 2:
-                break
-    return commands in (["mr", "merge"], ["merge-request", "merge"])
+    if commands in (["mr", "merge"], ["merge-request", "merge"]):
+        return "mr merge"
+    if len(commands) == 2 and commands[0] != "api":
+        return commands[1]
+    return "unknown"
 
 
 def _explicit_project(event: hookio.HookEvent, argv: list[str]) -> bool:

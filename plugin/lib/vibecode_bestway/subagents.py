@@ -288,22 +288,22 @@ def standing(transcript_path: str, since: float = 0.0,
     # agent at work again, and one whose latest is interim no Stop's list releases.
     latest: dict[str, bool] = {}
     for raw in founder.lines(transcript_path):
-        _read_activity(raw, since, calls, latest, scopes, common)
+        _read_activity(raw, calls, latest, scopes, common)
     return {call: (BACK if _released(row, stop, latest.get(call)) else
                    _how(row, latest.get(call) is True), row["said"], row["agent"])
-            for call, row in calls.items()}
+            for call, row in calls.items() if row["at"] >= since}
 
 
-def _read_activity(raw: bytes, since: float, calls: dict, latest: dict,
+def _read_activity(raw: bytes, calls: dict, latest: dict,
                    scopes: dict | None, common: Path | None) -> None:
     if b'"tool_use"' in raw and (scopes is None or b"Own:" in raw) and _A_SPAWN.search(raw):
-        _note_spawns(_decoded(raw), since, calls, scopes, common)
+        _note_spawns(_decoded(raw), calls, scopes, common)
     elif calls and b'"tool_result"' in raw:
         entry = _decoded(raw)
         _note_results(entry, calls)
         _resume(entry, calls, latest)
     elif b'"queue-operation"' in raw and _A_REPORT in raw:
-        latest.update(_notifications(_decoded(raw)))
+        latest.update(_notifications(_decoded(raw), calls))
 
 
 def _released(row: dict, stop: Stop | None, final: bool | None = None) -> bool:
@@ -337,17 +337,16 @@ def _one_line(text: str) -> str:
     return redact.scrub(" ".join(redact.strip_control(text).split()))[:DESCRIPTION_CHARS]
 
 
-def _note_spawns(entry: dict, since: float, calls: dict[str, dict],
+def _note_spawns(entry: dict, calls: dict[str, dict],
                  scopes: dict | None = None, common: Path | None = None) -> None:
-    if common and _another_clone(entry, common):
-        return
+    other = bool(common and _another_clone(entry, common))
     at = founder.moment(entry.get("timestamp"))
-    if entry.get("type") != "assistant" or at < since:
+    if entry.get("type") != "assistant":
         return
     for block in _blocks(entry):
         if block.get("type") == "tool_use" and block.get("name") in SPAWN_TOOLS and block.get("id"):
             sent = block.get("input") if isinstance(block.get("input"), dict) else {}
-            _add_spawn(str(block["id"]), sent, at, calls, scopes)
+            _add_spawn(str(block["id"]), sent, at, calls, scopes, other)
 
 
 def _another_clone(entry: dict, common: Path) -> bool:
@@ -357,11 +356,11 @@ def _another_clone(entry: dict, common: Path) -> bool:
     return bool(cwd and hookio.common_dir_of(str(cwd)) not in (None, common))
 
 
-def _add_spawn(key: str, sent: dict, at: float, calls: dict, scopes: dict | None) -> None:
+def _add_spawn(key: str, sent: dict, at: float, calls: dict, scopes: dict | None, other: bool) -> None:
     if scopes is not None:
         if sent.get("subagent_type") != IMPLEMENTER:
             return
-        scopes[key] = assignment(sent)
+        scopes.setdefault(key, _visible_scope(assignment(sent), other))
     said = _one_line(str(sent.get("description") or sent.get("subagent_type") or "an agent"))
     calls.setdefault(key, {"said": said, "result": "", "agent": "", "at": at})
 
@@ -397,14 +396,27 @@ def _overlap(a: str, b: str) -> bool:
     return a == "." or b == "." or a == b or a.startswith(b + "/") or b.startswith(a + "/")
 
 
-def _registry(ctx: GitContext, event) -> Path:
-    # One namespace across linked worktrees. A separate transcript may inherit the same chat id.
-    return _tagged_file(ctx, event.harness_id, transcript_tag(event.transcript_path) + "-owners")
+def _visible_scope(paths: set[str], other: bool) -> set[str]:
+    return {p for p in paths if p.startswith("@")} if other else paths
 
 
-def _reserved(rows: dict, since: float) -> dict:
+def _owners_dir() -> Path:
+    from . import selfupdate
+
+    return selfupdate.data_dir() / "assignments"
+
+
+def _registry(event) -> Path:
+    # The host runs nested calls beside their parent. A chat may span several clones.
+    tag = transcript_tag(event.harness_id + "\0" + event.transcript_path)
+    return _owners_dir() / f"{tag}.json"
+
+
+def _reserved(rows: dict) -> dict:
+    # A worker may be revived after a settled turn. Apply the cutoff to its latest activity.
+    cutoff = time.time() - KEPT_DAYS * 86_400
     return {key: row for key, row in rows.items()
-            if isinstance(row, dict) and row.get("at", 0) >= since and row.get("paths")}
+            if isinstance(row, dict) and row.get("at", 0) >= cutoff and row.get("paths")}
 
 
 def _overlaps(calls: dict, scopes: dict, event, requested: set[str], launching: bool) -> bool:
@@ -421,27 +433,28 @@ def _overlaps(calls: dict, scopes: dict, event, requested: set[str], launching: 
 
 def assigned_elsewhere(ctx: GitContext, event, requested: set[str], launching: bool) -> bool:
     """Reserve before launch under one lock, even when Code Mode omits the Agent call."""
-    file = _registry(ctx, event)
+    file = _registry(event)
+    clone = transcript_tag(os.path.normcase(str(ctx.common_dir)))
     key = str(event.raw.get("tool_use_id") or "")
     since = settled_at(ctx, event.session_id, event.transcript_path)
     stop = last_stop(ctx, event.session_id, event.transcript_path)
     lock = store.file_lock(file.with_suffix(".lock")) if launching else contextlib.nullcontext()
     with lock:
-        held = _reserved(store.read_json(file, default={}), since)
-        scopes = {k: set(row["paths"]) for k, row in held.items()}
+        held = _reserved(store.read_json(file, default={}))
+        scopes = {k: _visible_scope(set(row["paths"]), row.get("clone") != clone) for k, row in held.items()}
         calls = standing(event.transcript_path, since, stop, scopes=scopes, reserved=held, common=ctx.common_dir)
         if _overlaps(calls, scopes, event, requested, launching):
             return True
         if launching and key:
             held[key] = {"at": time.time(), "result": "", "said": "", "agent": "",
-                         "paths": sorted(requested)}
+                         "clone": clone, "paths": sorted(requested)}
             store.write_json(file, held)
     return False
 
 
-def launch_result(ctx: GitContext, event) -> None:
+def launch_result(event) -> None:
     """Link a reservation to its async writer. Errors and inline replies end the reservation."""
-    file = _registry(ctx, event)
+    file = _registry(event)
     key = str(event.raw.get("tool_use_id") or "")
     reply = event.raw.get("tool_response")
     if not key or not hostos.is_file(file):
@@ -493,14 +506,20 @@ def _final_notification(entry: dict) -> str:
     return said if _final(said) else ""
 
 
-def _notifications(entry: dict) -> dict[str, bool]:
+def _notifications(entry: dict, calls: dict) -> dict[str, bool]:
     """The calls a queued task notification names, each with whether it says its agent ended
     (`_final`) or only paused, interim or with a status that cannot be read."""
     said = str(entry.get("content") or "")
     if entry.get("operation") != "enqueue" or not said.lstrip().startswith(_NOTIFICATION):
         return {}
     final = _final(said)
-    return {call: final for call in _REPORTED.findall(_ITS_RESULT.sub("", said))}
+    harness = _ITS_RESULT.sub("", said)
+    named = set(_REPORTED.findall(harness))
+    # SendMessage's own call id replaces the launch id, while the task stays the same.
+    agent = _NOTIFIED_AGENT.search(harness)
+    if agent:
+        named.update(key for key, row in calls.items() if row["agent"] == agent.group(1))
+    return dict.fromkeys(named, final)
 
 
 def _how(row: dict, reported: bool) -> str:
@@ -591,8 +610,8 @@ def note_the_stop(ctx: GitContext, session_id: str, tasks: object, at: float | N
 
 def _forget_over(ctx: GitContext, now: float) -> None:
     """Drop the kept Stops and rosters nothing wrote for `KEPT_DAYS`."""
-    for directory in (STOPS_DIR, ROSTER_DIR):
-        for path in store.tier_b(ctx, directory).glob("*.json"):
+    for directory in (store.tier_b(ctx, STOPS_DIR), store.tier_b(ctx, ROSTER_DIR), _owners_dir()):
+        for path in directory.glob("*.json"):
             with contextlib.suppress(OSError):
                 if now - path.stat().st_mtime > KEPT_DAYS * 86_400:
                     path.unlink()

@@ -717,6 +717,9 @@ chat, the hook checks new assignments and recognised file writes against live
 assignments. The hook reserves the scope before launch, including in Code Mode.
 It uses launch results, completion notices in the last 64 MiB of the transcript
 and the host's list of running tasks at Stop. Reuse the owner for follow-ups.
+Paths apply to one clone and its worktrees. An @resource applies across the chat.
+Declared paths, resource names and task IDs are kept in the plugin's local data
+directory under `assignments`. Inactive records expire during cleanup after 14 days.
 The check depends on the host recording the calls and their results. It cannot infer
 undeclared resources or read encrypted Codex briefs. In Codex the lead checks the split.
 
